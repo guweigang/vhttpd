@@ -24,10 +24,11 @@ fn windows_pixel_layout(original ui2.Element, scale f64) ui2.Element {
 	}
 	// The desktop's compact action row has one Windows control height.
 	if element.kind == .view && element.button_behavior && element.frame.height == 34 {
+		line_height := C.vhttpd_workbench_field_line_height()
 		mut captions := []ui2.Element{cap: element.children.len}
 		for child in element.children {
 			captions << if child.kind == .label && child.frame.y == 0 && child.frame.height == 34 {
-				ui2.Element{...child, frame: ui2.rect(child.frame.x, 0, child.frame.width, 36)}
+				workbench_center_action_caption(child, 36, line_height)
 			} else { child }
 		}
 		element = ui2.Element{...element, frame: ui2.rect(element.frame.x, element.frame.y, element.frame.width, 36), children: captions}

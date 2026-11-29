@@ -35,6 +35,7 @@ fn (mut app Workshop) component_command(commit bool) {
 				app.server_busy = true
 				app.component_sequence = next
 				app.component_action = if commit { 'install' } else { 'preview' }
+				app.component_selection_applied = false
 				if commit { app.component_operation_id = app.server_snapshot.deployment_preview.id }
 			}
 			else {
@@ -65,6 +66,7 @@ fn (mut app Workshop) component_command(commit bool) {
 				app.sequence = next
 				app.component_sequence = next
 				app.component_action = if commit { 'install' } else { 'preview' }
+				app.component_selection_applied = false
 				if commit { app.component_operation_id = app.snapshot.component_preview.id }
 			}
 			else {
@@ -91,6 +93,7 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 		app.component_file = ''
 		app.component_name = ''
 		app.component_sequence = 0
+		app.component_selection_applied = false
 		app.component_action = ''
 		app.component_operation_id = ''
 		app.component_preview_before = if app.environment_id == '' {
@@ -338,8 +341,20 @@ fn (app &Workshop) component_preview_ready() bool {
 fn (mut app Workshop) reset_component_preview() {
 	app.component_error = ''
 	app.component_sequence = 0
+	app.component_selection_applied = false
 	app.component_action = ''
 	app.component_operation_id = ''
 	app.component_prepared_name = ''
 	app.component_prepared_file = ''
+}
+
+fn (mut app Workshop) apply_completed_component_selection() {
+	if !app.component_new || app.component_action != 'install' || app.component_selection_applied {
+		return
+	}
+	_, _, tone := app.component_feedback()
+	if tone == 'good' {
+		app.workspace_application = app.component_name
+		app.component_selection_applied = true
+	}
 }

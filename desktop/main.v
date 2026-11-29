@@ -66,6 +66,7 @@ mut:
 	component_preview_before string
 	component_prepared_file string
 	component_sequence u64
+	component_selection_applied bool
 	component_action string
 	component_operation_id string
 	component_prepared_name string
@@ -415,10 +416,7 @@ fn poll_worker() {
 	// Consume worker previews before accepting the next MCP apply request.
 	app.poll_server()
 	app.poll_development()
-	if app.component_new && app.component_action == 'install' {
-		_, _, tone := app.component_feedback()
-		if tone == 'good' { app.workspace_application = app.component_name }
-	}
+	app.apply_completed_component_selection()
 	select {
 		status := <-app.remote_worker.snapshots {
 			if status.sequence >= app.remote_sequence && app.remote_pending_connect == '' {

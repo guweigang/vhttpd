@@ -106,3 +106,12 @@ fn workbench_action_caption(element ui2.Element) ui2.Element {
 	}
 	return ui2.Element{...element, text: text, text_style: ui2.TextStyle{...element.text_style, lines: 1}}
 }
+
+fn workbench_center_action_caption(element ui2.Element, control_height f64, line_height f64) ui2.Element {
+	height := math.min(control_height, math.max(1.0, line_height))
+	return ui2.Element{
+		...element
+		frame: ui2.Rect{...element.frame, y: (control_height - height) / 2, height: height}
+		text_style: ui2.TextStyle{...element.text_style, valign: .middle}
+	}
+}

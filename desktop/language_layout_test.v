@@ -3,6 +3,26 @@ module main
 import os
 import ui2
 
+fn test_compact_action_caption_keeps_equal_vertical_insets_at_different_scales() {
+	for title in ['返回工作台', 'Back to workbench'] {
+		control := button('about_back', title, 24, 20, 132, false, true)
+		caption := control.children[0]
+		for line_height in [16.0, 20.0, 24.0, 40.0] {
+			centered := workbench_center_action_caption(caption, 36, line_height)
+			assert centered.text == title
+			assert centered.text_style.valign == .middle
+			assert centered.frame.x == caption.frame.x
+			assert centered.frame.width == caption.frame.width
+			for scale in [1.0, 1.25, 1.5, 2.0] {
+				top := centered.frame.y * scale
+				bottom := (36 - centered.frame.y - centered.frame.height) * scale
+				assert top == bottom
+				assert centered.frame.height * scale <= 36 * scale
+			}
+		}
+	}
+}
+
 fn language_layout_fonts() ! {
 	$if macos {
 		for _,path in load_workbench_fonts(os.join_path(@VMODROOT,'desktop/bin/vhttpd-workbench.app/Contents/Resources/fonts'))! {register_workbench_font(path)!}

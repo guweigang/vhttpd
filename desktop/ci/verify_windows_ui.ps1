@@ -455,4 +455,40 @@ Invoke-WorkbenchButton '运行包'
 Save-Window $window 'form-runtime'
 $script:formChecks | ConvertTo-Json -Depth 4 | Set-Content "$OutputDirectory/form-layout-acceptance.json"
 
+# Check the painted glyphs, since a centred label rectangle can still contain
+# text painted at its top. Borders are too light to count as caption ink.
+Menu-Invoke (Menu-At 5) '关于 vhttpd desktop'
+$caption = [WorkbenchUiCheck]::Find($window, '返回工作台', 'Static')
+if ($caption -eq [IntPtr]::Zero) { throw 'About return caption missing' }
+$button = [WorkbenchUiCheck]::GetParent($caption)
+$bounds = New-Object WorkbenchUiCheck+Rect
+if (![WorkbenchUiCheck]::GetWindowRect($button, [ref]$bounds)) { throw 'About return button bounds unavailable' }
+$width = $bounds.Right - $bounds.Left
+$height = $bounds.Bottom - $bounds.Top
+$bitmap = New-Object Drawing.Bitmap $width, $height
+$graphics = [Drawing.Graphics]::FromImage($bitmap)
+try {
+ $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size)
+ $top = $height
+ $bottom = -1
+ for ($y = 4; $y -lt $height - 4; $y++) {
+  for ($x = 4; $x -lt $width - 4; $x++) {
+   $color = $bitmap.GetPixel($x, $y)
+   if ($color.R -lt 120 -and $color.G -lt 120 -and $color.B -lt 120) {
+    $top = [Math]::Min($top, $y)
+    $bottom = [Math]::Max($bottom, $y)
+   }
+  }
+ }
+ if ($bottom -lt $top) { throw 'About return caption has no painted text' }
+ $offset = [Math]::Abs(($top + $bottom + 1) / 2.0 - $height / 2.0)
+ $tolerance = 3.0 * $height / 36.0
+ @{height=$height; ink_top=$top; ink_bottom=$bottom; center_offset=$offset; tolerance=$tolerance} |
+  ConvertTo-Json | Set-Content "$OutputDirectory/about-button-alignment.json"
+ $bitmap.Save("$OutputDirectory/about-return-button.png", [Drawing.Imaging.ImageFormat]::Png)
+ if ($offset -gt $tolerance) { throw "About return text is not vertically centred: offset=$offset, tolerance=$tolerance" }
+} finally { $graphics.Dispose(); $bitmap.Dispose() }
+Save-Window $window 'about-return-vertical-centering'
+Invoke-WorkbenchButton '返回工作台'
+
 if (!(Get-Content $env:VHTTPD_DESKTOP_CI_READY -Raw).Contains('CJK glyphs verified')) {throw 'Process-private font probe was not verified'}

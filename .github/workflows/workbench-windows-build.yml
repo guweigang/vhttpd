@@ -128,6 +128,8 @@ jobs:
           $path = "$PWD/desktop|$PWD/src|$env:WORKBENCH_WINDOWS_MODULES|$env:WORKBENCH_WINDOWS_SDK_PARENT|$PWD/.deps|@vlib|@vmodules"
           $sdkCompatibility = '/FI"' + "$PWD/desktop/ci/msvc_sdk_compat.h" + '"'
           $checks = @(
+            @{name='application-selection'; file='desktop/component_installation_test.v'; only='test_completed_installation_selects_new_application_once_and_preserves_manual_switches,test_pending_or_failed_installation_does_not_consume_automatic_selection'},
+            @{name='button-centering'; file='desktop/language_layout_test.v'; only='test_compact_action_caption_keeps_equal_vertical_insets_at_different_scales'},
             @{name='component-path'; file='src/app_bundle/component_test.v'; only='test_component_native_paths_keep_bundle_paths_portable'},
             @{name='application-create'; file='desktop/host/application_creation_test.v'; only='test_native_application_preview_and_install_preserves_portable_paths'},
             @{name='curl-proxy'; file='desktop/host/curl_proxy_test.v'; only='test_windows_system_proxy_selection_preserves_explicit_environment,test_windows_curl_loopback_fixture'}

@@ -4,6 +4,45 @@ import app_bundle
 import host
 import ui2
 
+fn test_completed_installation_selects_new_application_once_and_preserves_manual_switches() {
+	for remote in [false, true] {
+		mut app := Workshop{
+			environment_id: if remote { 'server' } else { '' }
+			component_new: true
+			component_name: 'testapi'
+			component_target: 'environment'
+			component_sequence: 7
+			component_action: 'install'
+			component_operation_id: 'operation'
+			workspace_application: 'hello'
+			snapshot: host.Snapshot{component_result: host.OperationResult{sequence: 7, target: 'environment', action: 'install'}}
+			server_snapshot: host.ServerSnapshot{deployments: [host.ApplicationDeploymentStatus{id: 'operation', phase: 'completed'}]}
+		}
+		app.apply_completed_component_selection()
+		assert app.workspace_application == 'testapi'
+		assert app.component_selection_applied
+		assert app.handle_workspace_event('workspace_application_hello')
+		for _ in 0 .. 100 { app.apply_completed_component_selection() }
+		assert app.workspace_application == 'hello'
+		_, _, tone := app.component_feedback()
+		assert tone == 'good'
+		app.reset_component_preview()
+		assert !app.component_selection_applied
+	}
+}
+
+fn test_pending_or_failed_installation_does_not_consume_automatic_selection() {
+	mut app := Workshop{component_new: true, component_name: 'testapi', component_target: 'environment', component_sequence: 7, component_action: 'install', workspace_application: 'hello'}
+	app.apply_completed_component_selection()
+	assert app.workspace_application == 'hello' && !app.component_selection_applied
+	app.snapshot = host.Snapshot{component_result: host.OperationResult{sequence: 7, target: 'environment', action: 'install', error: true}}
+	app.apply_completed_component_selection()
+	assert app.workspace_application == 'hello' && !app.component_selection_applied
+	app.snapshot = host.Snapshot{component_result: host.OperationResult{sequence: 7, target: 'environment', action: 'install'}}
+	app.apply_completed_component_selection()
+	assert app.workspace_application == 'testapi' && app.component_selection_applied
+}
+
 fn component_action(element ui2.Element, id string) bool {
 	if element.id == id { return element.enabled }
 	return element.children.any(component_action(it, id))
