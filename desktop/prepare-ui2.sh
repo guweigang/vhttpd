@@ -31,7 +31,8 @@ for patch_file in "$root/desktop/patches/ui2-immediate-compiler-compat.patch" \
                   "$root/desktop/patches/ui2-workbench-menu-edit.patch" \
                   "$root/desktop/patches/ui2-macos-dropdown-refresh.patch" \
                   "$root/desktop/patches/ui2-macos-explicit-line-breaks.patch" \
-                  "$root/desktop/patches/ui2-macos-input-focus-ring.patch"; do
+                  "$root/desktop/patches/ui2-macos-input-focus-ring.patch" \
+                  "$root/desktop/patches/ui2-windows-edit-line-endings.patch"; do
   git -C "$destination" apply --check "$patch_file"
   git -C "$destination" apply "$patch_file"
 done

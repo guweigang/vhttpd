@@ -10,6 +10,11 @@ import ui2
 
 fn C.vhttpd_probe_unchanged_children(voidptr, int) int
 fn C.vhttpd_probe_edit_needs_repaint(voidptr) int
+fn C.vhttpd_probe_multiline_text(voidptr, &u16, int) int
+fn C.vhttpd_probe_multiline_copy(voidptr, &u16) int
+
+const description_prefix = '所属运行环境：default\n\n描述：中文😀\n'
+const description_tail = '监听入口\nhttp · 127.0.0.1:58274\n执行器\nmyhttp · vjsx'
 
 __global (
 	calls          int
@@ -17,6 +22,7 @@ __global (
 	initial_frames u64
 	polling        bool
 	local_change   int
+	description_text string = description_prefix + description_tail
 )
 
 fn build_probe() ui2.Element {
@@ -29,7 +35,7 @@ fn build_probe() ui2.Element {
 		if frames != initial_frames + 1 {
 			panic('changed polling failed to update native controls')
 		}
-		os.write_file(os.getenv('VHTTPD_WINDOWS_PROBE_READY'), 'native HWND, unchanged explicit refresh, isolated caption/page repaint, and unchanged/changed polling passed') or { panic(err) }
+		os.write_file(os.getenv('VHTTPD_WINDOWS_PROBE_READY'), 'native HWND, multiline creation/update/insertion/copy/UTF-16 selections, unchanged explicit refresh, isolated caption/page repaint, and unchanged/changed polling passed') or { panic(err) }
 	}
 	return ui2.screen(0xffffff, [
 		ui2.label(if local_change == 2 { 'other-page-title' } else { 'title' }, if polling && calls - first_count >= 6 {
@@ -38,12 +44,59 @@ fn build_probe() ui2.Element {
 			if local_change == 1 { 'Changed · 已修改' } else { 'Stable · 稳定' }
 		}, ui2.rect(20, 20, 550, 40), ui2.TextStyle{ size: 15 }),
 		ui2.text_field('input', 'editable', '', ui2.rect(20, 80, 400, 36), ui2.BoxStyle{}, ui2.TextStyle{}, 0),
+		ui2.Element{...ui2.text_area('description', description_text, ui2.rect(20, 140, 550, 150), ui2.BoxStyle{}, ui2.TextStyle{}), readonly: true},
+		ui2.text_area('editor', '编辑区\n初始', ui2.rect(20, 310, 550, 100), ui2.BoxStyle{}, ui2.TextStyle{}),
 	])
 }
 
 fn event(_ string) {}
 
+fn probe_utf16_length(text string) int {
+	mut length := 0
+	for r in text.runes() { length += if r > 0xffff { 2 } else { 1 } }
+	return length
+}
+
+fn assert_multiline_text(handle voidptr, id string, expected string, readonly bool) {
+	assert ui2.text(id) == expected, '${id}: native text lost or duplicated a line ending'
+	wide := expected.to_wide()
+	matched := C.vhttpd_probe_multiline_text(handle, wide, if readonly { 1 } else { 0 })
+	unsafe { free(wide) }
+	assert matched != 0, '${id}: native visual lines or read-only style did not match'
+}
+
+fn verify_multiline_controls(handle voidptr) {
+	expected := (description_prefix + description_tail).replace('\n', '\r\n')
+	assert_multiline_text(handle, 'description', expected, true)
+	selected := '监听入口\r\nhttp · 127.0.0.1:58274'
+	start := probe_utf16_length(description_prefix.replace('\n', '\r\n'))
+	ui2.text_area_set_selection('description', start, probe_utf16_length(selected))
+	assert ui2.text_area_caret('description') == start
+	assert ui2.text_area_selection_length('description') == probe_utf16_length(selected)
+	wide := selected.to_wide()
+	copied := C.vhttpd_probe_multiline_copy(handle, wide)
+	unsafe { free(wide) }
+	assert copied != 0, 'copy lost Chinese text, UTF-16 selection offsets or CRLF'
+	ui2.set_text('description', '')
+	assert_multiline_text(handle, 'description', '', true)
+	mixed := '来源：本地配置\r\n\n本地源码：C:\\应用\\myhttp\\main.mjs\r执行器\nmyhttp · vjsx'
+	mixed_expected := '来源：本地配置\r\n\r\n本地源码：C:\\应用\\myhttp\\main.mjs\r\n执行器\r\nmyhttp · vjsx'
+	ui2.set_text('description', mixed)
+	assert_multiline_text(handle, 'description', mixed_expected, true)
+	ui2.set_text('description', mixed_expected)
+	assert_multiline_text(handle, 'description', mixed_expected, true)
+	description_text = '本地源码：C:\\应用\\' + 'long-path-segment\\'.repeat(20) + 'main.mjs\n\n资源绑定\n未声明资源绑定\n请求管线\nmyhttp.http → myhttp'
+	ui2.refresh()
+	assert_multiline_text(handle, 'description', description_text.replace('\n', '\r\n'), true)
+	assert_multiline_text(handle, 'editor', '编辑区\r\n初始', false)
+	ui2.text_area_set_caret('editor', probe_utf16_length(ui2.text('editor')))
+	ui2.insert_text_area_text('editor', '\n新增\r\n\r结尾')
+	assert_multiline_text(handle, 'editor', '编辑区\r\n初始\r\n新增\r\n\r\n结尾', false)
+	assert ui2.text('input') == 'editable'
+}
+
 fn ready(handle voidptr) {
+	verify_multiline_controls(handle)
 	if C.vhttpd_probe_unchanged_children(handle, 1) < 2 {
 		panic('native refresh probe has no controls')
 	}
@@ -78,5 +131,5 @@ fn poll_probe() {
 
 fn main() {
 	ui2.on_window_ready(ready)
-	ui2.run_window('Windows repaint probe', 640, 320, build_probe, event)
+	ui2.run_window('Windows repaint and multiline probe', 640, 500, build_probe, event)
 }

@@ -1,0 +1,84 @@
+--- a/windows/native_helpers_windows.h
++++ b/windows/native_helpers_windows.h
+@@ -680,6 +680,42 @@
+ 	if (previous != NULL) SelectObject(hdc, previous);
+ 	ReleaseDC(hwnd, hdc);
+ 	return height;
++}
++
++// Win32 multiline EDIT requires CRLF. Keep native readback and UTF-16
++// selection offsets unchanged; convert only text sent to the control.
++// NULL means the original is already canonical, or allocation failed.
++static inline wchar_t *ui2_win_edit_crlf(const wchar_t *text) {
++	if (text == NULL) return NULL;
++	size_t length = wcslen(text), extra = 0;
++	for (size_t i = 0; i < length; ++i) {
++		if ((text[i] == L'\n' && (i == 0 || text[i - 1] != L'\r')) ||
++			(text[i] == L'\r' && (i + 1 == length || text[i + 1] != L'\n'))) ++extra;
++	}
++	if (extra == 0) return NULL;
++	size_t max_units = SIZE_MAX / sizeof(wchar_t);
++	if (length >= max_units || extra >= max_units - length) return NULL;
++	wchar_t *result = (wchar_t *)malloc((length + extra + 1) * sizeof(wchar_t));
++	if (result == NULL) return NULL;
++	size_t out = 0;
++	for (size_t i = 0; i < length; ++i) {
++		if (text[i] == L'\r' || text[i] == L'\n') {
++			result[out++] = L'\r';
++			result[out++] = L'\n';
++			if (text[i] == L'\r' && i + 1 < length && text[i + 1] == L'\n') ++i;
++		} else {
++			result[out++] = text[i];
++		}
++	}
++	result[out] = 0;
++	return result;
++}
++
++static inline int ui2_win_is_multiline_edit(void *hwnd) {
++	wchar_t name[16];
++	return hwnd != NULL && GetClassNameW((HWND)hwnd, name, 16) > 0 &&
++		_wcsicmp(name, L"EDIT") == 0 &&
++		(GetWindowLongPtrW((HWND)hwnd, GWL_STYLE) & ES_MULTILINE) != 0;
+ }
+ 
+ static inline DWORD ui2_win_edit_style(int alignment) {
+@@ -760,8 +796,11 @@
+ 	default:
+ 		return NULL;
+ 	}
+-	HWND hwnd = CreateWindowExW(ex_style, class_name, text == NULL ? L"" : text, style,
++	wchar_t *normalized = kind == UI2_WIN_TEXT_AREA ? ui2_win_edit_crlf(text) : NULL;
++	const wchar_t *caption = normalized != NULL ? normalized : (text == NULL ? L"" : text);
++	HWND hwnd = CreateWindowExW(ex_style, class_name, caption, style,
+ 		x, y, width, height, parent, NULL, GetModuleHandleW(NULL), NULL);
++	free(normalized);
+ 	if (hwnd != NULL && kind != UI2_WIN_VIEW && kind != UI2_WIN_SCROLL) {
+ 		SendMessageW(hwnd, WM_SETFONT, (WPARAM)ui2_win_system_font(), TRUE);
+ 		SetWindowSubclass(hwnd, ui2_win_control_subclass, 1, 0);
+@@ -1022,7 +1061,10 @@
+ }
+ 
+ static inline void ui2_win_set_text(void *hwnd, const wchar_t *text) {
+-	if (hwnd != NULL) SetWindowTextW((HWND)hwnd, text == NULL ? L"" : text);
++	if (hwnd == NULL) return;
++	wchar_t *normalized = ui2_win_is_multiline_edit(hwnd) ? ui2_win_edit_crlf(text) : NULL;
++	SetWindowTextW((HWND)hwnd, normalized != NULL ? normalized : (text == NULL ? L"" : text));
++	free(normalized);
+ }
+ 
+ static inline void ui2_win_set_edit_options(void *hwnd, const wchar_t *placeholder,
+@@ -1161,8 +1203,11 @@
+ }
+ 
+ static inline void ui2_win_replace_selection(void *hwnd, const wchar_t *text) {
+-	if (hwnd != NULL) SendMessageW((HWND)hwnd, EM_REPLACESEL, TRUE,
+-		(LPARAM)(text == NULL ? L"" : text));
++	if (hwnd == NULL) return;
++	wchar_t *normalized = ui2_win_is_multiline_edit(hwnd) ? ui2_win_edit_crlf(text) : NULL;
++	SendMessageW((HWND)hwnd, EM_REPLACESEL, TRUE,
++		(LPARAM)(normalized != NULL ? normalized : (text == NULL ? L"" : text)));
++	free(normalized);
+ }
+ 
+ static inline void ui2_win_combo_reset(void *hwnd) {

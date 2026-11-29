@@ -122,7 +122,7 @@ jobs:
           } finally { if (!$storage.HasExited) { Stop-Process -Id $storage.Id -Force } }
       - name: Verify native application creation and proxy selection
         id: regressions
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.ui2.outcome == 'success' }}
         run: |
           $output = "$PWD/desktop/ci/results/windows-build"
           $path = "$PWD/desktop|$PWD/src|$env:WORKBENCH_WINDOWS_MODULES|$env:WORKBENCH_WINDOWS_SDK_PARENT|$PWD/.deps|@vlib|@vmodules"
@@ -156,7 +156,7 @@ jobs:
             desktop/ci/results/windows-build/storage-*.log
       - name: Build and launch full Desktop
         id: desktop
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.regressions.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.ui2.outcome == 'success' && steps.regressions.outcome == 'success' }}
         run: |
           $output = "$PWD/desktop/ci/results/windows-build"
           $path = "$PWD/desktop|$PWD/src|$env:WORKBENCH_WINDOWS_MODULES|$env:WORKBENCH_WINDOWS_SDK_PARENT|$PWD/.deps|@vlib|@vmodules"

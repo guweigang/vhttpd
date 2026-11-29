@@ -435,6 +435,13 @@ Assert-LogoAlpha '浅色' | Out-Null
 
 # The Relay library now opens from an environment's workspace tab.
 # Create a local registration in the isolated profile without launching vhttpd.
+$httpTemplate=@([WorkbenchUiCheck]::Children($window) | Where-Object {
+ [WorkbenchUiCheck]::Class($_) -eq 'Static' -and [WorkbenchUiCheck]::IsWindowVisible($_) -and
+ [WorkbenchUiCheck]::Text($_).TrimStart([char[]]@('○','●',' ')) -eq 'vjsx · HTTP 入门'
+})
+if ($httpTemplate.Count -ne 1) {throw 'HTTP application template missing'}
+[WorkbenchUiCheck]::PostMessageW([WorkbenchUiCheck]::GetParent($httpTemplate[0]),0xF5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
+Start-Sleep -Milliseconds 300
 $autoStart = [WorkbenchUiCheck]::Find($window,'创建后立即启动，并打开浏览器 Admin UI','Button')
 if ($autoStart -eq [IntPtr]::Zero) {throw 'Automatic startup checkbox is missing'}
 [WorkbenchUiCheck]::SendMessageW($autoStart,0xF5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
@@ -447,6 +454,29 @@ $deadline=(Get-Date).AddSeconds(15)
 while ((!(Test-Path $config) -or !(Menu-Enabled (Menu-At 3) 'Relay')) -and (Get-Date) -lt $deadline) {Start-Sleep -Milliseconds 100}
 if (!(Test-Path $config)) {throw 'Relay acceptance environment was not created'}
 if (!(Menu-Enabled (Menu-At 3) 'Relay')) {throw 'Created environment did not become the selected workspace'}
+Menu-Invoke (Menu-At 3) '应用'
+$deadline=(Get-Date).AddSeconds(15)
+do {
+ $descriptions=@([WorkbenchUiCheck]::Children($window) | Where-Object {
+  [WorkbenchUiCheck]::Class($_) -eq 'Edit' -and [WorkbenchUiCheck]::IsWindowVisible($_) -and
+  [WorkbenchUiCheck]::Text($_).StartsWith('所属运行环境：')
+ })
+ if ($descriptions.Count -ne 1) {Start-Sleep -Milliseconds 100}
+} while ($descriptions.Count -ne 1 -and (Get-Date) -lt $deadline)
+Save-Window $window 'application-description-line-breaks'
+if ($descriptions.Count -ne 1) {throw 'Application description missing'}
+$descriptionText=[WorkbenchUiCheck]::Text($descriptions[0])
+if ($descriptionText -match '(?<!\r)\n|\r(?!\n)' -or !$descriptionText.Contains("`r`n`r`n")) {
+ throw 'Application description does not preserve canonical CRLF and blank lines'
+}
+foreach ($heading in @('监听入口','执行器','资源绑定','请求管线')) {
+ if (!$descriptionText.Contains("`r`n$heading`r`n")) {throw "Application description heading is not on its own line: $heading"}
+}
+$logicalLines=($descriptionText -split "`r`n").Count
+$nativeLines=[WorkbenchUiCheck]::SendMessageW($descriptions[0],0xBA,[IntPtr]::Zero,[IntPtr]::Zero).ToInt64()
+if ($nativeLines -lt $logicalLines) {throw 'Native EDIT collapsed explicit description lines'}
+@{logical_lines=$logicalLines;native_lines=$nativeLines;text=$descriptionText} | ConvertTo-Json |
+ Set-Content "$OutputDirectory/application-description-acceptance.json"
 Menu-Invoke (Menu-At 3) 'Relay'
 Invoke-WorkbenchButton '从已保存连接选择…'
 Invoke-WorkbenchButton '+ 新建连接'
