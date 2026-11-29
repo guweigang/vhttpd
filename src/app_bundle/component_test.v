@@ -81,3 +81,29 @@ fn test_component_boundary_checks_and_include_byte_preservation() ! {
 		assert result.contains(text[text.index('[server]') or { panic('missing section') }..])
 	}
 }
+
+fn test_component_native_paths_keep_bundle_paths_portable() ! {
+	root := component_fixture()!
+	defer { os.rmdir_all(root) or {} }
+	source := os.norm_path(component_source(root, 'native', 39302)!)
+	entry := os.join_path(source, 'component.toml')
+	child := os.join_path(source, 'cfg', 'child.toml')
+	os.mkdir_all(os.dir(child))!
+	os.write_file(child, '# nested configuration\n')!
+	os.write_file(entry, 'include=["cfg/child.toml"]\n' + os.read_file(entry)!)!
+	payload := collect_component(source, entry, 'a'.repeat(24), 'native')!
+	assert payload.component_entry == 'apps/native/component.toml'
+	assert payload.configs == ['apps/native/cfg/child.toml', 'apps/native/component.toml']
+	assert payload.files.all(!it.path.contains('\\'))
+	assert relative_bundle_path(source, child)! == 'cfg/child.toml'
+	for outside in [source, os.join_path(source + '-sibling', 'component.toml'),
+		os.join_path(source, '..', 'outside.toml')] {
+		if _ := relative_bundle_path(source, outside) {
+			assert false, 'a path outside the component was accepted: ${outside}'
+		}
+	}
+	os.write_file(child, 'include=["../component.toml"]\n')!
+	if _ := collect_component(source, entry, 'b'.repeat(24), 'native') {
+		assert false, 'a cyclic include was accepted'
+	}
+}

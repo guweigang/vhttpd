@@ -40,10 +40,10 @@ pub fn validate_component_config(text string) ! {
 }
 
 fn component_configs(root string, path string, mut seen map[string]bool) ! {
-	if !path.starts_with(root + '/') || os.is_link(path) || path in seen {
+	if os.is_link(path) || path in seen {
 		return error('invalid_component_include')
 	}
-	rel := path[root.len + 1..]
+	rel := relative_bundle_path(root, path) or { return error('invalid_component_include') }
 	safe_target(root, rel)!
 	doc := toml.parse_text(os.read_file(path)!)!
 	validate_component_config(os.read_file(path)!)!
@@ -89,7 +89,9 @@ fn component_walk(root string, relative string, configs map[string]bool, prefix 
 	}
 }
 
-pub fn collect_component(root string, entry string, operation string, id string) !Payload {
+pub fn collect_component(source string, config_entry string, operation string, id string) !Payload {
+	root := os.norm_path(source)
+	entry := os.norm_path(config_entry)
 	if !valid_component_id(id) || os.real_path(root) != root || os.is_link(root) || os.dir(entry) != root {
 		return error('invalid_component_source')
 	}
@@ -103,7 +105,8 @@ pub fn collect_component(root string, entry string, operation string, id string)
 	mut total := [0]
 	prefix := 'apps/' + id + '/'
 	component_walk(root, '', configs, prefix, mut files, mut total)!
-	mut paths := configs.keys().map(prefix + it[root.len + 1..])
+	mut paths := []string{}
+	for path, _ in configs { paths << prefix + relative_bundle_path(root, path)! }
 	paths.sort()
 	fingerprint := sha256.hexhash(files.map(it.path + ':' + it.hash).join('\n'))
 	p := Payload{ id: operation, component_id: id, component_entry: prefix + os.file_name(entry), files: files, configs: paths, fingerprint: fingerprint }
@@ -150,7 +153,8 @@ pub fn append_component_include(text string, entry string) !string {
 
 // Expand a confined component into a validated installation candidate. Existing
 // config sources participate in revision checks but their bytes remain unchanged.
-pub fn compose_component(p Payload, config_path string) !Payload {
+pub fn compose_component(p Payload, config_entry string) !Payload {
+	config_path := os.norm_path(config_entry)
 	p.validate()!
 	if p.component_id == '' { return error('invalid_component_bundle') }
 	check_portable(p)!
@@ -175,9 +179,8 @@ pub fn compose_component(p Payload, config_path string) !Payload {
 		}
 	}
 	for source in config.runtime_config_sources(config_path)! {
-        if (updating || adopting) && source.path.starts_with(os.join_path(root, 'apps', p.component_id) + '/') { continue }
-		if !source.path.starts_with(root + '/') { return error('include_outside_project') }
-		rel := source.path[root.len + 1..]
+		rel := relative_bundle_path(root, source.path)!
+		if (updating || adopting) && rel.starts_with('apps/' + p.component_id + '/') { continue }
 		before := os.read_file(safe_target(root, rel)!)!
 		stripped := if adopting {remove_adopted_definitions(before,p)!} else {before}
         after := if source.path == config_path {

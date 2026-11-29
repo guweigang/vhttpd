@@ -47,6 +47,23 @@ pub fn safe_path(path string) bool {
 	]) && !path.split('/').any(excluded(it))
 }
 
+// Native filesystem paths become slash-separated paths only at the bundle boundary.
+fn relative_bundle_path(root string, path string) !string {
+	mut base := os.norm_path(root)
+	mut target := os.norm_path(path)
+	$if windows {
+		base = base.replace('\\', '/')
+		target = target.replace('\\', '/')
+	}
+	prefix := base.trim_right('/') + '/'
+	mut inside := target.starts_with(prefix)
+	$if windows { inside = target.to_lower().starts_with(prefix.to_lower()) }
+	if !inside { return error('include_outside_project') }
+	relative := target[prefix.len..]
+	if !safe_path(relative) { return error('unsafe_bundle_path') }
+	return relative
+}
+
 pub fn excluded(name string) bool {
 	return name in ['.git', '.deps', '.var', '.cache', '.bin', '.DS_Store', 'process.log', 'runtime.pid',
 		'credentials.json', 'secrets.json', 'bot.local.json', 'id_rsa', 'id_ed25519'] || name == '.env' || name.starts_with('.env.') || name.starts_with('.desktop-') || name.ends_with('.log') || name.ends_with('.sqlite') || name.contains('.sqlite-') || name.ends_with('.db') || name.ends_with('.pem') || name.ends_with('.key') || name.ends_with('.p12') || name.ends_with('.pfx')
@@ -239,7 +256,9 @@ fn walk(root string, relative string, configs map[string]bool, root_config strin
 	}
 }
 
-pub fn collect(root string, config_path string, id string) !Payload {
+pub fn collect(source_root string, config_entry string, id string) !Payload {
+	root := os.norm_path(source_root)
+	config_path := os.norm_path(config_entry)
 	if os.is_link(root) || os.real_path(root) != root || os.dir(config_path) != root || os.is_link(config_path) {
 		return error('project_root_required')
 	}
@@ -251,8 +270,7 @@ pub fn collect(root string, config_path string, id string) !Payload {
 	mut configs := map[string]bool{}
 	mut relative_configs := []string{}
 	for source in sources {
-		if !source.path.starts_with(root + '/') { return error('include_outside_project') }
-		rel := if source.path == config_path { 'vhttpd.toml' } else { source.path[root.len + 1..] }
+		rel := relative_bundle_path(root, source.path)!
 		if !safe_path(rel) { return error('unsafe_bundle_path') }
 		configs[source.path] = true
 		relative_configs << rel

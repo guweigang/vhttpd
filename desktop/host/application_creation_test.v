@@ -4,6 +4,33 @@ import crypto.sha256
 import json2 as json
 import os
 import time
+import app_bundle
+import config
+
+fn test_native_application_preview_and_install_preserves_portable_paths() ! {
+	root := os.join_path(os.real_path(os.temp_dir()), 'application native 路径 ${os.getpid()}-${time.sys_mono_now()}')
+	os.mkdir_all(root)!
+	previous := os.getenv_opt('VHTTPD_DESKTOP_DATA_DIR')
+	os.setenv('VHTTPD_DESKTOP_DATA_DIR', os.join_path(root, 'data'), true)
+	defer {
+		if value := previous { os.setenv('VHTTPD_DESKTOP_DATA_DIR', value, true) }
+		else { os.unsetenv('VHTTPD_DESKTOP_DATA_DIR') }
+		os.rmdir_all(root) or {}
+	}
+	project := create_project(CreateProjectOptions{name: 'environment', parent_dir: root, template: 'environment'})!
+	mut manager := new_manager()
+	manager.select_project(project)!
+	for name, template in {'hello': 'vjsx-http', 'api': 'vjsx-api', 'pipeline': 'pipeline'} {
+		source := create_application_source(name, template, 0)!
+		manager.preview_component(source, name)!
+		assert manager.component_preview.files.any(it.path == 'apps/${name}/component.toml')
+		assert manager.component_preview.files.all(!it.path.contains('\\'))
+		manager.install_component(manager.component_preview.id, '')!
+		assert app_bundle.read_installation(project.workdir, name)!.component == name
+	}
+	plan := config.load_runtime_plan_file(project.config_path)!
+	assert plan.listeners.len == 4
+}
 
 fn test_application_creation_install_and_scoped_switch() ! {
 	root := os.join_path(os.real_path(os.temp_dir()), 'application-dev-${os.getpid()}-${time.sys_mono_now()}')
