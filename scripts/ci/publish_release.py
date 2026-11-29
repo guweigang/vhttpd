@@ -178,12 +178,15 @@ def publish(download, output, env, command=gh):
     if existing is not None:
         owned_draft(existing)
     else:
-        checked(['release', 'create', tag, '--repo', repo, '--verify-tag', '--target', sha,
-                 '--draft', '--title', title, '--notes-file', str(notes), '--prerelease=false', '--latest=false'])
-    draft = find_release()
-    if draft is None:
-        raise ValueError('Created release draft could not be found')
-    draft = owned_draft(draft)
+        # Use the creation response: a just-created draft can be absent from
+        # the releases listing even though creation succeeded.
+        payload = output.parent / 'release-draft.json'
+        payload.write_text(json.dumps({'tag_name': tag, 'target_commitish': sha,
+            'name': title, 'body': notes.read_text(), 'draft': True,
+            'prerelease': False, 'make_latest': 'false'}))
+        existing = json.loads(checked(['api', f'repos/{repo}/releases',
+            '--method', 'POST', '--input', str(payload)]))
+    draft = owned_draft(existing)
     checked(['release', 'upload', tag, '--repo', repo, '--clobber', *map(str, assets)])
     # Read by ID: the by-tag endpoint returns 404 until a draft is published.
     remote = json.loads(checked(['api', f'repos/{repo}/releases/{draft["id"]}']))

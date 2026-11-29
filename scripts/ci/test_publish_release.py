@@ -95,8 +95,14 @@ class StableReleaseTests(unittest.TestCase):
             if args[0] == 'api' and '/git/ref/tags/' in args[1]:
                 data = {'object': {'type': 'commit', 'sha': 'a' * 40}}
             elif args[0] == 'api' and '/releases?' in args[1]:
-                created = any(a[:2] == ['release', 'create'] for a in calls)
-                data = [[draft]] if existing or created else [[]]
+                # Simulate the listing lag seen in Actions: a new draft never
+                # appears in this response; publication must use its returned ID.
+                data = [[draft]] if existing else [[]]
+            elif args[0] == 'api' and args[1].endswith('/releases') and '--method' in args:
+                payload = json.loads(Path(args[args.index('--input') + 1]).read_text())
+                assert payload['draft'] is True and payload['make_latest'] == 'false'
+                assert payload['tag_name'] == self.env['GITHUB_REF_NAME']
+                data = draft
             elif args[0] == 'api' and args[1].endswith('/releases/123'):
                 assets = [{'name': p.name, 'size': p.stat().st_size} for p in output.iterdir()] if complete else []
                 data = dict(draft, assets=assets)
@@ -118,8 +124,8 @@ class StableReleaseTests(unittest.TestCase):
         calls = []; output = self.root / 'publish'
         release.publish(self.download, output, self.env, command=self.github_mock(calls, output))
         writes = [a for a in calls if a[0] == 'release']
-        self.assertEqual([a[1] for a in writes], ['create', 'upload', 'edit'])
-        self.assertIn('--draft', writes[0])
+        self.assertEqual([a[1] for a in writes], ['upload', 'edit'])
+        self.assertEqual(sum(a[0] == 'api' and a[1].endswith('/releases') and '--method' in a for a in calls), 1)
         self.assertIn('--draft=false', writes[-1])
         self.assertIn('--prerelease=false', writes[-1])
         self.assertIn('--latest=true', writes[-1])
