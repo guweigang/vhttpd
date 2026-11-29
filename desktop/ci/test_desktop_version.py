@@ -33,7 +33,7 @@ fn main() { println(Workshop{}.workbench_about_text()) }
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 output = subprocess.check_output([str(executable)], text=True)
-                self.assertEqual(output.splitlines(), ['vhttpd desktop ' + expected, '发布于 Nov 28, 2026',
+                self.assertEqual(output.splitlines(), ['vhttpd workbench ' + expected, '发布于 Nov 28, 2026',
                                                      'Powered by vlang & ui2', '© Bullsoft.org'])
                 english = subprocess.check_output([str(executable)], text=True, env=dict(os.environ, QA_LANG='en'))
                 self.assertIn('Released on Nov 28, 2026', english)
@@ -48,4 +48,4 @@ fn main() { println(Workshop{}.workbench_about_text()) }
             executable = root / 'probe'
             subprocess.run(['v', '-gc', 'none', '-d', 'vhttpd_desktop_version=0.1.0',
                             '-o', str(executable), str(root)], check=True, capture_output=True, text=True)
-            self.assertEqual(subprocess.check_output([str(executable)], text=True).strip(), '0.9.1')
+            self.assertEqual(subprocess.check_output([str(executable)], text=True).strip(), '0.9.2')
