@@ -219,7 +219,7 @@ const updated = await vhttpd.callFunction({
 
 `miniprogram/` 带现有登录和 getUser 页面，可复制 config.js、utils/vhttpd.js、pages/vhttpd-demo 到已有小程序并追加页面路径，不覆盖原有 App。
 
-## vhttpd Desktop 本机项目
+## vhttpd workbench 本机项目
 
 `desktop-local/` 是可导入 Desktop 的独立本机项目，使用同一套云函数和兼容 SDK：
 
