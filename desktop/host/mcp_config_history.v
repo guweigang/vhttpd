@@ -78,7 +78,7 @@ fn (s &ServerSession) config_history_root(r McpOrdinaryRelayRequest) !string {
 
 fn (s &ServerSession) config_history_versions(r McpOrdinaryRelayRequest, root string) ![]McpConfigVersion {
 	mut versions := config_archive_read(s.config_history_identity(r, root))!.versions.clone()
-	// Existing Desktop GUI history is readable too; never import an arbitrary
+	// Existing Workbench GUI history is readable too; never import an arbitrary
 	// path or accept an archive supplied by an Agent.
 	if r.target_id == '' {
 		mut manager := new_persistent_manager()

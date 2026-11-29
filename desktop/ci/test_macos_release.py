@@ -89,6 +89,8 @@ class ReleaseTests(unittest.TestCase):
         resource = windows_resource(metadata)
         self.assertIn('FILEVERSION 0,1,0,0', resource)
         self.assertIn('PRODUCTVERSION 0,1,0,0', resource)
+        self.assertIn('"FileDescription", "vhttpd workbench', resource)
+        self.assertIn('"ProductName", "vhttpd workbench', resource)
         self.assertIn('"ProductVersion", "0.1.0-dev.gaaaaaaaaaaaa', resource)
         self.assertNotIn('0.9.0', resource)
         with self.assertRaises(ValueError):

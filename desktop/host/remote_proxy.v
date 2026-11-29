@@ -64,7 +64,7 @@ fn (mut p RemoteProxy) handle(req http.Request) http.Response {
 			return proxy_response(403, 'Forbidden')
 		}
 		form := urllib.parse_query(req.data) or { return proxy_response(400, 'Invalid ticket') }
-		session := auth.exchange(form.get('ticket') or { '' }, time.now().unix()) or { return proxy_response(403, 'Login expired; open Admin UI from Desktop again.') }
+		session := auth.exchange(form.get('ticket') or { '' }, time.now().unix()) or { return proxy_response(403, 'Login expired; open Admin UI from Workbench again.') }
 		mut response := proxy_response(303, '')
 		response.header.set(.location, '/admin/ui/')
 		response.header.add(.set_cookie, http.Cookie{ name: 'vhttpd_remote', value: session, path: '/admin', http_only: true, same_site: .same_site_strict_mode }.str())
@@ -77,7 +77,7 @@ fn (mut p RemoteProxy) handle(req http.Request) http.Response {
 	if path == '/admin/auth/session' && req.method == .get {
 		return proxy_response(200, '{"authenticated":${authorized}}')
 	}
-	if !authorized { return proxy_response(403, 'Open Admin UI from Desktop to sign in.') }
+	if !authorized { return proxy_response(403, 'Open Admin UI from Workbench to sign in.') }
 	if path == '/admin/auth/logout' && req.method == .post {
 		auth.revoke(session.value)
 		return proxy_response(200, '{"authenticated":false}')
@@ -91,7 +91,7 @@ fn (mut p RemoteProxy) handle(req http.Request) http.Response {
 	if content_type := req.header.get(.content_type) {
 		request.header.set(.content_type, content_type)
 	}
-	upstream := request.do() or { return proxy_response(502, 'SSH connection interrupted. Reconnect in Desktop.') }
+	upstream := request.do() or { return proxy_response(502, 'SSH connection interrupted. Reconnect in Workbench.') }
 	mut response := proxy_response(upstream.status_code, upstream.body)
 	for key in [http.CommonHeader.content_type, .content_encoding, .content_disposition] {
 		if value := upstream.header.get(key) { response.header.set(key, value) }

@@ -39,7 +39,7 @@ bash "$root/scripts/bundle_runtime_libs.sh" "$package/vhttpd-fontdecode" "$packa
 printf 'Desktop %s\n' "$version" > "$package/VERSION.txt"
 python3 -c 'import platform; print("构建基线：" + platform.freedesktop_os_release()["PRETTY_NAME"] + " / " + platform.machine() + " / " + " ".join(platform.libc_ver()))' > "$package/安装说明.txt"
 cat >> "$package/安装说明.txt" <<'GUIDE'
-vhttpd desktop Linux 开发预览
+vhttpd workbench Linux 开发预览
 
 解压整个目录后运行 ./vhttpd-workbench。源码与应用数据另存，不要只复制 ELF。
 请使用与构建基线兼容的同架构 Linux 桌面，需 X11 / XWayland、OpenGL 和可用显卡驱动。

@@ -8,7 +8,7 @@ fn (s &Service) queue_target_inspection(call RelayCall, inventory ManagementTarg
 	profiles := inventory.profiles.filter(it.id == call.args.target_id)
 	if profiles.len != 1 || !inventory.server.connected || inventory.server.busy
 		|| profiles[0].server_id != inventory.server.server_id {
-		return error('connect the registered target host in Desktop: call targets_list')
+		return error('connect the registered target host in Workbench: call targets_list')
 	}
 	profile := profiles[0]
 	select {
@@ -36,7 +36,7 @@ fn (s &Service) queue_target_inspection(call RelayCall, inventory ManagementTarg
 			access: s.access
 			reply: call.reply
 		}} {}
-		else { return error('Desktop server worker busy') }
+		else { return error('Workbench server worker busy') }
 	}
 }
 
@@ -77,7 +77,7 @@ fn (inventory &ManagementTargets) inspection_inventory(tool string, target_id st
 		if profiles.len != 1 { return error('unknown_target: call targets_list') }
 		profile := profiles[0]
 		if !inventory.server.connected || inventory.server.server_id != profile.server_id {
-			return error('connect the original target host in Desktop')
+			return error('connect the original target host in Workbench')
 		}
 		return json.encode({'target_id': json.Any(target_id), 'source': json.Any('desktop_host_snapshot'),
 			'operations': json.decode[json.Any](json.encode(inventory.operations(profile)))!})
@@ -90,7 +90,7 @@ fn (inventory &ManagementTargets) inspection_inventory(tool string, target_id st
 		if profiles.len != 1 { return error('unknown_target: call targets_list') }
 		if !inventory.server.connected || inventory.server.server_id != profiles[0].server_id
 			|| !inventory.server.relay_catalog.loaded {
-			return error('load the target host Relay catalog in Desktop')
+			return error('load the target host Relay catalog in Workbench')
 		}
 		entries = inventory.server.relay_catalog.entries
 	}

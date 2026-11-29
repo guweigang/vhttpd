@@ -198,7 +198,7 @@ fn runtime_assets_for(release RuntimeRelease, allow_preview bool) !(RuntimeRelea
 	if release.draft || (release.prerelease && !allow_preview) || !release.tag_name.starts_with('v') {
 		return error('尚无可用的正式运行包。')
 	}
-	// Release tags identify vhttpd; a bundled Desktop ZIP has its own version.
+	// Release tags identify vhttpd; a bundled Workbench ZIP has its own version.
 	_ := runtime_version_text(release.tag_name)!
 	// Prefer standalone packages; malformed standalone metadata must not fall back.
 	filename := 'vhttpd-macos-arm64.tar.gz'

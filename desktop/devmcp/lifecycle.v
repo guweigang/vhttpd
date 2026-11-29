@@ -5,13 +5,13 @@ import json2 as json
 
 fn lifecycle_tool_specs(revision string) []ToolSpec {
 	mut specs := [
-		ToolSpec{ name: 'host_register', description: 'After Desktop confirmation, register a key-authenticated SSH host. No connection is opened. Omit credential_host_id to use local SSH configuration; provide a saved host ID to reuse its key reference. Never accepts passwords or private-key paths. Repeating the exact endpoint and name returns the same host ID.', properties: revision + ',"name":{"type":"string","maxLength":64},"ssh_host":{"type":"string"},"ssh_user":{"type":"string"},"ssh_port":{"type":"integer","minimum":1,"maximum":65535},"credential_host_id":{"type":"string"}', required: '"binding_revision","name","ssh_host"' },
-		ToolSpec{ name: 'host_disconnect', description: 'After Desktop confirmation, disconnect this host SSH control session. Does not stop remote instances. Rejects unfinished operations or another connected host. Repeating a disconnect is safe.', properties: revision + ',"host_id":{"type":"string"}', required: '"binding_revision","host_id"' },
-		ToolSpec{ name: 'environment_discover', description: 'Refresh environments discovered from managed directories and running processes on the connected saved host. Desktop discovery caches profiles automatically. Returns safe candidate IDs and whether runtime bindings are managed; no paths or credentials. Use environment_adopt_prepare/apply to verify live Admin identity before using an existing environment.', properties: revision + ',"host_id":{"type":"string"}', required: '"binding_revision","host_id"', read_only: true },
+		ToolSpec{ name: 'host_register', description: 'After Workbench confirmation, register a key-authenticated SSH host. No connection is opened. Omit credential_host_id to use local SSH configuration; provide a saved host ID to reuse its key reference. Never accepts passwords or private-key paths. Repeating the exact endpoint and name returns the same host ID.', properties: revision + ',"name":{"type":"string","maxLength":64},"ssh_host":{"type":"string"},"ssh_user":{"type":"string"},"ssh_port":{"type":"integer","minimum":1,"maximum":65535},"credential_host_id":{"type":"string"}', required: '"binding_revision","name","ssh_host"' },
+		ToolSpec{ name: 'host_disconnect', description: 'After Workbench confirmation, disconnect this host SSH control session. Does not stop remote instances. Rejects unfinished operations or another connected host. Repeating a disconnect is safe.', properties: revision + ',"host_id":{"type":"string"}', required: '"binding_revision","host_id"' },
+		ToolSpec{ name: 'environment_discover', description: 'Refresh environments discovered from managed directories and running processes on the connected saved host. Workbench discovery caches profiles automatically. Returns safe candidate IDs and whether runtime bindings are managed; no paths or credentials. Use environment_adopt_prepare/apply to verify live Admin identity before using an existing environment.', properties: revision + ',"host_id":{"type":"string"}', required: '"binding_revision","host_id"', read_only: true },
 		ToolSpec{ name: 'environment_adopt_prepare', description: 'Preflight an existing discovered environment: pin configuration revision and authenticated Admin boot identity. Requires its Admin API to be running. Does not rewrite config, add ownership markers, restart or convert externally managed instances.', properties: revision + ',"host_id":{"type":"string"},"target_id":{"type":"string"}', required: '"binding_revision","host_id","target_id"' },
-		ToolSpec{ name: 'environment_adopt_apply', description: 'After Desktop confirmation, recheck and persist the verified discovered target. Uses the five-minute preflight plan and returns an operation ID. Poll host_operation_get, then verify business HTTP. Repeating the same current plan is idempotent.', properties: revision + ',"host_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","host_id","plan_id"' },
-		ToolSpec{ name: 'host_connect', description: 'Connect a saved key-authenticated host using Desktop SSH. Unknown fingerprints require Desktop UI trust. Password hosts require Desktop login. Returns accepted operation ID; poll host_operation_get. Never accepts credentials.', properties: revision + ',"host_id":{"type":"string"}', required: '"binding_revision","host_id"' },
-		ToolSpec{ name: 'host_operation_get', description: 'Read this binding generation’s asynchronous host connection, environment creation/adoption, instance start or stop result. Records last for this Desktop session; use instance_status after reconnect.', properties: revision + ',"operation_id":{"type":"string"}', required: '"binding_revision","operation_id"', read_only: true },
+		ToolSpec{ name: 'environment_adopt_apply', description: 'After Workbench confirmation, recheck and persist the verified discovered target. Uses the five-minute preflight plan and returns an operation ID. Poll host_operation_get, then verify business HTTP. Repeating the same current plan is idempotent.', properties: revision + ',"host_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","host_id","plan_id"' },
+		ToolSpec{ name: 'host_connect', description: 'Connect a saved key-authenticated host using Workbench SSH. Unknown fingerprints require Workbench UI trust. Password hosts require Workbench login. Returns accepted operation ID; poll host_operation_get. Never accepts credentials.', properties: revision + ',"host_id":{"type":"string"}', required: '"binding_revision","host_id"' },
+		ToolSpec{ name: 'host_operation_get', description: 'Read this binding generation’s asynchronous host connection, environment creation/adoption, instance start or stop result. Records last for this Workbench session; use instance_status after reconnect.', properties: revision + ',"operation_id":{"type":"string"}', required: '"binding_revision","operation_id"', read_only: true },
 		ToolSpec{ name: 'instance_status', description: 'Probe one registered managed instance over the connected host SSH session. Reports running or stopped independently of its Admin API. This is process status, not business readiness; verify target_request after start.', properties: revision + ',"target_id":{"type":"string"}', required: '"binding_revision","target_id"', read_only: true },
 		ToolSpec{ name: 'environment_create_prepare', description: 'Preflight a new managed environment on a connected saved host: installed runtime, template, name and available ports. Returns a five-minute immutable plan. Existing directories are never adopted or overwritten. Templates: environment (Admin only), vjsx-http or vjsx-api. Creation also starts the instance.', properties: revision + ',"host_id":{"type":"string"},"name":{"type":"string","maxLength":64},"runtime_id":{"type":"string"},"template":{"type":"string","enum":["environment","vjsx-http","vjsx-api"]},"admin_port":{"type":"integer","minimum":1024,"maximum":65535},"web_port":{"type":"integer","minimum":1024,"maximum":65535}', required: '"binding_revision","host_id","name","runtime_id","admin_port"' },
 	]
@@ -19,7 +19,7 @@ fn lifecycle_tool_specs(revision string) []ToolSpec {
 		specs << ToolSpec{ name: 'instance_${action}_prepare', description: 'Preflight managed instance ${action}. Pins configuration and exact process identity for five minutes. Stop affects every application in that environment and uses graceful SIGTERM only.', properties: revision + ',"target_id":{"type":"string"}', required: '"binding_revision","target_id"' }
 	}
 	for action in ['environment_create', 'instance_start', 'instance_stop'] {
-		specs << ToolSpec{ name: '${action}_apply', description: 'After Desktop confirmation, execute the immutable preflight plan. Returns accepted operation ID before remote work; poll host_operation_get. Reusing this plan is idempotent. Verify live instance_status and business HTTP separately.', properties: revision + ',"host_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","host_id","plan_id"' }
+		specs << ToolSpec{ name: '${action}_apply', description: 'After Workbench confirmation, execute the immutable preflight plan. Returns accepted operation ID before remote work; poll host_operation_get. Reusing this plan is idempotent. Verify live instance_status and business HTTP separately.', properties: revision + ',"host_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","host_id","plan_id"' }
 	}
 	return specs
 }
@@ -53,7 +53,7 @@ fn (s &Service) queue_lifecycle(call RelayCall, inventory ManagementTargets, app
 			inventory.worker.commands <- host.ServerCommand{ action: .mcp_lifecycle, mcp_lifecycle: host.McpLifecycleRequest{ tool: call.tool, server: server, generation: a.binding_revision, deadline: call.deadline, access: s.access, reply: call.reply } } {
 			}
 			else {
-				return error('Desktop server worker busy')
+				return error('Workbench server worker busy')
 			}
 		}
 		return
@@ -79,11 +79,11 @@ fn (s &Service) queue_lifecycle(call RelayCall, inventory ManagementTargets, app
 		if inventory.server.busy || (inventory.server.connected && inventory.server.server_id != host_id) {
 			return error('host_worker_busy_or_wrong_host')
 		}
-		if !approve('断开 SSH 主机 → ${servers[0].name}\n只关闭 Desktop 的主机管理连接；远端实例继续运行。') {
+		if !approve('断开 SSH 主机 → ${servers[0].name}\n只关闭 Workbench 的主机管理连接；远端实例继续运行。') {
 			return error('host_disconnect_denied')
 		}
 	} else if call.tool == 'host_connect' {
-		if !approve('连接已保存的主机 → ${servers[0].name}\n认证由 Desktop 管理；首次指纹仍需在界面核对。') {
+		if !approve('连接已保存的主机 → ${servers[0].name}\n认证由 Workbench 管理；首次指纹仍需在界面核对。') {
 			return error('host_connection_denied')
 		}
 	} else if call.tool.ends_with('_apply') {
@@ -110,7 +110,7 @@ fn (s &Service) queue_lifecycle(call RelayCall, inventory ManagementTargets, app
 		inventory.worker.commands <- host.ServerCommand{ action: .mcp_lifecycle, mcp_lifecycle: host.McpLifecycleRequest{ tool: call.tool, server: servers[0], target_id: a.target_id, plan_id: a.plan_id, name: a.name, template: a.template, runtime_id: a.runtime_id, web_port: a.web_port, admin_port: a.admin_port, generation: a.binding_revision, deadline: call.deadline, access: s.access, reply: call.reply } } {
 		}
 		else {
-			return error('Desktop server worker busy')
+			return error('Workbench server worker busy')
 		}
 	}
 }

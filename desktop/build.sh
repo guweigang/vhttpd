@@ -69,8 +69,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>vhttpd-workbench</string>
 <key>CFBundleIdentifier</key><string>io.vhttpd.workbench.prototype</string>
-<key>CFBundleName</key><string>vhttpd desktop</string>
-<key>CFBundleDisplayName</key><string>vhttpd desktop</string>
+<key>CFBundleName</key><string>vhttpd workbench</string>
+<key>CFBundleDisplayName</key><string>vhttpd workbench</string>
 <key>CFBundleIconFile</key><string>vhttpd-macos.icns</string>
 <key>CFBundleShortVersionString</key><string>$bundle_version</string>
 <key>CFBundleVersion</key><string>$bundle_version</string>

@@ -126,7 +126,7 @@ fn test_legacy_runtime_does_not_claim_secondary_websocket_has_zero_connections()
 	assert status.application_logs_errors['bodytest'].contains('应用日志接口不可用')
 	assert status.application_logs_unsupported
 	assert status.application_logs_errors['bodytest'].contains('HTTP 404')
-	assert status.application_logs_errors['bodytest'].contains('更新 Desktop 不会自动升级远端')
+	assert status.application_logs_errors['bodytest'].contains('更新 Workbench 不会自动升级远端')
 	assert 'bodytest' !in status.application_logs
 }
 

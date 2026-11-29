@@ -6,5 +6,5 @@
     "es6": true,
     "enhance": true
   },
-  "description": "vhttpd Desktop 本机真实微信鉴权联调"
+  "description": "vhttpd workbench 本机真实微信鉴权联调"
 }

@@ -8,7 +8,7 @@ fn (s &Service) queue_shared_config(call RelayCall, inventory ManagementTargets,
 	profiles := inventory.profiles.filter(it.id == args.target_id)
 	if profiles.len != 1 || !inventory.server.connected || inventory.server.busy
 		|| profiles[0].server_id != inventory.server.server_id || profiles[0].runtime_id == '' {
-		return error('connect the registered target host in Desktop: call targets_list')
+		return error('connect the registered target host in Workbench: call targets_list')
 	}
 	profile := profiles[0]
 	action := call.tool.all_after('shared_config_')
@@ -38,6 +38,6 @@ fn (s &Service) queue_shared_config(call RelayCall, inventory ManagementTargets,
 			access: s.access
 			reply: call.reply
 		}} {}
-		else { return error('Desktop server worker busy') }
+		else { return error('Workbench server worker busy') }
 	}
 }

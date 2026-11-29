@@ -51,7 +51,7 @@ fn (mut h Gateway) handle(request http.Request) http.Response {
 	if subtle.constant_time_compare((request.header.get(.authorization) or { '' }).bytes(), ('Bearer ' + h.token).bytes()) != 1 {
 		return http.Response{ status_code: 401, body: 'Unauthorized' }
 	}
-	// Desktop has no browser-based MCP client. Never accept website origins,
+	// Workbench has no browser-based MCP client. Never accept website origins,
 	// including `null`; command-line/native MCP clients omit Origin.
 	if request.header.get_custom('Origin') or { '' } != '' {
 		return http.Response{ status_code: 403, body: 'Origin forbidden' }
@@ -137,7 +137,7 @@ fn start_service(worker host.Worker, root string, binary string, version string,
 	mut protocol := mcp.new_server(
 		name:         'vhttpd-desktop'
 		version:      version
-		instructions: 'Local vhttpd development. Call context_get, templates_list, then files_read. Keep secret placeholders unchanged. Prepare and validate changes before stopping the shared runtime and applying. Start and verify business requests; restore on failure. All tools operate within the Desktop-selected workspace.'
+		instructions: 'Local vhttpd development. Call context_get, templates_list, then files_read. Keep secret placeholders unchanged. Prepare and validate changes before stopping the shared runtime and applying. Start and verify business requests; restore on failure. All tools operate within the Workbench-selected workspace.'
 	)
 	register_tools(mut protocol, worker, canonical, binary, access, scope, version)!
 	if management_tools_available(scope) {
@@ -179,7 +179,7 @@ pub fn (mut s Service) select_application(worker host.Worker, project host.Proje
 }
 
 // The relay upstream must target this dedicated loopback listener, with the
-// client bearer forwarded by the relay. The primary Desktop token stays local.
+// client bearer forwarded by the relay. The primary Workbench token stays local.
 pub fn (mut s Service) issue_relay(worker host.Worker, version string, writable bool) !&Service {
 	selection := s.access.selection()
 	if s.access.is_revoked() || selection.application.id == '' {
@@ -288,28 +288,28 @@ struct ToolSpec {
 fn development_tool_specs() []ToolSpec {
 	mut specs := source_workspace_tool_specs()
 	specs << [
-		ToolSpec{ name: 'capabilities_list', description: 'List Desktop tool capabilities and session availability. Set include_runtime to include the selected vhttpd runtime schema. Use guidance_get for workflows.', properties: '{"include_runtime":{"type":"boolean"}}', read_only: true },
+		ToolSpec{ name: 'capabilities_list', description: 'List Workbench tool capabilities and session availability. Set include_runtime to include the selected vhttpd runtime schema. Use guidance_get for workflows.', properties: '{"include_runtime":{"type":"boolean"}}', read_only: true },
 		ToolSpec{ name: 'context_get', description: 'Get selected project, vjsx script guidance and required development workflow.', read_only: true },
-		ToolSpec{ name: 'guidance_get', description: 'Read project guidance, selected runtime APIs or Desktop-packaged workflow, project profiles, deployment and debugging Skills. The response identifies its source and version.', properties: '{"topic":{"type":"string","enum":["project","develop","vjsx","workflow","pipeline","wechat-cloud-functions","codexbot","deploy","debug"]}}', required: '["topic"]', read_only: true },
+		ToolSpec{ name: 'guidance_get', description: 'Read project guidance, selected runtime APIs or Workbench-packaged workflow, project profiles, deployment and debugging Skills. The response identifies its source and version.', properties: '{"topic":{"type":"string","enum":["project","develop","vjsx","workflow","pipeline","wechat-cloud-functions","codexbot","deploy","debug"]}}', required: '["topic"]', read_only: true },
 		ToolSpec{ name: 'schema_get', description: 'Read schema from the live runtime or the selected runtime package while stopped. Omit domain and kind for discovery.', properties: '{"domain":{"type":"string"},"kind":{"type":"string"}}', read_only: true },
 		ToolSpec{ name: 'templates_list', description: 'List embedded runnable vhttpd templates and their source/configuration.', read_only: true },
 		ToolSpec{ name: 'application_templates_list', description: 'List standalone application component templates and their runtime probes.', read_only: true },
 		ToolSpec{ name: 'application_install_prepare', description: 'Preflight local installation in the selected stopped environment. Pass either a template or a workspace-relative app.json or component TOML path with existing application identity.', properties: '{"name":{"type":"string"},"template":{"type":"string"},"path":{"type":"string"},"component_port":{"type":"integer","minimum":0,"maximum":65535}}', required: '["name"]' },
-		ToolSpec{ name: 'application_install_apply', description: 'Install the exact preflighted component in the stopped local environment. Select the installed application in Desktop to enable app-bound development and remote release.', properties: '{"id":{"type":"string"}}', required: '["id"]' },
+		ToolSpec{ name: 'application_install_apply', description: 'Install the exact preflighted component in the stopped local environment. Select the installed application in Workbench to enable app-bound development and remote release.', properties: '{"id":{"type":"string"}}', required: '["id"]' },
 		ToolSpec{ name: 'project_create', description: 'Create and select a new local project under the authorized workspace. Existing directories are never overwritten.', properties: '{"name":{"type":"string"},"template":{"type":"string","enum":["vjsx-http","vjsx-api","environment"]}}', required: '["name","template"]' },
 		ToolSpec{ name: 'project_select', description: 'Select an existing project by workspace-relative TOML path. Stop the current runtime first.', properties: '{"path":{"type":"string"}}', required: '["path"]' },
 		ToolSpec{ name: 'files_list', description: 'List editable text files and their revisions in the selected project. Private/runtime files are excluded.', read_only: true },
 		ToolSpec{ name: 'files_read', description: 'Read a project-relative text file and revision. Preserve secret placeholders in edits.', properties: '{"path":{"type":"string"}}', required: '["path"]', read_only: true },
 		ToolSpec{ name: 'changes_prepare', description: 'Prepare up to 32 text-file replacements/additions and return a diff. Pass the files_read revision; use empty revision only for a new file.', properties: '{"files":{"type":"array","minItems":1,"maxItems":32,"items":{"type":"object","additionalProperties":false,"properties":{"path":{"type":"string"},"content":{"type":"string"},"revision":{"type":"string"}},"required":["path","content","revision"]}}}', required: '["files"]' },
 		ToolSpec{ name: 'changes_validate', description: 'Compile the entire configuration including include changes; source code must also pass runtime startup and request checks.', properties: '{"id":{"type":"string"}}', required: '["id"]', read_only: true },
-		ToolSpec{ name: 'changes_apply', description: 'Revalidate and apply a prepared change set while the runtime is stopped. File changes since preview cause rejection. No crash recovery; restore is available in this Desktop session.', properties: '{"id":{"type":"string"}}', required: '["id"]' },
+		ToolSpec{ name: 'changes_apply', description: 'Revalidate and apply a prepared change set while the runtime is stopped. File changes since preview cause rejection. No crash recovery; restore is available in this Workbench session.', properties: '{"id":{"type":"string"}}', required: '["id"]' },
 		ToolSpec{ name: 'changes_restore', description: 'Restore an applied change set while stopped. Rejects files changed externally since apply.', properties: '{"id":{"type":"string"}}', required: '["id"]' },
 		ToolSpec{ name: 'changes_discard', description: 'Discard a preview or release its in-memory recovery record after verification. Does not change project files; discarded recovery records cannot be restored.', properties: '{"id":{"type":"string"}}', required: '["id"]' },
 		ToolSpec{ name: 'runtime_package_get', description: 'Inspect the selected local vhttpd package version, source and availability without exposing its filesystem path.', read_only: true },
-		ToolSpec{ name: 'runtime_packages_list', description: 'List installed local package IDs and the selected package without exposing filesystem paths. Probe a package before choosing it in Desktop.', read_only: true },
-		ToolSpec{ name: 'runtime_releases_list', description: 'Discover official complete runtime releases and checksums for a target platform. Accepts an optional official version tag and stable, development or all channel. Local Desktop session required.', properties: '{"platform":{"type":"string","enum":["macos-arm64","linux-amd64","linux-arm64"]},"channel":{"type":"string","enum":["all","stable","development"]},"tag":{"type":"string"}}', read_only: true },
-		ToolSpec{ name: 'runtime_package_probe', description: 'Check a local installed package ID against the entire bound environment configuration without switching packages. Use runtime_packages_list to discover IDs. Startup and business verification are still required after selecting the package in Desktop.', properties: '{"package_id":{"type":"string"}}', required: '["package_id"]', read_only: true },
-		ToolSpec{ name: 'runtime_diagnostics_get', description: 'Read a bounded local environment diagnostic snapshot from the running runtime. Topics: graph, workers, providers, relay, websocket. Available to local Desktop sessions.', properties: '{"topic":{"type":"string","enum":["graph","workers","providers","relay","websocket"]}}', required: '["topic"]', read_only: true },
+		ToolSpec{ name: 'runtime_packages_list', description: 'List installed local package IDs and the selected package without exposing filesystem paths. Probe a package before choosing it in Workbench.', read_only: true },
+		ToolSpec{ name: 'runtime_releases_list', description: 'Discover official complete runtime releases and checksums for a target platform. Accepts an optional official version tag and stable, development or all channel. Local Workbench session required.', properties: '{"platform":{"type":"string","enum":["macos-arm64","linux-amd64","linux-arm64"]},"channel":{"type":"string","enum":["all","stable","development"]},"tag":{"type":"string"}}', read_only: true },
+		ToolSpec{ name: 'runtime_package_probe', description: 'Check a local installed package ID against the entire bound environment configuration without switching packages. Use runtime_packages_list to discover IDs. Startup and business verification are still required after selecting the package in Workbench.', properties: '{"package_id":{"type":"string"}}', required: '["package_id"]', read_only: true },
+		ToolSpec{ name: 'runtime_diagnostics_get', description: 'Read a bounded local environment diagnostic snapshot from the running runtime. Topics: graph, workers, providers, relay, websocket. Available to local Workbench sessions.', properties: '{"topic":{"type":"string","enum":["graph","workers","providers","relay","websocket"]}}', required: '["topic"]', read_only: true },
 		ToolSpec{ name: 'runtime_status', description: 'Get runtime phase, PID and configuration status without credentials. After a Relay start or restart, poll until readiness is ready, then verify with application_request. Stop polling if phase is failed or stopped.', read_only: true },
 		ToolSpec{ name: 'runtime_start', description: 'Start the selected local runtime. Over Relay, returns acceptance before warmup completes; check runtime_status and then verify with application_request. Direct calls wait for readiness.' },
 		ToolSpec{ name: 'runtime_stop', description: 'Stop the shared local process and wait. This affects every application in that environment; never force-kills an external process.' },
@@ -400,7 +400,7 @@ fn register_tools(mut server mcp.Server, worker host.Worker, root string, binary
 				worker.development <- call {
 				}
 				else {
-					return error('Desktop busy; retry after current operation')
+					return error('Workbench busy; retry after current operation')
 				}
 			}
 			result := <-call.reply

@@ -62,7 +62,7 @@ egress = "adapter:desktop-mcp"
 	}
 }
 
-// Called by Desktop's UI tick. Stop the carrier when its grant expires, and
+// Called by Workbench's UI tick. Stop the carrier when its grant expires, and
 // revoke the grant when its carrier process exits.
 pub fn (mut s Service) poll_relay() bool {
 	if isnil(s.relay_agent) || isnil(s.relay) {

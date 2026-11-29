@@ -12,13 +12,14 @@ $package = (Get-ChildItem $extract -Directory | Select-Object -First 1).FullName
 $metadata = Get-Content "$package/build-info.json" -Raw | ConvertFrom-Json
 $hostExe = Join-Path $package 'vhttpd-workbench.exe'
 if ((Get-Item $hostExe).VersionInfo.ProductVersion -ne $metadata.version) { throw 'Desktop executable and package version disagree' }
+if ((Get-Item $hostExe).VersionInfo.ProductName -ne 'vhttpd workbench' -or (Get-Item $hostExe).VersionInfo.FileDescription -ne 'vhttpd workbench') { throw 'Workbench executable product name disagrees' }
 if ((Get-Content "$package/VERSION.txt" -Raw).Trim() -ne "Desktop $($metadata.version)") { throw 'Desktop VERSION.txt disagrees with package metadata' }
 $versionOutput = Join-Path $ResultDirectory 'desktop-version.txt'
 $versionProcess = Start-Process $hostExe -ArgumentList '--version' -PassThru -RedirectStandardOutput $versionOutput
 try {
  if (!$versionProcess.WaitForExit(10000) -or $versionProcess.ExitCode -ne 0) { throw 'Desktop --version failed' }
 } finally { if (!$versionProcess.HasExited) { Stop-Process -Id $versionProcess.Id -Force } }
-if (([string](Get-Content $versionOutput -Raw)).Trim() -ne "vhttpd desktop $($metadata.version)") { throw 'Desktop CLI and package version disagree' }
+if (([string](Get-Content $versionOutput -Raw)).Trim() -ne "vhttpd workbench $($metadata.version)") { throw 'Desktop CLI and package version disagree' }
 # Inspect every executable and DLL, not only the host's direct imports.
 $report = @()
 foreach ($binary in (Get-ChildItem $package -File -Recurse | Where-Object { $_.Extension -in @('.exe','.dll') })) {

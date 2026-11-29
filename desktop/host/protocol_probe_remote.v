@@ -19,7 +19,7 @@ fn remote_protocol_probe_script(path string, sources map[string]string, args Pro
 
 
 // Preserve the existing known-configuration credential mask without compiling
-// remote sources against the Desktop environment. Resolved probe credentials
+// remote sources against the Workbench environment. Resolved probe credentials
 // have already been masked on the owning host.
 fn remote_protocol_probe_safe_result(value json.Any, sources map[string]string, target_token string) !string {
     mut secrets := [target_token]

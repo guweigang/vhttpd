@@ -321,7 +321,7 @@ fn (mut d DevelopmentState) execute_source_workspace(mut m Manager, call Develop
 		return error('source_workspace_unbound: prepare and bind a source directory')
 	}
 	if m.project != selection.project {
-		return error('source_runtime_selection_changed: rebind in Desktop')
+		return error('source_runtime_selection_changed: rebind in Workbench')
 	}
 	if call.tool == 'runtime_stop' {
 		m.installation_stop()!

@@ -76,11 +76,11 @@ fn takeover_target_matches(binding ApplicationBinding, req McpTakeoverRequest, b
 
 fn (m &Manager) resolve_mcp_takeover(req McpTakeoverRequest, bound DevelopmentSelection) !TakeoverSelection {
 	if m.phase != .running || isnil(m.process) {
-		return error('start the bound local environment in Desktop')
+		return error('start the bound local environment in Workbench')
 	}
 	plan := config.load_runtime_plan_file(m.project.config_path)!
 	relay_id := project_takeover_relay(m.project.config_path)
-	if relay_id == '' { return error('configure the authenticated Relay receiver in Desktop') }
+	if relay_id == '' { return error('configure the authenticated Relay receiver in Workbench') }
 	relay := plan.relays[relay_id] or { return error('takeover_relay_missing') }
 	if relay.mode != 'agent' || relay.options.strings['token'] == '' {
 		return error('takeover_requires_authenticated_agent')
@@ -102,7 +102,7 @@ fn (m &Manager) resolve_mcp_takeover(req McpTakeoverRequest, bound DevelopmentSe
 		}
 	}
 	if matches.len != 1 {
-		return error('select the installed application and configure its debug/http receiver in Desktop')
+		return error('select the installed application and configure its debug/http receiver in Workbench')
 	}
 	target := matches[0]
 	validate_binding_source(target.binding)!

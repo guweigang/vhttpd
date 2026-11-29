@@ -198,7 +198,7 @@ pub fn new_remote_worker() RemoteWorker {
 	return worker
 }
 
-// A browser endpoint is bound to one exact profile for this Desktop session.
+// A browser endpoint is bound to one exact profile for this Workbench session.
 // Inactive endpoints return 410 rather than silently forwarding old tabs to
 // another project. Reconnecting the same profile resets its browser login.
 struct RemoteBrowserEndpoint {

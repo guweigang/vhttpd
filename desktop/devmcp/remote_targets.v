@@ -172,5 +172,5 @@ fn (inventory &ManagementTargets) operation_status(id string) !string {
 			}
 		}
 	}
-	return error('unknown_operation: connect the original host in Desktop and call target_status')
+	return error('unknown_operation: connect the original host in Workbench and call target_status')
 }

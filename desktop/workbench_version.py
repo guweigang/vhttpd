@@ -80,9 +80,9 @@ BEGIN
  BEGIN
   BLOCK "040904B0"
   BEGIN
-   VALUE "FileDescription", "vhttpd desktop\\0"
+   VALUE "FileDescription", "vhttpd workbench\\0"
    VALUE "FileVersion", "{version}\\0"
-   VALUE "ProductName", "vhttpd desktop\\0"
+   VALUE "ProductName", "vhttpd workbench\\0"
    VALUE "ProductVersion", "{version}\\0"
    VALUE "OriginalFilename", "vhttpd-workbench.exe\\0"
   END

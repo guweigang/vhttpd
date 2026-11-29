@@ -1,4 +1,4 @@
-vhttpd Desktop · Windows x64 安装与使用
+vhttpd workbench · Windows x64 安装与使用
 
 安装与打开
 1. 从 GitHub Releases 的 desktop-v 版本下载 Windows amd64 ZIP；Actions Artifact 用于开发验收。
@@ -14,15 +14,15 @@ vhttpd Desktop · Windows x64 安装与使用
    也可用包内 Verify-Package.ps1 检查解压后的文件完整性。
 
 版本确认
-Desktop 版本见 VERSION.txt、EXE 属性和“关于”；远端 vhttpd 版本单独显示。
-包名使用 Desktop 自己的版本，不跟随运行程序版本。
+Workbench 版本见 VERSION.txt、EXE 属性和“关于”；远端 vhttpd 版本单独显示。
+包名使用 Workbench 自己的版本，不跟随运行程序版本。
 
 首次使用
 数据保存在 %LOCALAPPDATA%\vhttpd-workbench；换包不会删除服务器登记。
 Windows 包未签名。若 Windows 显示未知发布者，请先核对 CI 来源和 SHA256。
 只连接自己的测试服务器；以下重启操作会短暂中断目标实例，请使用测试项目。
-本包提供 Windows Desktop，通过 SSH 管理已经运行的 Linux vhttpd。
-需要本地运行时，可另行下载安装 vhttpd 的 Windows amd64 运行包；Desktop 不捆绑本地运行包。
+本包提供 Windows Workbench，通过 SSH 管理已经运行的 Linux vhttpd。
+需要本地运行时，可另行下载安装 vhttpd 的 Windows amd64 运行包；Workbench 不捆绑本地运行包。
 
 建议验收顺序
 1. 添加远端服务器：填写主机、SSH 用户、端口，选择密码认证。
@@ -33,8 +33,8 @@ Windows 包未签名。若 Windows 显示未知发布者，请先核对 CI 来�
 4. 点击打开 Admin UI：浏览器地址是本地 SSH 隧道/代理地址 127.0.0.1，
    实际访问远端实例；应自动登录，URL 中不应出现 Admin Token。
 5. 在 Admin UI 修改一处无风险配置，最好涉及主配置与 include 文件。
-   整项目校验、发布后，Desktop 应显示待重启/待生效状态。
-6. 在 Desktop 点击远端重启；检查新的启动编号、配置已生效状态，
+   整项目校验、发布后，Workbench 应显示待重启/待生效状态。
+6. 在 Workbench 点击远端重启；检查新的启动编号、配置已生效状态，
    并访问一条业务路由确认应用正常。Admin UI 只负责配置编辑。
 7. 断开重连、退出并重新打开，检查项目发现、配置状态和自动登录。
 8. 错误密码、SSH 端口不可达等场景，应有明确提示，且不能停止远端实例。

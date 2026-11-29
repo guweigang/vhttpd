@@ -5,7 +5,7 @@ import net.http
 import os
 import time
 
-// Run against a newly built service, not the user's running Desktop environment.
+// Run against a newly built service, not the user's running Workbench environment.
 fn test_desktop_installs_two_codexbot_applications_with_private_configuration() ! {
 	binary := os.getenv('VHTTPD_COMPONENT_TEST_BIN')
 	if binary == '' { return }

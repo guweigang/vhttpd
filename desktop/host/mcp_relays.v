@@ -281,7 +281,7 @@ fn (mut s ServerSession) ordinary_prepare(r McpOrdinaryRelayRequest) !string {
 		if r.target_id != '' && !instance.manual_restart {
 			return error('managed_manual_restart_required')
 		}
-		// The runtime preflights the entire draft before Desktop asks for confirmation.
+		// The runtime preflights the entire draft before Workbench asks for confirmation.
 		provisional := McpOrdinaryRelayPlan{ preview: McpRelayPreview{ plan_id: new_remote_id()! }, change: change }
 		if r.mode != 'edit' && action !in ['shared_edit', 'history_restore'] { ordinary_draft(endpoint, provisional, false)! }
 	}

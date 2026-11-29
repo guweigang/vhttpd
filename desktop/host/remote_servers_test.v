@@ -92,7 +92,7 @@ fn test_empty_linux_server_install_create_publish_restart() ! {
 	s.install(archive)!
 	assert s.state.runtimes.len == 1 && s.state.runtimes[0] == first_runtime
 	if os.getenv('VHTTPD_SERVER_TEST_UPGRADE') == '1' || os.getenv('VHTTPD_SERVER_TEST_DEPLOY') == '1' {
-		// Match an existing Desktop installation: a legacy runtime directory remains
+		// Match an existing Workbench installation: a legacy runtime directory remains
 		// in place, and the old instance has no per-instance version marker yet.
 		s.shell('set -eu\ncp -R ' + shell_quote(first_runtime.path) + ' "$HOME/.local/share/vhttpd-workbench/runtime"\n', 10000)!
 		s.inspect()!
@@ -243,7 +243,7 @@ fn test_empty_linux_server_install_create_publish_restart() ! {
 		s.upgrade(ServerCommand{ action: .upgrade, project_id: p.id, runtime_id: retry_runtime.id })!
 		operation := s.state.upgrades.filter(it.config_path == p.config_path)[0].id
 		m.disconnect()
-		// Recovery belongs to the remote helper, rather than the Desktop SSH session.
+		// Recovery belongs to the remote helper, rather than the Workbench SSH session.
 		s.close()
 		s.connect(server, '')!
 		reconnect_until := time.ticks() + 20000
@@ -519,7 +519,7 @@ fn server_application_acceptance(mut s ServerSession, p RemoteProfile, port int)
 	s.prepare_application(prepare)!
 	first := s.state.deployment_preview.id
 	s.deploy_application(ServerCommand{ deployment_id: first })!
-	// Deployment is independent of the SSH master and Desktop lifecycle.
+	// Deployment is independent of the SSH master and Workbench lifecycle.
 	server := s.server
 	s.close()
 	s.connect(server, '')!

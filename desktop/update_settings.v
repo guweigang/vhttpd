@@ -47,9 +47,9 @@ fn (app &Workshop) update_settings_config() ui2.SettingsConfig {
 	} else if result.error != '' {
 		ui_text(result.error)
 	} else if result.update.url != '' {
-		ui_text('发现新版 Desktop') + ' ' + result.update.version
+		ui_text('发现新版 Workbench') + ' ' + result.update.version
 	} else if app.desktop_update_checked {
-		ui_text('当前没有可用的新版 Desktop。')
+		ui_text('当前没有可用的新版 Workbench。')
 	} else {
 		ui_text('查询 GitHub 上适用于本机的稳定版。')
 	}
@@ -84,7 +84,7 @@ fn (app &Workshop) update_settings_config() ui2.SettingsConfig {
 		pages: [ui2.SettingPage{
 			id: 'updates'
 			title: ui_text('软件更新')
-			description: ui_text('当前版本') + ' · Desktop ' + desktop_version
+			description: ui_text('当前版本') + ' · Workbench ' + desktop_version
 			groups: [ui2.SettingGroup{items: rows}]
 		}]
 	}

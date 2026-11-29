@@ -108,7 +108,7 @@ fn test_live_remote_cross_include_acceptance() ! {
 	if !os.exists(control) || !control.ends_with('/control') || output == '' {
 		return error('需要已有的 SSH 会话和验收记录目录。')
 	}
-	// Borrow the Desktop master. Do not call close(): it owns the control socket.
+	// Borrow the Workbench master. Do not call close(): it owns the control socket.
 	mut session := &ServerSession{ server: server, directory: os.dir(control), state: ServerSnapshot{ connected: true, server: server, server_id: server.id, control_path: control } }
 	mut report := LiveAcceptance{}
 	if phase == 'prepare' {
@@ -441,7 +441,7 @@ fn test_live_remote_failure_and_retry_acceptance() ! {
 	println('PASS live restart failure/retry: ' + phase + ' ready=' + report.ready.str() + ' operation=' + report.operation_state + ' config=' + report.config_status)
 }
 
-// Opt-in live recovery checks borrow the Desktop session without owning its lifetime.
+// Opt-in live recovery checks borrow the Workbench session without owning its lifetime.
 fn test_live_remote_session_recovery_acceptance() ! {
 	phase := os.getenv('VHTTPD_LIVE_RECOVERY_ACTION')
 	if phase == '' { return }

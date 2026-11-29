@@ -20,7 +20,7 @@ fn desktop_release_date() string {
 }
 
 fn (app &Workshop) workbench_about_text() string {
-	return 'vhttpd desktop ' + desktop_version + '\n' +
+	return 'vhttpd workbench ' + desktop_version + '\n' +
 		ui_text('发布于 {0}').replace('{0}', desktop_release_date()) +
 		'\nPowered by vlang & ui2\n© Bullsoft.org'
 }

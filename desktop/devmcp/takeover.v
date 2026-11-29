@@ -38,7 +38,7 @@ fn (s &Service) queue_takeover(call RelayCall, worker host.Worker, inventory Man
 		} {
 		}
 		else {
-			return error('Desktop runtime worker busy')
+			return error('Workbench runtime worker busy')
 		}
 	}
 }

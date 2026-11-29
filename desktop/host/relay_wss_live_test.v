@@ -2,7 +2,7 @@ module host
 
 import os
 
-// Opt-in network acceptance using the same implementation as Desktop.
+// Opt-in network acceptance using the same implementation as Workbench.
 fn test_live_application_wss_probe() ! {
 	url := os.getenv('VHTTPD_TEST_APPLICATION_WSS')
 	if url == '' {return}

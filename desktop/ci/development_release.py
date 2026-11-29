@@ -147,13 +147,13 @@ class Publisher:
         archive_name = accepted.get('archive', '')
         prefix = 'vhttpd-workbench-macos-arm64-'
         if not archive_name.startswith(prefix) or not archive_name.endswith('.zip'):
-            raise ValueError('Invalid accepted Desktop archive name')
+            raise ValueError('Invalid accepted Workbench archive name')
         desktop_version = archive_name[len(prefix):-4]
         desktop_metadata = version_metadata({'VHTTPD_WORKBENCH_VERSION': desktop_version})
         expected_desktop = version_metadata({'VHTTPD_WORKBENCH_VERSION': desktop_version,
             'VHTTPD_DEVELOPMENT_BUILD': '1', 'GITHUB_SHA': sha})['version']
         if desktop_version != expected_desktop:
-            raise ValueError('Desktop development version must identify the accepted source commit')
+            raise ValueError('Workbench development version must identify the accepted source commit')
         output = self.work / 'assets'
         _, assets = prepare(directories[ARTIFACTS[0]], output,
             {'GITHUB_SHA': sha, 'VHTTPD_WORKBENCH_VERSION': desktop_metadata['version']})
@@ -199,10 +199,10 @@ class Publisher:
         notes = self.work / 'development-notes.txt'
         release_info = json.loads(next(p for p in assets if p.name == 'runtime-release.json').read_text())
         notes.write_text('vhttpd 开发版 ' + tag + '\n\n源码提交：' + sha + '\n'
-            'Desktop：' + release_info['desktop_version'] + '；vhttpd：' + release_info['runtime_version'] + '\n'
+            'Workbench：' + release_info['desktop_version'] + '；vhttpd：' + release_info['runtime_version'] + '\n'
             '由同一提交的 CI 成功构建：vhttpd Linux/macOS（amd64、arm64），Workbench macOS arm64。\n'
             'Workbench 包通过 macOS 15/26 运行验收。每个平台运行包均附独立 SHA256 校验文件。\n'
-            '公开附件无需 GitHub 登录，可在 Desktop 选择版本或指定此标签。下载后校验 SHA256。\n'
+            '公开附件无需 GitHub 登录，可在 Workbench 选择版本或指定此标签。下载后校验 SHA256。\n'
             'Mac 为 unsigned/ad-hoc 开发者预览，首次打开限制见 INSTALL-zh.txt；未承诺 Gatekeeper 放行。\n'
             '开发版可能包含未稳定变更。此版本固定到该提交，不覆盖历史附件。\n\n' + marker + '\n')
         if existing is None:

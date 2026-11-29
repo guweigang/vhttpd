@@ -95,34 +95,34 @@ fn management_tool_specs() []ToolSpec {
 	specs << ordinary_relay_tool_specs(revision)
 	specs << [
 		ToolSpec{ name: 'target_probe_options_get', description: 'Discover configuration-selected business probe listeners, IPv4/IPv6 family, TLS and dedicated auth_ref IDs on a connected registered target. No sockets or credentials; not a readiness check.', properties: revision + ',"target_id":{"type":"string"}', required: '"binding_revision","target_id"', read_only: true },
-		ToolSpec{ name: 'target_protocol_probe', description: 'After Desktop confirmation, probe stream/SSE, WebSocket text or business MCP initialize/tools-list on a registered target configuration-selected IPv4/IPv6 loopback business listener. Message may affect application state. Bounded time/samples; auth_ref selects a routed adapter dedicated Bearer, Basic, X-API-Key, Digest (stream GET only) or mTLS credential; variable credentials and certificate paths resolve on target using the uniquely matched runtime process environment, never Desktop environment; TLS chain/name validation is mandatory (system or explicit listener_certificate trust). No raw credentials, custom URLs/headers, redirects or tools/call.', properties: revision + ',"target_id":{"type":"string"},' + probe_properties[1..probe_properties.len - 1], required: '"binding_revision","target_id","listener","path","protocol"' },
+		ToolSpec{ name: 'target_protocol_probe', description: 'After Workbench confirmation, probe stream/SSE, WebSocket text or business MCP initialize/tools-list on a registered target configuration-selected IPv4/IPv6 loopback business listener. Message may affect application state. Bounded time/samples; auth_ref selects a routed adapter dedicated Bearer, Basic, X-API-Key, Digest (stream GET only) or mTLS credential; variable credentials and certificate paths resolve on target using the uniquely matched runtime process environment, never Workbench environment; TLS chain/name validation is mandatory (system or explicit listener_certificate trust). No raw credentials, custom URLs/headers, redirects or tools/call.', properties: revision + ',"target_id":{"type":"string"},' + probe_properties[1..probe_properties.len - 1], required: '"binding_revision","target_id","listener","path","protocol"' },
 		ToolSpec{ name: 'target_request', description: 'Verify a registered target business HTTP listener using GET or HEAD. Listener IDs come from target_applications_list. Never follows redirects or sends Admin requests. Returns status and a bounded response with known credentials masked.', properties: revision + ',"target_id":{"type":"string"},"listener":{"type":"string"},"path":{"type":"string"},"method":{"type":"string","enum":["GET","HEAD"]}', required: '"binding_revision","target_id","listener","path"', read_only: true },
-		ToolSpec{ name: 'host_inventory_get', description: 'Read a registered host connection state, discovered environments and installed runtime packages. Distinguishes Desktop-registered targets from discovered candidates without exposing paths or credentials.', properties: revision + ',"host_id":{"type":"string"}', required: '"binding_revision","host_id"', read_only: true },
+		ToolSpec{ name: 'host_inventory_get', description: 'Read a registered host connection state, discovered environments and installed runtime packages. Distinguishes Workbench-registered targets from discovered candidates without exposing paths or credentials.', properties: revision + ',"host_id":{"type":"string"}', required: '"binding_revision","host_id"', read_only: true },
 		ToolSpec{ name: 'target_diagnostics_get', description: 'Read live graph, worker, provider, Relay or process-wide WebSocket diagnostics from a connected registered environment. Only fixed diagnostic endpoints and bounded safe fields are exposed.', properties: revision + ',"target_id":{"type":"string"},"topic":{"type":"string","enum":["graph","workers","providers","relay","websocket"]}', required: '"binding_revision","target_id","topic"', read_only: true },
 		ToolSpec{ name: 'target_applications_list', description: 'Read the live target application and installation identities with business listener IDs. Use the returned application ID for target_logs_query.', properties: revision + ',"target_id":{"type":"string"}', required: '"binding_revision","target_id"', read_only: true },
 		ToolSpec{ name: 'target_logs_query', description: 'Read target application logs with request and trace correlation, after an optional cursor. Requires an application ID from target_applications_list. Known target credentials are redacted.', properties: revision + ',"target_id":{"type":"string"},"application_id":{"type":"string"},"search":{"type":"string","maxLength":256},"limit":{"type":"integer","minimum":1,"maximum":200},"cursor":{"type":"integer","minimum":0}', required: '"binding_revision","target_id","application_id"', read_only: true },
 		ToolSpec{ name: 'target_events_query', description: 'Read bounded target events with allowlisted identity, status and correlation fields. Requires a connected registered target.', properties: revision + ',"target_id":{"type":"string"},"search":{"type":"string","maxLength":256},"limit":{"type":"integer","minimum":1,"maximum":200}', required: '"binding_revision","target_id"', read_only: true },
 		ToolSpec{ name: 'target_history_list', description: 'List the known application-release and runtime-upgrade operations for a registered target, including recovery state. Connect its host to refresh persisted records.', properties: revision + ',"target_id":{"type":"string"}', required: '"binding_revision","target_id"', read_only: true },
-		ToolSpec{ name: 'relay_connections_list', description: 'List safe identities and authentication presence for the local or currently loaded remote Relay connection catalog. Credentials and carrier URLs remain in Desktop.', properties: revision + ',"target_id":{"type":"string"}', required: '"binding_revision"', read_only: true },
-		ToolSpec{ name: 'targets_list', description: 'List Desktop-registered hosts and remote environments. Reads the current Desktop inventory without connecting.', properties: revision, required: '"binding_revision"', read_only: true },
+		ToolSpec{ name: 'relay_connections_list', description: 'List safe identities and authentication presence for the local or currently loaded remote Relay connection catalog. Credentials and carrier URLs remain in Workbench.', properties: revision + ',"target_id":{"type":"string"}', required: '"binding_revision"', read_only: true },
+		ToolSpec{ name: 'targets_list', description: 'List Workbench-registered hosts and remote environments. Reads the current Workbench inventory without connecting.', properties: revision, required: '"binding_revision"', read_only: true },
 		ToolSpec{ name: 'target_status', description: 'Read the registered remote environment status and known application inventory and installed runtime packages for a target from targets_list.', properties: revision + ',"target_id":{"type":"string"}', required: '"binding_revision","target_id"', read_only: true },
-		ToolSpec{ name: 'operation_get', description: 'Read the phase and recovery state of a deployment or runtime upgrade on the connected Desktop host. Discover known operation IDs with target_status.', properties: revision + ',"operation_id":{"type":"string"}', required: '"binding_revision","operation_id"', read_only: true },
+		ToolSpec{ name: 'operation_get', description: 'Read the phase and recovery state of a deployment or runtime upgrade on the connected Workbench host. Discover known operation IDs with target_status.', properties: revision + ',"operation_id":{"type":"string"}', required: '"binding_revision","operation_id"', read_only: true },
 		ToolSpec{ name: 'shared_config_diff', description: 'Preview changes to match.paths for a shared remote HTTP pipeline. Pass pipeline ID and new exact paths. Returns previous paths and a plan ID without writing configuration.', properties: revision + ',"target_id":{"type":"string"},"pipeline":{"type":"string"},"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":16}', required: '"binding_revision","target_id","pipeline","paths"' },
 		ToolSpec{ name: 'shared_config_preflight', description: 'Compile the entire proposed remote environment and verify the reviewed source revision. Returns the same plan ID.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
-		ToolSpec{ name: 'shared_config_apply', description: 'After Desktop confirmation, publish the preflighted shared configuration and restart the target to verify effectiveness.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
-		ToolSpec{ name: 'shared_config_rollback', description: 'After Desktop confirmation, restore the exact baseline of the current applied shared configuration plan and verify effectiveness.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
+		ToolSpec{ name: 'shared_config_apply', description: 'After Workbench confirmation, publish the preflighted shared configuration and restart the target to verify effectiveness.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
+		ToolSpec{ name: 'shared_config_rollback', description: 'After Workbench confirmation, restore the exact baseline of the current applied shared configuration plan and verify effectiveness.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
 		ToolSpec{ name: 'application_release_prepare', description: 'Preflight a release of the bound independent app on a connected registered environment. Omit installation_id for first install; use the returned installation_id for updates. To preflight rollback, pass rollback_from as the current completed operation ID instead of installation_id. The previous completed artifact must be retained.', properties: revision + ',"target_id":{"type":"string"},"component":{"type":"string"},"installation_id":{"type":"string"},"rollback_from":{"type":"string"}', required: '"binding_revision","target_id","component"' },
-		ToolSpec{ name: 'application_release_apply', description: 'Apply a release plan after Desktop confirmation. Use operation_get to poll until finished; the entire target environment briefly restarts.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
-		ToolSpec{ name: 'application_release_rollback', description: 'Apply a rollback plan prepared with rollback_from after Desktop confirmation. Use operation_get to poll until finished.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
+		ToolSpec{ name: 'application_release_apply', description: 'Apply a release plan after Workbench confirmation. Use operation_get to poll until finished; the entire target environment briefly restarts.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
+		ToolSpec{ name: 'application_release_rollback', description: 'Apply a rollback plan prepared with rollback_from after Workbench confirmation. Use operation_get to poll until finished.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
 		ToolSpec{ name: 'runtime_upgrade_prepare', description: 'Preflight a runtime package switch on a connected registered environment. Use target_status to discover installed target_runtime_id values, or pass rollback_from with the latest completed upgrade operation ID. Reports affected applications and restart scope.', properties: revision + ',"target_id":{"type":"string"},"target_runtime_id":{"type":"string"},"rollback_from":{"type":"string"}', required: '"binding_revision","target_id"' },
-		ToolSpec{ name: 'runtime_upgrade_apply', description: 'Apply a runtime upgrade plan after Desktop confirmation. The entire environment restarts. Poll operation_get until finished.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
-		ToolSpec{ name: 'runtime_upgrade_rollback', description: 'Apply a rollback plan prepared with rollback_from after Desktop confirmation. Poll operation_get until finished.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
+		ToolSpec{ name: 'runtime_upgrade_apply', description: 'Apply a runtime upgrade plan after Workbench confirmation. The entire environment restarts. Poll operation_get until finished.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
+		ToolSpec{ name: 'runtime_upgrade_rollback', description: 'Apply a rollback plan prepared with rollback_from after Workbench confirmation. Poll operation_get until finished.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
 		ToolSpec{ name: 'takeover_status', description: 'Read Relay takeover state for the bound application and registered target. Returns installation_id, traffic owner, and current lease if active.', properties: revision + ',"target_id":{"type":"string"},"installation_id":{"type":"string"}', required: '"binding_revision","target_id"', read_only: true },
 		ToolSpec{ name: 'takeover_prepare', description: 'Preflight the configured local Relay receiver for one authenticated application/account. Use takeover_status to discover the installation ID. The local runtime must already be running.', properties: revision + ',"target_id":{"type":"string"},"installation_id":{"type":"string"},"auth_app_id":{"type":"string"},"account":{"type":"string"}', required: '"binding_revision","target_id","installation_id","auth_app_id","account"' },
-		ToolSpec{ name: 'takeover_start', description: 'After Desktop confirmation, route the prepared account to the local receiver for up to 15 minutes. Returns the lease_id to release.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
+		ToolSpec{ name: 'takeover_start', description: 'After Workbench confirmation, route the prepared account to the local receiver for up to 15 minutes. Returns the lease_id to release.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
 		ToolSpec{ name: 'takeover_release', description: 'Release the exact MCP lease for this target. Returns remote ownership after verifying release. Check takeover_status and verify traffic at the original application URL.', properties: revision + ',"target_id":{"type":"string"},"lease_id":{"type":"string"}', required: '"binding_revision","target_id","lease_id"' },
-		ToolSpec{ name: 'relay_create_prepare', description: 'Preview a publication using the shared Relay or remote environment selected in Desktop. Use relay_status to discover its target ID.', properties: revision + ',"target_id":{"type":"string"},"mode":{"type":"string","enum":["read_only","edit"]}', required: '"binding_revision","target_id","mode"' },
-		ToolSpec{ name: 'relay_create_apply', description: 'Publish a prepared plan after confirmation in Desktop. Retrieve the Bearer in Desktop.', properties: revision + ',"plan_id":{"type":"string"}', required: '"binding_revision","plan_id"' },
+		ToolSpec{ name: 'relay_create_prepare', description: 'Preview a publication using the shared Relay or remote environment selected in Workbench. Use relay_status to discover its target ID.', properties: revision + ',"target_id":{"type":"string"},"mode":{"type":"string","enum":["read_only","edit"]}', required: '"binding_revision","target_id","mode"' },
+		ToolSpec{ name: 'relay_create_apply', description: 'Publish a prepared plan after confirmation in Workbench. Retrieve the Bearer in Workbench.', properties: revision + ',"plan_id":{"type":"string"}', required: '"binding_revision","plan_id"' },
 		ToolSpec{ name: 'relay_status', description: 'Inspect the selected target and verify the public HTTPS MCP handshake for an active publication.', properties: revision, required: '"binding_revision"', read_only: true },
 		ToolSpec{ name: 'relay_revoke', description: 'Revoke this binding’s publication and stop its local Agent. Also reclaim a dedicated Hub owned by this publication.', properties: revision + ',"publication_id":{"type":"string"}', required: '"binding_revision","publication_id"' },
 	]
@@ -160,7 +160,7 @@ fn register_relay_tools(mut server mcp.Server, calls chan RelayCall) ! {
 				calls <- call {
 				}
 				else {
-					return error('Desktop busy; retry after current operation')
+					return error('Workbench busy; retry after current operation')
 				}
 			}
 			select {
@@ -170,12 +170,12 @@ fn register_relay_tools(mut server mcp.Server, calls chan RelayCall) ! {
 				90 * time.second {
 				}
 			}
-			return error('Desktop management request timed out; check status before retrying')
+			return error('Workbench management request timed out; check status before retrying')
 		})!
 	}
 }
 
-// The Desktop UI owns Service and serializes this with GUI publication, revocation and rebinding.
+// The Workbench UI owns Service and serializes this with GUI publication, revocation and rebinding.
 pub fn (mut s Service) poll_relay_calls(worker host.Worker, version string, target host.SharedRelay, url string, approve fn (string) bool, inventory ManagementTargets, remotes ...host.McpHubTarget) bool {
 	select {
 		call := <-s.relay_calls {
@@ -282,7 +282,7 @@ fn (mut s Service) manage_relay(worker host.Worker, version string, selected hos
 	mut target := selected
 	if remote.project_id != '' {
 		endpoint := urllib.parse(url) or { urllib.URL{} }
-		target = host.SharedRelay{ id: remote.project_id, name: 'Desktop MCP Hub', relay_id: 'edge', url: 'wss://' + endpoint.host + '/vhttpd/relay/desktop-mcp', token: 'pending' }
+		target = host.SharedRelay{ id: remote.project_id, name: 'Workbench MCP Hub', relay_id: 'edge', url: 'wss://' + endpoint.host + '/vhttpd/relay/desktop-mcp', token: 'pending' }
 	}
 	s.check_management_binding(call)!
 	selection := s.selection()
@@ -293,13 +293,13 @@ fn (mut s Service) manage_relay(worker host.Worker, version string, selected hos
 				return error('relay_already_published: revoke it first')
 			}
 			if args.target_id == '' || args.target_id != target.id {
-				return error('select a Relay target in Desktop')
+				return error('select a Relay target in Workbench')
 			}
 			if args.mode !in ['read_only', 'edit'] { return error('invalid_relay_mode') }
 			validate_relay_endpoint(target, url)!
 			carrier := urllib.parse(target.url)!
 			if !os.is_executable(selection.binary) {
-				return error('select a runtime package in Desktop')
+				return error('select a runtime package in Workbench')
 			}
 			s.relay_plan = RelayPlan{ id: rand.bytes(16)!.hex(), target: target, remote: remote, url: url, mode: args.mode, generation: selection.generation, expires: time.now().unix() + 300 }
 			return json.encode({
@@ -370,7 +370,7 @@ fn (mut s Service) manage_relay(worker host.Worker, version string, selected hos
 				s.remote_hub_ports = ports
 			} else {
 				s.publish_relay(worker, version, target, url, plan.mode == 'edit') or {
-					return error('relay_publication_failed: check the selected runtime and Relay in Desktop')
+					return error('relay_publication_failed: check the selected runtime and Relay in Workbench')
 				}
 			}
 			s.relay_plan = RelayPlan{ ...plan, applied: true }

@@ -9,7 +9,7 @@ fn (s &Service) queue_runtime_upgrade(call RelayCall, inventory ManagementTarget
 	profiles := inventory.profiles.filter(it.id == args.target_id)
 	if profiles.len != 1 || !inventory.server.connected || inventory.server.busy
 		|| profiles[0].server_id != inventory.server.server_id {
-		return error('connect the registered target host in Desktop: call targets_list')
+		return error('connect the registered target host in Workbench: call targets_list')
 	}
 	profile := profiles[0]
 	action := call.tool.all_after('runtime_upgrade_')
@@ -52,7 +52,7 @@ fn (s &Service) queue_runtime_upgrade(call RelayCall, inventory ManagementTarget
 		} {
 		}
 		else {
-			return error('Desktop server worker busy')
+			return error('Workbench server worker busy')
 		}
 	}
 }

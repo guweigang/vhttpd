@@ -16,7 +16,7 @@ pub:
 
 pub fn check_desktop_update(current string, job RuntimeJob) !DesktopUpdate {
 	platform := local_runtime_platform()
-	if platform == '' { return error('当前平台没有可检查的 Desktop 下载包。') }
+	if platform == '' { return error('当前平台没有可检查的 Workbench 下载包。') }
 	curl := runtime_curl()
 	if !os.is_file(curl) { return error('系统缺少 curl，无法检查更新。') }
 

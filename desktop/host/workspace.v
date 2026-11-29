@@ -218,7 +218,7 @@ fn fetch_workspace(base string, token string, relay RelayLiveStatus, include_rel
 
 fn application_log_fetch_error(message string) string {
 	if message.contains('(404)') {
-		return '应用日志接口不可用（HTTP 404）：当前 vhttpd 运行包尚不支持应用日志。请升级当前运行环境的运行包；更新 Desktop 不会自动升级远端 vhttpd。'
+		return '应用日志接口不可用（HTTP 404）：当前 vhttpd 运行包尚不支持应用日志。请升级当前运行环境的运行包；更新 Workbench 不会自动升级远端 vhttpd。'
 	}
 	if message.contains('(401)') || message.contains('(403)') {
 		return '应用日志管理认证失败，请重新连接当前运行环境并检查管理认证配置。'

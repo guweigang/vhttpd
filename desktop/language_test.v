@@ -123,24 +123,35 @@ fn test_about_text_uses_selected_language_and_desktop_release_metadata() {
  workbench_language='en'
  english:=app.workbench_about_text()
  assert english.split_into_lines().len == 4
- assert english.starts_with('vhttpd desktop ' + desktop_version + '\nReleased on ')
+ assert english.starts_with('vhttpd workbench ' + desktop_version + '\nReleased on ')
  assert english.contains('Powered by vlang & ui2\n© Bullsoft.org')
  assert !english.contains('vhttpd 0.9.1')
  workbench_language='zh-CN'
  assert app.workbench_about_text().contains('发布于 ' + desktop_release_date())
 }
 
-fn test_empty_application_picker_keeps_a_localized_disabled_placeholder() {
+fn test_empty_application_picker_keeps_a_localized_disabled_placeholder() ! {
 	previous:=workbench_language
 	defer {workbench_language=previous}
 	app:=Workshop{}
 	for language,expected in {'en':'Select an app','zh-CN':'请选择应用'} {
 		workbench_language=language
 		rows:=development_mcp_view(app,708)
-		picker:=rows.filter(it.id=='mcp_application')[0]
+		picker:=language_test_element(rows, 'mcp_application')!
 		assert picker.text==expected
-		assert picker.menu==[expected]
+		assert picker.menu.map(it.title)==[expected]
 		assert !picker.enabled
 		assert app.development_application==''
 	}
+}
+
+fn language_test_element(elements []ui2.Element, id string) !ui2.Element {
+ for element in elements {
+  if element.id == id { return element }
+  if element.children.len > 0 {
+   found := language_test_element(element.children, id) or { continue }
+   return found
+  }
+ }
+ return error('missing language test element: ' + id)
 }

@@ -463,7 +463,7 @@ fn verify_managed_relay(mut service Service, worker host.Worker, binding u64) ! 
 	assert !preview.contains(target.token)
 	mut apply := RelayCall{ tool: 'relay_create_apply', args: RelayArgs{ binding_revision: binding, plan_id: service.relay_plan.id }, deadline: deadline }
 	if _ := service.manage_relay(worker, 'test', target, url, deny, apply) {
-		return error('publication did not require Desktop approval')
+		return error('publication did not require Workbench approval')
 	}
 	assert service.relay_config() == ''
 	_ = service.manage_relay(worker, 'test', target, url, deny, prepare)!

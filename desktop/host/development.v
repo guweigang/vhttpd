@@ -320,7 +320,7 @@ fn (mut d DevelopmentState) dispatch(mut m Manager, call DevelopmentCall) !strin
 				'project':     json.encode(m.project)
 				'application': json.encode(d.application)
 				'runtime':     call.binary
-				'workflow':    'Read files and revisions; prepare changes; validate; stop runtime; apply; start; request; inspect logs. All applications share one process. Changes are recoverable for this Desktop session.'
+				'workflow':    'Read files and revisions; prepare changes; validate; stop runtime; apply; start; request; inspect logs. All applications share one process. Changes are recoverable for this Workbench session.'
 				'vjsx':        'Use the vjsx-http/vjsx-api templates with script profile. export default function handle(ctx) { return ctx.json({ok:true},200); }. Request: ctx.method, ctx.path, ctx.queryParam(name,default). Node/npm APIs are unavailable in script profile.'
 				'schema':      'Use schema_get to discover configuration domains, kinds, fields and defaults for the selected runtime.'
 			})

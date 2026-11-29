@@ -5,7 +5,7 @@ import app_meta
 import json2 as json
 import os
 
-// Desktop's local index. Portable app.json and the target installation record
+// Workbench's local index. Portable app.json and the target installation record
 // are authoritative identities; paths are locations, never identities.
 pub struct ApplicationBinding {
 pub:

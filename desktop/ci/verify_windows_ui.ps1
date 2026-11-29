@@ -55,6 +55,7 @@ function Save-Window($handle, $name) {
 }
 $process = Get-Process -Id $DesktopProcessId
 $window = $process.MainWindowHandle
+if ($process.MainWindowTitle -ne 'vhttpd workbench') { throw 'Workbench window title disagrees' }
 if ($RootCompositedDiagnostic) {
  $extended=[WorkbenchUiCheck]::GetWindowLongPtrW($window,-20).ToInt64()
  [WorkbenchUiCheck]::SetWindowLongPtrW($window,-20,[IntPtr]($extended -bor 0x02000000)) | Out-Null
@@ -487,7 +488,7 @@ $script:formChecks | ConvertTo-Json -Depth 4 | Set-Content "$OutputDirectory/for
 
 # Check the painted glyphs, since a centred label rectangle can still contain
 # text painted at its top. Borders are too light to count as caption ink.
-Menu-Invoke (Menu-At 5) '关于 vhttpd desktop'
+Menu-Invoke (Menu-At 5) '关于 vhttpd workbench'
 $caption = [WorkbenchUiCheck]::Find($window, '返回工作台', 'Static')
 if ($caption -eq [IntPtr]::Zero) { throw 'About return caption missing' }
 $button = [WorkbenchUiCheck]::GetParent($caption)
