@@ -132,15 +132,19 @@ jobs:
             @{name='application-create'; file='desktop/host/application_creation_test.v'; only='test_native_application_preview_and_install_preserves_portable_paths'},
             @{name='curl-proxy'; file='desktop/host/curl_proxy_test.v'; only='test_windows_system_proxy_selection_preserves_explicit_environment,test_windows_curl_loopback_fixture'}
           )
+          $failures = @()
           foreach ($check in $checks) {
             & v -cc msvc -gc boehm -cflags $sdkCompatibility -d link_quickjs -d use_openssl -w -enable-globals -path $path `
               -run-only $check.only -o "$output/$($check.name)-test.exe" $check.file 2>&1 | Tee-Object "$output/$($check.name)-build.log"
-            if ($LASTEXITCODE -ne 0) { throw "$($check.name) test build failed" }
+            if ($LASTEXITCODE -ne 0) { $failures += "$($check.name) test build failed"; continue }
             & "$output/$($check.name)-test.exe" 2>&1 | Tee-Object "$output/$($check.name)-check.log"
-            if ($LASTEXITCODE -ne 0) { throw "$($check.name) regression test failed" }
+            if ($LASTEXITCODE -ne 0) { $failures += "$($check.name) regression test failed" }
           }
-          python desktop/ci/windows_curl_proxy_probe.py "$output/curl-proxy-test.exe" 2>&1 | Tee-Object "$output/curl-proxy-live-check.log"
-          if ($LASTEXITCODE -ne 0) { throw 'Real Windows curl/system proxy check failed' }
+          if (Test-Path "$output/curl-proxy-test.exe") {
+            python desktop/ci/windows_curl_proxy_probe.py "$output/curl-proxy-test.exe" 2>&1 | Tee-Object "$output/curl-proxy-live-check.log"
+            if ($LASTEXITCODE -ne 0) { $failures += 'Real Windows curl/system proxy check failed' }
+          }
+          if ($failures.Count) { throw ($failures -join '; ') }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         with:
@@ -149,7 +153,7 @@ jobs:
             desktop/ci/results/windows-build/storage-*.log
       - name: Build and launch full Desktop
         id: desktop
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.regressions.outcome == 'success' }}
         run: |
           $output = "$PWD/desktop/ci/results/windows-build"
           $path = "$PWD/desktop|$PWD/src|$env:WORKBENCH_WINDOWS_MODULES|$env:WORKBENCH_WINDOWS_SDK_PARENT|$PWD/.deps|@vlib|@vmodules"

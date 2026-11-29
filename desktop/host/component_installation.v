@@ -147,8 +147,13 @@ fn component_write(path string, bytes []u8, mode int) ! {
 	temp := path + '.install-' + new_remote_id()!
 	defer { os.rm(temp) or {} }
 	write_project_contents(create_project_file(temp)!, bytes.bytestr())!
-	os.chmod(temp, mode)!
-	os.mv(temp, path)!
+	$if windows {
+		// Native replacement supports Unicode paths and preserves the target DACL.
+		replace_recovery_data(temp, path)!
+	} $else {
+		os.chmod(temp, mode)!
+		os.mv(temp, path)!
+	}
 }
 
 pub fn (mut m Manager) install_component(preview string, binary string) ! {

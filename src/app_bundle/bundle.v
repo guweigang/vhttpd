@@ -343,6 +343,6 @@ pub fn materialize(p Payload, root string) ! {
 		if file.remove { continue }
 		os.mkdir_all(os.dir(path), mode: 0o700)!
 		os.write_file_array(path, base64.decode(file.data))!
-		os.chmod(path, file.mode)!
+		$if !windows { os.chmod(path, file.mode)! }
 	}
 }
