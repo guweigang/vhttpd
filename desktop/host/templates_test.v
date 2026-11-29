@@ -30,6 +30,7 @@ fn test_create_templates_are_portable_and_have_distinct_local_ports() ! {
 		assert !text.contains(dir)
 		assert !text.contains('local-development-only')
 		assert text.contains('runtime_profile = "script"')
+		assert !text.contains('apps/testapi/component.toml')
 		mut listener := net.listen_tcp(.ip, '127.0.0.1:${info.admin_port}')!
 		listener.close()!
 	}

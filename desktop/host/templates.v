@@ -22,7 +22,7 @@ pub fn project_templates() []ProjectTemplate {
 		id:          'vjsx-http'
 		title:       'vjsx · HTTP 入门'
 		description: '最小 HTTP 处理函数，返回 JSON；适合从零开始。'
-		config_text: $embed_file('../examples/hello-vjsx/vhttpd.toml').to_string()
+		config_text: $embed_file('../examples/hello-vjsx/starter.toml').to_string()
 		source_text: $embed_file('../examples/hello-vjsx/main.mts').to_string()
 		source_name: 'hello-vjsx'
 		web_port:    '19881'
