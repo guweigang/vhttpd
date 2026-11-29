@@ -86,13 +86,12 @@ fn (mut host WorkerRequestLeaseHost) finish(path string) {
 
 fn (mut host WorkerRequestLeaseHost) connector_context() worker.ConnectorContext {
 	return worker.ConnectorContext{
-		select_socket_fn: fn [mut host] () !string { return host.select_socket() }
-		connect_fn:       fn [mut host] (path string) !&unix.StreamConn {
-			return host.connect(path)
-		}
-		release_fn:       fn [mut host] (path string) { host.release(path) }
-		emit_fn:          host.snapshot.port.emit_fn
+		host: worker.BackendRequestHost(host)
 	}
+}
+
+fn (mut host WorkerRequestLeaseHost) emit(kind string, fields map[string]string) {
+	host.snapshot.port.emit(kind, fields)
 }
 
 fn (mut host WorkerRequestLeaseHost) open() !worker.WorkerBackendConnection {

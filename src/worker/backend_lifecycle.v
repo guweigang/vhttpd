@@ -25,6 +25,7 @@ fn (mut state WorkerState) take_lifecycle_context_unlocked(port LifecyclePort) e
 		worker_backend_workdir:         state.worker_backend.workdir
 		worker_backend_managed_workers: state.worker_backend.managed_workers
 		emit:                           port.emit_fn
+		event_sink:                     port.sink
 	}
 	state.worker_backend.managed_workers = []transport.ManagedWorker{}
 	return ctx

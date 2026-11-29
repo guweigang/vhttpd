@@ -99,6 +99,56 @@ fn run_stream_session(mut probe StreamSessionProbe, pair StreamHttpPair, method 
 	assert C.fcntl(probe.fd, C.F_GETFD, 0) == -1, 'taken-over HTTP descriptor leaked'
 }
 
+fn test_reactor_stream_borrows_the_registered_socket_until_handler_return() {
+	pair := stream_http_pair()
+	mut owner := pair.server
+	mut peer := pair.peer
+	mut closed := false
+	defer { if !closed { owner.close() or {} } }
+	defer { peer.close() or {} }
+	mut ctx := Context{}
+	ctx.client_fd = owner.sock.handle
+	mut stream := takeover_http_stream(mut ctx) or { panic(err) }
+	assert stream.reactor_owned
+	assert ctx.takeover_mode == .reusable
+	assert ctx.res.header.get(.connection) or { '' } == 'close'
+	stream.write('ok'.bytes()) or { panic(err) }
+	stream.close() or { panic(err) }
+	stream.close() or { panic(err) }
+	assert C.fcntl(owner.sock.handle, C.F_GETFD, 0) != -1, 'stream closed a reactor-owned descriptor'
+	// Simulate reactor cleanup after the handler returns. The peer must receive
+	// the response and EOF, with no second owner closing a reused descriptor.
+	owner.close() or { panic(err) }
+	closed = true
+	assert stream_http_body(mut peer) == 'ok'
+}
+
+fn test_reactor_stream_failure_still_leaves_socket_cleanup_to_the_reactor() {
+	for method in ['GET', 'HEAD'] {
+		pair := stream_http_pair()
+		mut owner := pair.server
+		mut peer := pair.peer
+		defer { owner.close() or {} }
+		defer { peer.close() or {} }
+		assert net.shutdown(owner.sock.handle, how: .write) == 0
+		mut ctx := Context{}
+		ctx.client_fd = owner.sock.handle
+		mut probe := &StreamSessionProbe{
+			open_response: transport.StreamDispatchResponse{ handled: true, done: true }
+			close_error:   true
+		}
+		rt := stream_session_context(mut probe)
+		if _result := HttpStreamRuntime.dispatch(rt, mut ctx, method, '/events', 'request', 'trace', 'peer') {
+			assert probe.closes.len == 1
+		} else {
+			panic('handled stream fell back')
+		}
+		assert ctx.takeover_mode == .reusable
+		assert ctx.res.header.get(.connection) or { '' } == 'close'
+		assert C.fcntl(owner.sock.handle, C.F_GETFD, 0) != -1, 'failure closed a reactor-owned descriptor'
+	}
+}
+
 fn test_dispatch_header_write_failure_closes_socket_and_session_even_if_close_fails() {
 	for stream_type in ['sse', 'text'] {
 		pair := stream_http_pair()

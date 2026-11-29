@@ -64,7 +64,7 @@ pub fn (mut ws WorkerState) select_socket_queued(port LifecyclePort, kind string
 pub fn (mut ws WorkerState) select_request_queued(port LifecyclePort, kind string) !&RequestLease {
 	socket_path := ws.select_request_core(port, kind) or {
 		if err.msg() != 'all workers busy' {
-			port.emit_fn('worker.select.failed', {
+			port.emit('worker.select.failed', {
 				'kind':             kind
 				'error':            err.msg()
 				'diagnostics_json': json.encode(ws.selection_diagnostics(),
@@ -76,7 +76,7 @@ pub fn (mut ws WorkerState) select_request_queued(port LifecyclePort, kind strin
 		}
 		if !WorkerBackendQueue.try_enter_state(mut ws) {
 			WorkerBackendQueueMetrics.note_rejected_state(mut ws)
-			port.emit_fn('worker.select.failed', {
+			port.emit('worker.select.failed', {
 				'kind':             kind
 				'error':            'worker queue full'
 				'diagnostics_json': json.encode(ws.selection_diagnostics(),
@@ -113,7 +113,7 @@ pub fn (mut ws WorkerState) select_request_queued(port LifecyclePort, kind strin
 			mut socket := ws.select_request_core(port, kind) or {
 				select_err = err
 				if err.msg() != 'all workers busy' {
-					port.emit_fn('worker.select.failed', {
+					port.emit('worker.select.failed', {
 						'kind':             kind
 						'error':            err.msg()
 						'diagnostics_json': json.encode(ws.selection_diagnostics(),
@@ -139,7 +139,7 @@ pub fn (mut ws WorkerState) select_request_queued(port LifecyclePort, kind strin
 			return last_lease or { return error('worker unavailable') }
 		}
 		WorkerBackendQueueMetrics.note_timeout_state(mut ws)
-		port.emit_fn('worker.select.failed', {
+		port.emit('worker.select.failed', {
 			'kind':             kind
 			'error':            'worker queue timeout: ' + select_err.msg()
 			'diagnostics_json': json.encode(ws.selection_diagnostics(),

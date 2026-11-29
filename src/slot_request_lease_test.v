@@ -68,13 +68,19 @@ fn test_connector_fenced_dial_failure_retries_with_fresh_slot_lease() {
 	base := host.connector_context()
 	mut probe := &SlotRetryProbe{}
 	ctx := worker.ConnectorContext{
-		...base
-		connect_fn: fn [base, mut state, mut probe] (path string) !&unix.StreamConn {
+		// Exercise the callback adapter around the typed owner, including its
+		// generation fence; direct callback fields no longer own the request.
+		select_socket_fn: fn [base] () !string { return base.select_socket() }
+		release_fn:       fn [base] (path string) { base.release(path) }
+		emit_fn:          fn [base] (kind string, fields map[string]string) {
+			base.emit(kind, fields)
+		}
+		connect_fn:       fn [base, mut state, mut probe] (path string) !&unix.StreamConn {
 			probe.calls++
 			if probe.calls == 1 {
 				state.restart_slot(worker.LifecyclePort{}, 0, 'between_select_and_dial')
 			}
-			return base.connect_fn(path)
+			return base.connect(path)
 		}
 	}
 	socket, mut conn := worker.ConnectorRuntime.connect_selected(ctx) or { panic(err) }

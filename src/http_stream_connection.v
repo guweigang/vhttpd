@@ -13,8 +13,9 @@ mut:
 
 struct HttpStreamConnection {
 mut:
-	socket HttpStreamSocket
-	tcp    ?&net.TcpConn
+	socket        HttpStreamSocket
+	tcp           ?&net.TcpConn
+	reactor_owned bool
 }
 
 fn (mut conn HttpStreamConnection) write(buf []u8) !int {
@@ -22,6 +23,7 @@ fn (mut conn HttpStreamConnection) write(buf []u8) !int {
 }
 
 fn (mut conn HttpStreamConnection) close() ! {
+	if conn.reactor_owned { return }
 	conn.socket.close()!
 }
 
@@ -38,7 +40,7 @@ fn takeover_https_stream[T](mut ctx T) !HttpStreamConnection {
 	$for method in T.methods {
 		$if method.name == 'takeover_tls_conn' {
 			mut conn := ctx.$method()!
-			return HttpStreamConnection{socket: conn}
+			return HttpStreamConnection{ socket: conn }
 		}
 	}
 	return error('HTTPS stream takeover is unavailable in this V toolchain')
@@ -48,9 +50,18 @@ fn takeover_http_stream(mut ctx Context) !HttpStreamConnection {
 	if ctx.client_fd < 0 && isnil(ctx.conn) {
 		return takeover_https_stream[veb.Context](mut ctx.Context)
 	}
-	ctx.takeover_conn()
+	// Synchronous streams return to the reactor. Keep its registered descriptor
+	// open until it can unregister and close it, including stream error paths.
+	// A standalone/TLS connection still transfers ownership to the stream.
+	reactor_owned := ctx.client_fd >= 0
+	if reactor_owned {
+		ctx.takeover_conn_reusable()
+		ctx.res.header.set(.connection, 'close')
+	} else {
+		ctx.takeover_conn()
+	}
 	if isnil(ctx.conn) {
 		return error('HTTP stream connection is unavailable')
 	}
-	return HttpStreamConnection{socket: ctx.conn, tcp: ctx.conn}
+	return HttpStreamConnection{ socket: ctx.conn, tcp: ctx.conn, reactor_owned: reactor_owned }
 }

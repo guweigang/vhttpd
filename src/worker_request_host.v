@@ -9,21 +9,15 @@ import net.unix
 @[heap]
 struct WorkerRequestHost {
 	request           &WorkerRequestLeaseHost @[required]
-	websocket_open_fn fn (mut unix.StreamConn, http.Request, string, string, string, string) !(bool, int, string) @[required]
+mut:
+	facade executor.AppFacade @[required]
 }
 
 fn worker_request_host(state &worker.WorkerState, mut facade executor.AppFacade) &WorkerRequestHost {
-	mut retained := facade
-	port := worker.LifecyclePort{
-		emit_fn: fn [mut retained] (kind string, fields map[string]string) {
-			retained.emit(kind, fields)
-		}
-	}
+	port := worker.LifecyclePort{sink: executor.LifecycleEventSink(facade)}
 	return &WorkerRequestHost{
 		request:           &WorkerRequestLeaseHost{ snapshot: new_worker_backend_request_snapshot(state, port) }
-		websocket_open_fn: fn [mut retained] (mut conn unix.StreamConn, req http.Request, remote string, path string, id string, trace string) !(bool, int, string) {
-			return retained.worker_websocket_open(mut conn, req, remote, path, id, trace)
-		}
+		facade: facade
 	}
 }
 
@@ -69,7 +63,7 @@ fn (mut host WorkerRequestHost) on_worker_request_released(socket string) {
 }
 
 fn (mut host WorkerRequestHost) worker_websocket_open(mut conn unix.StreamConn, req http.Request, remote string, path string, id string, trace string) !(bool, int, string) {
-	return host.websocket_open_fn(mut conn, req, remote, path, id, trace)
+	return host.facade.worker_websocket_open(mut conn, req, remote, path, id, trace)
 }
 
 fn (mut host WorkerRequestHost) worker_backend_connect_selected(path string) !&unix.StreamConn {

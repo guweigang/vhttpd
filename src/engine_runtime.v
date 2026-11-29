@@ -128,12 +128,7 @@ fn (mut app App) engine_runtime_snapshot() EngineRuntime {
 }
 
 fn (runtime &EngineRuntime) dispatch_host(mut facade executor.AppFacade) SessionDispatchHost {
-	mut retained := facade
-	port := worker.LifecyclePort{
-		emit_fn: fn [mut retained] (kind string, fields map[string]string) {
-			retained.emit(kind, fields)
-		}
-	}
+	port := worker.LifecyclePort{sink: executor.LifecycleEventSink(facade)}
 	return SessionDispatchHost{ snapshot: new_worker_backend_request_snapshot(runtime.primary, port) }
 }
 

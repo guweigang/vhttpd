@@ -37,7 +37,7 @@ pub fn (mut ws WorkerState) ensure_slot(port LifecyclePort, idx int) {
 		w.next_retry_ts = now + delay_ms
 		ws.worker_backend.managed_workers[idx] = w
 		ws.mu.unlock()
-		port.emit_fn('worker.restart_scheduled', {
+		port.emit('worker.restart_scheduled', {
 			'worker_id':     '${w.id}'
 			'socket':        w.socket_path
 			'restart_count': '${w.restart_count}'
@@ -54,7 +54,7 @@ pub fn (mut ws WorkerState) ensure_slot(port LifecyclePort, idx int) {
 		w.next_retry_ts = now + delay_ms
 		ws.worker_backend.managed_workers[idx] = w
 		ws.mu.unlock()
-		port.emit_fn('worker.restart_scheduled', {
+		port.emit('worker.restart_scheduled', {
 			'worker_id':     '${w.id}'
 			'socket':        w.socket_path
 			'restart_count': '${w.restart_count}'
@@ -72,7 +72,7 @@ pub fn (mut ws WorkerState) ensure_slot(port LifecyclePort, idx int) {
 	ws.publish_slot_generation_unlocked(w.socket_path)
 	ws.worker_backend.managed_workers[idx] = w
 	ws.mu.unlock()
-	port.emit_fn('worker.started', {
+	port.emit('worker.started', {
 		'worker_id':     '${w.id}'
 		'socket':        w.socket_path
 		'restart_count': '${w.restart_count}'
@@ -121,7 +121,7 @@ fn (mut ws WorkerState) restart_slot_generation(port LifecyclePort, idx int, exp
 		w.next_retry_ts = now + delay_ms
 		ws.worker_backend.managed_workers[idx] = w
 		ws.mu.unlock()
-		port.emit_fn('worker.restart_scheduled', {
+		port.emit('worker.restart_scheduled', {
 			'worker_id':     '${w.id}'
 			'socket':        w.socket_path
 			'restart_count': '${w.restart_count}'
@@ -138,7 +138,7 @@ fn (mut ws WorkerState) restart_slot_generation(port LifecyclePort, idx int, exp
 		w.next_retry_ts = now + delay_ms
 		ws.worker_backend.managed_workers[idx] = w
 		ws.mu.unlock()
-		port.emit_fn('worker.restart_scheduled', {
+		port.emit('worker.restart_scheduled', {
 			'worker_id':     '${w.id}'
 			'socket':        w.socket_path
 			'restart_count': '${w.restart_count}'
@@ -156,7 +156,7 @@ fn (mut ws WorkerState) restart_slot_generation(port LifecyclePort, idx int, exp
 	ws.publish_slot_generation_unlocked(w.socket_path)
 	ws.worker_backend.managed_workers[idx] = w
 	ws.mu.unlock()
-	port.emit_fn('worker.restarted', {
+	port.emit('worker.restarted', {
 		'worker_id':     '${w.id}'
 		'socket':        w.socket_path
 		'restart_count': '${w.restart_count}'

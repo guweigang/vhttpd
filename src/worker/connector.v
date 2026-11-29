@@ -5,23 +5,52 @@ import time
 
 pub struct ConnectorRuntime {}
 
+// One RPC owns this host through dialing and completion, without allocating
+// captured native callbacks for each connector/dispatch context.
+pub interface BackendRequestHost {
+mut:
+	select_socket() !string
+	connect(path string) !&unix.StreamConn
+	release(path string)
+	finish(path string)
+	open() !WorkerBackendConnection
+	emit(kind string, fields map[string]string)
+}
+
 pub struct ConnectorContext {
 pub:
-	select_socket_fn fn () !string                  @[required]
-	connect_fn       fn (string) !&unix.StreamConn  @[required]
-	release_fn       fn (string)                    @[required]
-	emit_fn          fn (string, map[string]string) @[required]
+	host             ?BackendRequestHost
+	select_socket_fn fn () !string                  = fn () !string {
+		return error('worker_request_host_missing')
+	}
+	connect_fn       fn (string) !&unix.StreamConn  = unix.connect_stream
+	release_fn       fn (string)                    = fn (_ string) {}
+	emit_fn          fn (string, map[string]string) = fn (_ string, _ map[string]string) {}
 }
 
 pub fn (ctx ConnectorContext) select_socket() !string {
+	if mut host := ctx.host { return host.select_socket() }
 	return ctx.select_socket_fn()
 }
 
+pub fn (ctx ConnectorContext) connect(path string) !&unix.StreamConn {
+	if mut host := ctx.host { return host.connect(path) }
+	return ctx.connect_fn(path)
+}
+
 pub fn (ctx ConnectorContext) emit(kind string, fields map[string]string) {
+	if mut host := ctx.host {
+		host.emit(kind, fields)
+		return
+	}
 	ctx.emit_fn(kind, fields)
 }
 
 pub fn (ctx ConnectorContext) release(socket_path string) {
+	if mut host := ctx.host {
+		host.release(socket_path)
+		return
+	}
 	ctx.release_fn(socket_path)
 }
 
@@ -60,7 +89,7 @@ pub fn ConnectorRuntime.connect_selected(ctx ConnectorContext) !(string, unix.St
 			}
 			return error(last_err)
 		}
-		mut conn := ctx.connect_fn(socket_path) or {
+		mut conn := ctx.connect(socket_path) or {
 			last_err = err.msg()
 			ctx.release(socket_path)
 			ctx.emit('worker.connect.failed', {

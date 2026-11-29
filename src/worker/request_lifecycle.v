@@ -53,7 +53,7 @@ fn (mut state WorkerState) complete_request(port LifecyclePort, socket_path stri
 	should_restart := managed.draining && managed.inflight_requests == 0 && state.backend_admission_error_unlocked() == ''
 	state.mu.unlock()
 	if max_request_fields.len > 0 {
-		port.emit_fn('worker.max_requests_reached', max_request_fields)
+		port.emit('worker.max_requests_reached', max_request_fields)
 	}
 	if should_restart {
 		state.restart_slot_generation(port, idx, generation, if served {

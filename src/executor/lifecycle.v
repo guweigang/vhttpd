@@ -41,6 +41,11 @@ pub fn (l LogicExecutorLifecycle) stop(mut ctx LifecycleRuntimeContext) {
 }
 
 // LifecycleRuntimeContext carries backend values and an event sink from the owning pool.
+pub interface LifecycleEventSink {
+mut:
+	emit(kind string, fields map[string]string)
+}
+
 pub struct LifecycleRuntimeContext {
 pub mut:
 	worker_backend_autostart       bool
@@ -50,6 +55,15 @@ pub mut:
 	worker_backend_workdir         string
 	worker_backend_managed_workers []transport.ManagedWorker = []
 	emit                           fn (string, map[string]string) @[required]
+	event_sink                     ?LifecycleEventSink
+}
+
+pub fn (mut ctx LifecycleRuntimeContext) emit_event(kind string, fields map[string]string) {
+	if mut sink := ctx.event_sink {
+		sink.emit(kind, fields)
+		return
+	}
+	ctx.emit(kind, fields)
 }
 
 // ── Disabled (noop) lifecycle ──
@@ -102,7 +116,7 @@ pub fn php_worker_executor_lifecycle() LogicExecutorLifecycle {
 			if ctx.worker_backend_managed_workers.len == 0
 				&& ctx.worker_backend_sockets.len > 0 {
 				log.warn('worker pool is empty after startup; server will stay up and keep retrying')
-				ctx.emit('worker.pool.empty', {
+				ctx.emit_event('worker.pool.empty', {
 					'worker_pool_size': '${ctx.worker_backend_sockets.len}'
 					'worker_cmd':       ctx.worker_backend_cmd
 				})
@@ -110,13 +124,13 @@ pub fn php_worker_executor_lifecycle() LogicExecutorLifecycle {
 			for worker in ctx.worker_backend_managed_workers {
 				mut w := worker
 				if w.process_alive() {
-					ctx.emit('worker.started', {
+					ctx.emit_event('worker.started', {
 						'worker_id':     '${w.id}'
 						'socket':        w.socket_path
 						'restart_count': '${w.restart_count}'
 					})
 				} else {
-					ctx.emit('worker.restart_scheduled', {
+					ctx.emit_event('worker.restart_scheduled', {
 						'worker_id':     '${w.id}'
 						'socket':        w.socket_path
 						'restart_count': '${w.restart_count}'

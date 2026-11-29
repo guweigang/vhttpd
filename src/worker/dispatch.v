@@ -8,16 +8,24 @@ pub struct DispatchRuntime {}
 
 pub struct DispatchContext {
 pub:
-	open_fn    fn () !WorkerBackendConnection @[required]
-	finish_fn  fn (string)                    @[required]
+	host       ?BackendRequestHost
+	open_fn    fn () !WorkerBackendConnection = fn () !WorkerBackendConnection {
+		return error('worker_request_host_missing')
+	}
+	finish_fn  fn (string) = fn (_ string) {}
 	timeout_ms int
 }
 
 pub fn (ctx DispatchContext) open() !WorkerBackendConnection {
+	if mut host := ctx.host { return host.open() }
 	return ctx.open_fn()
 }
 
 pub fn (ctx DispatchContext) finished(socket_path string) {
+	if mut host := ctx.host {
+		host.finish(socket_path)
+		return
+	}
 	ctx.finish_fn(socket_path)
 }
 

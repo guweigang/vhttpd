@@ -145,7 +145,7 @@ fn (mut ws WorkerState) select_request_core(port LifecyclePort, kind string) !&R
 
 pub fn (mut ws WorkerState) select_socket(port LifecyclePort, kind string) !string {
 	socket_path := ws.select_socket_core(port, kind) or {
-		port.emit_fn('worker.select.failed', {
+		port.emit('worker.select.failed', {
 			'kind':             kind
 			'error':            err.msg()
 			'diagnostics_json': json.encode(ws.selection_diagnostics(),

@@ -1909,32 +1909,35 @@ EOF
 write_stream_dispatch_config() {
     local file="$1"
     local port="$2"
+    local name="${3:-stream}"
+    local app="${4:-${REPO_ROOT}/examples/stream-dispatch-app.php}"
+    local stream_dispatch="${5:-true}"
     cat >"$file" <<EOF
 [server]
 host = "127.0.0.1"
 port = ${port}
 
 [files]
-pid_file = "${TMP_ROOT}/stream.pid"
-event_log = "${TMP_ROOT}/stream.events.ndjson"
+pid_file = "${TMP_ROOT}/${name}.pid"
+event_log = "${TMP_ROOT}/${name}.events.ndjson"
 
 [worker]
 autostart = true
 read_timeout_ms = 60000
 pool_size = 1
-stream_dispatch = true
-socket = "${TMP_ROOT}/stream-worker.sock"
+stream_dispatch = ${stream_dispatch}
+socket = "${TMP_ROOT}/${name}-worker.sock"
 cmd = "php ${REPO_ROOT}/php/package/bin/vphp-worker"
 
 [worker.env]
-VHTTPD_APP = "${REPO_ROOT}/examples/stream-dispatch-app.php"
+VHTTPD_APP = "${app}"
 
 [executor]
 kind = "php"
 
 [php]
 worker_entry = "${REPO_ROOT}/php/package/bin/vphp-worker"
-app_entry = "${REPO_ROOT}/examples/stream-dispatch-app.php"
+app_entry = "${app}"
 
 [admin]
 host = "127.0.0.1"
@@ -2584,6 +2587,63 @@ test_stream_dispatch_smoke() {
         "stream dispatch can reopen after completion"
     wait_event_contains "${TMP_ROOT}/stream.events.ndjson" "server.started" \
         "stream dispatch emits server.started"
+    # Drain the reactor before checking logs: the old manual takeover closed
+    # the socket inside the handler, then tried EPOLL_CTL_DEL after its return.
+    stop_test_processes
+    if grep -Fq 'epoll_ctl(DEL,' "${TMP_ROOT}/stream-dispatch.log"; then
+        ko "stream dispatch unregisters its socket before closing it"
+        print_logs
+        return 1
+    fi
+    ok "stream dispatch unregisters its socket before closing it"
+}
+
+test_direct_stream_smoke() {
+    echo ""
+    echo "Direct SSE and text stream socket ownership"
+    local port
+    port="$(free_port)"
+    local config="${TMP_ROOT}/direct-stream.toml"
+    local app="${TMP_ROOT}/direct-stream-app.php"
+    cat >"$app" <<'PHP'
+<?php
+use VHttpd\PhpWorker\StreamResponse;
+return static function (array $request): mixed {
+    $headers = ['x-stream-source' => 'direct'];
+    if (($request['path'] ?? '') === '/sse') {
+        return StreamResponse::sse([['event' => 'done', 'data' => 'direct sse complete']], 200, $headers);
+    }
+    if (($request['path'] ?? '') === '/text') {
+        return StreamResponse::text(['direct ', 'text complete'], 200, 'text/plain', $headers);
+    }
+    return ['status' => 200, 'headers' => ['content-type' => 'text/plain'], 'body' => 'ready'];
+};
+PHP
+    # Keep the Unix socket within macOS sockaddr_un's shorter path limit.
+    write_stream_dispatch_config "$config" "$port" "direct" "$app" false
+    start_vhttpd "direct-stream" --config "$config" >/dev/null
+    wait_http_contains "http://127.0.0.1:${port}/ready" "ready" \
+        "direct stream runtime starts"
+    wait_http_contains "http://127.0.0.1:${port}/sse" "direct sse complete" \
+        "direct SSE completes and closes its connection"
+    wait_http_contains "http://127.0.0.1:${port}/text" "direct text complete" \
+        "direct chunked text completes and closes its connection"
+    wait_http_contains "http://127.0.0.1:${port}/text" "direct text complete" \
+        "direct stream can reopen after completion"
+    if curl -fsSI --max-time 2 "http://127.0.0.1:${port}/sse" >"${TMP_ROOT}/direct-head.headers"; then
+        ok "direct stream HEAD completes with headers"
+    else
+        ko "direct stream HEAD completes with headers"
+        print_logs
+        return 1
+    fi
+    stop_test_processes
+    if grep -Fq 'epoll_ctl(DEL,' "${TMP_ROOT}/direct-stream.log"; then
+        ko "direct streams unregister their sockets before closing them"
+        print_logs
+        return 1
+    fi
+    ok "direct streams unregister their sockets before closing them"
 }
 
 test_provider_runtime_smoke() {
@@ -3153,6 +3213,7 @@ run_scenario test_cache_runtime_smoke
 run_scenario test_upload_event_pipeline_smoke
 run_scenario test_generic_event_pipeline_smoke
 run_scenario test_stream_dispatch_smoke
+run_scenario test_direct_stream_smoke
 run_scenario test_worker_queue_smoke
 
 echo ""

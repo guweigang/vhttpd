@@ -1,6 +1,7 @@
 module main
 
 import admin
+import executor
 import upstream.transport
 import worker
 
@@ -69,7 +70,7 @@ fn (mut app App) build_worker_backend_request_snapshot() WorkerBackendRequestSna
 	app.mu.@lock()
 	state := app.engines.primary
 	app.mu.unlock()
-	return new_worker_backend_request_snapshot(state, app.build_engine_lifecycle_port())
+	return new_worker_backend_request_snapshot(state, worker.LifecyclePort{ sink: executor.LifecycleEventSink(&app) })
 }
 
 fn new_worker_backend_request_snapshot(state &worker.WorkerState, port worker.LifecyclePort) WorkerBackendRequestSnapshot {
@@ -96,8 +97,7 @@ fn (snapshot WorkerBackendRequestSnapshot) connector_context() worker.ConnectorC
 fn (snapshot WorkerBackendRequestSnapshot) dispatch_context() worker.DispatchContext {
 	mut host := &WorkerRequestLeaseHost{ snapshot: snapshot }
 	return worker.DispatchContext{
-		open_fn:    fn [mut host] () !worker.WorkerBackendConnection { return host.open() }
-		finish_fn:  fn [mut host] (path string) { host.finish(path) }
+		host:       worker.BackendRequestHost(host)
 		timeout_ms: snapshot.timeout_ms
 	}
 }
@@ -145,9 +145,5 @@ fn (mut app App) worker_admin_snapshot() admin.WorkerPoolAdminStatus {
 }
 
 fn (mut app App) build_engine_lifecycle_port() worker.LifecyclePort {
-	return worker.LifecyclePort{
-		emit_fn: fn [mut app] (kind string, fields map[string]string) {
-			app.emit(kind, fields)
-		}
-	}
+	return worker.LifecyclePort{ sink: executor.LifecycleEventSink(&app) }
 }

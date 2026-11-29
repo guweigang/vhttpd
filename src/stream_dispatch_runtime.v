@@ -36,7 +36,7 @@ fn HttpStreamRuntime.dispatch(rt StreamRuntimeContext, mut ctx Context, method s
 	open_resp := rt.dispatch_open(method, normalized_path, ctx.req.data, remote_addr, req_id,
 		trace_id, query, headers) or { return none }
 	if failure := KernelDispatchFailureMapper.from_stream_response(open_resp) {
-		return rt.render_open_failure_fn(mut ctx, http_ingress_request(method,
+		return stream_runtime_render_open_failure(rt, mut ctx, http_ingress_request(method,
 			path, path, '', remote_addr, req_id, trace_id, start_ms), failure)
 	}
 	if !open_resp.handled {
