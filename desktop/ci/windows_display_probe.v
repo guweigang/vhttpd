@@ -23,11 +23,19 @@ __global (
 	polling        bool
 	local_change   int
 	description_text string = description_prefix + description_tail
+	multiline_mode bool
 )
 
 fn build_probe() ui2.Element {
 	calls++
 	if calls == 1 { probe_phase('initial screen build') }
+	if multiline_mode {
+		return ui2.screen(0xffffff, [
+			ui2.text_field('input', 'Placeholder', 'editable', ui2.rect(20, 80, 400, 36), ui2.BoxStyle{}, ui2.TextStyle{}, 0),
+			ui2.Element{...ui2.text_area('description', description_text, ui2.rect(20, 140, 550, 150), ui2.BoxStyle{}, ui2.TextStyle{}), readonly: true},
+			ui2.text_area('editor', '编辑区\n初始', ui2.rect(20, 310, 550, 100), ui2.BoxStyle{}, ui2.TextStyle{}),
+		])
+	}
 	frames, skipped := ui2.windows_poll_refresh_stats()
 	if polling && calls - first_count == 6 && (frames != initial_frames || skipped < 4) {
 		probe_fail('unchanged polling repainted native controls')
@@ -36,7 +44,7 @@ fn build_probe() ui2.Element {
 		if frames != initial_frames + 1 {
 			probe_fail('changed polling failed to update native controls')
 		}
-		os.write_file(os.getenv('VHTTPD_WINDOWS_PROBE_READY'), 'native HWND, multiline creation/update/insertion/copy/UTF-16 selections, unchanged explicit refresh, isolated caption/page repaint, and unchanged/changed polling passed') or { probe_fail(err.msg()) }
+		os.write_file(os.getenv('VHTTPD_WINDOWS_PROBE_READY'), 'native HWND, unchanged explicit refresh, isolated caption/page repaint, and unchanged/changed polling passed') or { probe_fail(err.msg()) }
 	}
 	return ui2.screen(0xffffff, [
 		ui2.label(if local_change == 2 { 'other-page-title' } else { 'title' }, if polling && calls - first_count >= 6 {
@@ -44,9 +52,7 @@ fn build_probe() ui2.Element {
 		} else {
 			if local_change == 1 { 'Changed · 已修改' } else { 'Stable · 稳定' }
 		}, ui2.rect(20, 20, 550, 40), ui2.TextStyle{ size: 15 }),
-		ui2.text_field('input', 'Placeholder', 'editable', ui2.rect(20, 80, 400, 36), ui2.BoxStyle{}, ui2.TextStyle{}, 0),
-		ui2.Element{...ui2.text_area('description', description_text, ui2.rect(20, 140, 550, 150), ui2.BoxStyle{}, ui2.TextStyle{}), readonly: true},
-		ui2.text_area('editor', '编辑区\n初始', ui2.rect(20, 310, 550, 100), ui2.BoxStyle{}, ui2.TextStyle{}),
+		ui2.text_field('input', 'editable', '', ui2.rect(20, 80, 400, 36), ui2.BoxStyle{}, ui2.TextStyle{}, 0),
 	])
 }
 
@@ -120,11 +126,20 @@ fn verify_multiline_controls(handle voidptr) {
 	ui2.insert_text_area_text('editor', '\n新增\r\n\r结尾')
 	assert_multiline_text(handle, 'editor', '编辑区\r\n初始\r\n新增\r\n\r\n结尾', false)
 	probe_require(ui2.text('input') == 'editable', 'single-line input unexpectedly changed')
-	probe_phase('multiline checks passed; refresh checks')
+	probe_phase('multiline state after explicit refresh')
+	caret := ui2.text_area_caret('editor')
+	ui2.refresh()
+	assert_multiline_text(handle, 'description', description_text.replace('\n', '\r\n'), true)
+	assert_multiline_text(handle, 'editor', '编辑区\r\n初始\r\n新增\r\n\r\n结尾', false)
+	probe_require(ui2.text_area_caret('editor') == caret, 'refresh moved the editor caret')
 }
 
 fn ready(handle voidptr) {
-	verify_multiline_controls(handle)
+	if multiline_mode {
+		verify_multiline_controls(handle)
+		os.write_file(os.getenv('VHTTPD_WINDOWS_PROBE_READY'), 'PASS native multiline creation, updates, blank lines, long paths, insertion, copy, UTF-16 selections and state after refresh') or { probe_fail(err.msg()) }
+		return
+	}
 	if C.vhttpd_probe_unchanged_children(handle, 1) < 2 {
 		probe_fail('native refresh probe has no controls')
 	}
@@ -158,7 +173,8 @@ fn poll_probe() {
 }
 
 fn main() {
+	multiline_mode = '--multiline' in os.args
 	probe_phase('starting native window')
 	ui2.on_window_ready(ready)
-	ui2.run_window('Windows repaint and multiline probe', 640, 500, build_probe, event)
+	ui2.run_window(if multiline_mode { 'Windows multiline probe' } else { 'Windows repaint probe' }, 640, if multiline_mode { 500 } else { 320 }, build_probe, event)
 }

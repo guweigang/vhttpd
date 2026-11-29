@@ -99,16 +99,25 @@ jobs:
           & v -prod -cc msvc -subsystem console -gc boehm -cflags $sdkCompatibility -w -enable-globals -path $path `
             -o "$output/ui2-windows-probe.exe" desktop/ci/windows_display_probe.v 2>&1 | Tee-Object "$output/ui2-build.log"
           if ($LASTEXITCODE -ne 0) { throw 'ui2 native build failed' }
-          $env:VHTTPD_WINDOWS_PROBE_READY = "$output/native-window-ready.txt"
-          $process = Start-Process "$output/ui2-windows-probe.exe" -PassThru -RedirectStandardOutput "$output/ui2-stdout.log" -RedirectStandardError "$output/ui2-stderr.log"
-          try {
-            $deadline = (Get-Date).AddSeconds(30)
-            while (!(Test-Path $env:VHTTPD_WINDOWS_PROBE_READY) -and !$process.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200; $process.Refresh() }
-            if (!(Test-Path $env:VHTTPD_WINDOWS_PROBE_READY)) { throw 'Native HWND did not become ready' }
-            if (!$process.CloseMainWindow()) { throw 'Native window did not accept close request' }
-            if (!$process.WaitForExit(10000)) { throw 'Native window did not exit' }
-            if ($process.ExitCode -ne 0) { throw "Native window exited $($process.ExitCode)" }
-          } finally { if (!$process.HasExited) { Stop-Process -Id $process.Id -Force } }
+          foreach ($probe in @(@{name='ui2'; ready='native-window-ready.txt'}, @{name='multiline'; ready='native-multiline-ready.txt'})) {
+            $env:VHTTPD_WINDOWS_PROBE_READY = "$output/$($probe.ready)"
+            $probeStart = @{FilePath="$output/ui2-windows-probe.exe"; PassThru=$true; RedirectStandardOutput="$output/$($probe.name)-stdout.log"; RedirectStandardError="$output/$($probe.name)-stderr.log"}
+            if ($probe.name -eq 'multiline') { $probeStart.ArgumentList = '--multiline' }
+            $process = Start-Process @probeStart
+            try {
+              $deadline = (Get-Date).AddSeconds(30)
+              while (!(Test-Path $env:VHTTPD_WINDOWS_PROBE_READY) -and !$process.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200; $process.Refresh() }
+              if (!(Test-Path $env:VHTTPD_WINDOWS_PROBE_READY)) {
+                foreach ($suffix in @('.progress','.failure')) {
+                  if (Test-Path "$env:VHTTPD_WINDOWS_PROBE_READY$suffix") { Get-Content "$env:VHTTPD_WINDOWS_PROBE_READY$suffix" }
+                }
+                throw "$($probe.name) native probe did not become ready"
+              }
+              if (!$process.CloseMainWindow()) { throw 'Native window did not accept close request' }
+              if (!$process.WaitForExit(10000)) { throw 'Native window did not exit' }
+              if ($process.ExitCode -ne 0) { throw "Native window exited $($process.ExitCode)" }
+            } finally { if (!$process.HasExited) { Stop-Process -Id $process.Id -Force } }
+          }
       - name: Verify Windows storage ownership and project publication
         id: storage
         run: |
