@@ -491,4 +491,42 @@ try {
 Save-Window $window 'about-return-vertical-centering'
 Invoke-WorkbenchButton '返回工作台'
 
+Menu-Invoke (Menu-At 5) '检查更新…'
+$updateBackgrounds=@()
+foreach ($theme in @('浅色','深色')) {
+ $view=Menu-At 3
+ $appearance=[WorkbenchMenuCheck]::GetSubMenu($view,(Menu-Index $view '外观'))
+ Menu-Invoke $appearance $theme
+ $control=[WorkbenchUiCheck]::Find($window,'检查更新','Button')
+ if ($control -eq [IntPtr]::Zero) {
+  $caption=[WorkbenchUiCheck]::Find($window,'检查更新','Static')
+  if ($caption -eq [IntPtr]::Zero) {throw 'Update check button missing'}
+  $control=[WorkbenchUiCheck]::GetParent($caption)
+ }
+ $controlBounds=New-Object WorkbenchUiCheck+Rect
+ $windowBounds=New-Object WorkbenchUiCheck+Rect
+ [WorkbenchUiCheck]::GetWindowRect($control,[ref]$controlBounds) | Out-Null
+ [WorkbenchUiCheck]::GetWindowRect($window,[ref]$windowBounds) | Out-Null
+ $y=[int](($controlBounds.Top+$controlBounds.Bottom)/2)
+ $bitmap=New-Object Drawing.Bitmap 3,3
+ $graphics=[Drawing.Graphics]::FromImage($bitmap)
+ try {
+  # The left page margin is outside the card. Compare with blank row space
+  # immediately before the action, where the layered outline used to show grey.
+  $graphics.CopyFromScreen($windowBounds.Left+20,$y,0,0,$bitmap.Size)
+  $expected=$bitmap.GetPixel(1,1).ToArgb()
+  $graphics.CopyFromScreen($controlBounds.Left-24,$y,0,0,$bitmap.Size)
+  for ($py=0;$py -lt 3;$py++) {for ($px=0;$px -lt 3;$px++) {
+   if ($bitmap.GetPixel($px,$py).ToArgb() -ne $expected) {throw "Update row has a contrasting background in $theme"}
+  }}
+  $updateBackgrounds+=@{theme=$theme;background=$expected;row_background=$bitmap.GetPixel(1,1).ToArgb()}
+ } finally {$graphics.Dispose();$bitmap.Dispose()}
+ Save-Window $window "update-page-$theme"
+}
+$updateBackgrounds | ConvertTo-Json | Set-Content "$OutputDirectory/update-background-acceptance.json"
+$view=Menu-At 3
+$appearance=[WorkbenchMenuCheck]::GetSubMenu($view,(Menu-Index $view '外观'))
+Menu-Invoke $appearance '浅色'
+Invoke-WorkbenchButton '返回工作台'
+
 if (!(Get-Content $env:VHTTPD_DESKTOP_CI_READY -Raw).Contains('CJK glyphs verified')) {throw 'Process-private font probe was not verified'}

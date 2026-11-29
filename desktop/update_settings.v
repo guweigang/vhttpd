@@ -75,6 +75,9 @@ fn (app &Workshop) update_settings_config() ui2.SettingsConfig {
 		frame: ui2.rect(0, 58, width, height - 58)
 		state: app.desktop_update_settings
 		nav_width: 0
+		// Paint the outline directly; layered border/fill siblings cannot supply
+		// the background inherited by transparent Win32 row containers.
+		transparent: true
 		theme: workbench_component_theme
 		accessibility_label: ui_text('软件更新')
 		group_variant: .outline
