@@ -22,10 +22,10 @@ pub fn check_desktop_update(current string, job RuntimeJob) !DesktopUpdate {
 
 	mut best := DesktopUpdate{version: current}
 	for page := 1; ; page++ {
-		raw := job.command(curl, ['--disable', '--fail', '--silent', '--show-error',
+		url := '${desktop_releases_api}?per_page=50&page=${page}'
+		raw := job.curl(url, ['--fail', '--silent', '--show-error',
 			'--proto', '=https', '--connect-timeout', '5', '--max-time', '10',
-			'--max-filesize', '4194304', '--header', 'Accept: application/vnd.github+json',
-			'${desktop_releases_api}?per_page=50&page=${page}'], 11000) or {
+			'--max-filesize', '4194304', '--header', 'Accept: application/vnd.github+json'], 11000) or {
 			return error('无法检查更新。请检查网络后重试。')
 		}
 		releases := json.decode[[]RuntimeRelease](raw) or {

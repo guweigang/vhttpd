@@ -182,9 +182,9 @@ fn runtime_curl() string {
 }
 
 fn (job RuntimeJob) fetch(url string, path string, max_size i64) ! {
-	job.command(runtime_curl(), ['--disable', '--fail', '--silent', '--show-error', '--location', '--proto',
+	job.curl(url, ['--fail', '--silent', '--show-error', '--location', '--proto',
 		'=https', '--proto-redir', '=https', '--connect-timeout', '15', '--max-time', '180',
-		'--max-filesize', max_size.str(), '--output', path, url], 185000)!
+		'--max-filesize', max_size.str(), '--output', path], 185000)!
 	if !os.is_file(path) || os.file_size(path) > u64(max_size) {
 		return error('下载文件大小无效。')
 	}

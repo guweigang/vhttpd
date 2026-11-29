@@ -120,6 +120,27 @@ jobs:
             if (!$storage.WaitForExit(30000)) { throw 'Windows storage checks timed out' }
             if ($storage.ExitCode -ne 0) { throw 'Windows storage checks failed' }
           } finally { if (!$storage.HasExited) { Stop-Process -Id $storage.Id -Force } }
+      - name: Verify native application creation and proxy selection
+        id: regressions
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: |
+          $output = "$PWD/desktop/ci/results/windows-build"
+          $path = "$PWD/desktop|$PWD/src|$env:WORKBENCH_WINDOWS_MODULES|$env:WORKBENCH_WINDOWS_SDK_PARENT|$PWD/.deps|@vlib|@vmodules"
+          $sdkCompatibility = '/FI"' + "$PWD/desktop/ci/msvc_sdk_compat.h" + '"'
+          $checks = @(
+            @{name='component-path'; file='src/app_bundle/component_test.v'; only='test_component_native_paths_keep_bundle_paths_portable'},
+            @{name='application-create'; file='desktop/host/application_creation_test.v'; only='test_native_application_preview_and_install_preserves_portable_paths'},
+            @{name='curl-proxy'; file='desktop/host/curl_proxy_test.v'; only='test_windows_system_proxy_selection_preserves_explicit_environment,test_windows_curl_loopback_fixture'}
+          )
+          foreach ($check in $checks) {
+            & v -cc msvc -gc boehm -cflags $sdkCompatibility -d link_quickjs -d use_openssl -w -enable-globals -path $path `
+              -run-only $check.only -o "$output/$($check.name)-test.exe" $check.file 2>&1 | Tee-Object "$output/$($check.name)-build.log"
+            if ($LASTEXITCODE -ne 0) { throw "$($check.name) test build failed" }
+            & "$output/$($check.name)-test.exe" 2>&1 | Tee-Object "$output/$($check.name)-check.log"
+            if ($LASTEXITCODE -ne 0) { throw "$($check.name) regression test failed" }
+          }
+          python desktop/ci/windows_curl_proxy_probe.py "$output/curl-proxy-test.exe" 2>&1 | Tee-Object "$output/curl-proxy-live-check.log"
+          if ($LASTEXITCODE -ne 0) { throw 'Real Windows curl/system proxy check failed' }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         with:
@@ -206,7 +227,7 @@ jobs:
 
       - name: Create portable Windows test archive
         id: package
-        if: ${{ !cancelled() && steps.desktop.outcome == 'success' && steps.storage.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.desktop.outcome == 'success' && steps.storage.outcome == 'success' && steps.regressions.outcome == 'success' }}
         run: |
           ./desktop/ci/package_windows.ps1 -Executable "$PWD/desktop/ci/results/windows-build/vhttpd-workbench.exe" 2>&1 | Tee-Object "$PWD/desktop/ci/results/windows-build/package.log"
       - uses: actions/setup-python@v5
