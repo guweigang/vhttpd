@@ -44,7 +44,7 @@ fn build_probe() ui2.Element {
 		} else {
 			if local_change == 1 { 'Changed · 已修改' } else { 'Stable · 稳定' }
 		}, ui2.rect(20, 20, 550, 40), ui2.TextStyle{ size: 15 }),
-		ui2.text_field('input', 'editable', '', ui2.rect(20, 80, 400, 36), ui2.BoxStyle{}, ui2.TextStyle{}, 0),
+		ui2.text_field('input', 'Placeholder', 'editable', ui2.rect(20, 80, 400, 36), ui2.BoxStyle{}, ui2.TextStyle{}, 0),
 		ui2.Element{...ui2.text_area('description', description_text, ui2.rect(20, 140, 550, 150), ui2.BoxStyle{}, ui2.TextStyle{}), readonly: true},
 		ui2.text_area('editor', '编辑区\n初始', ui2.rect(20, 310, 550, 100), ui2.BoxStyle{}, ui2.TextStyle{}),
 	])
@@ -85,6 +85,7 @@ fn assert_multiline_text(handle voidptr, id string, expected string, readonly bo
 
 fn verify_multiline_controls(handle voidptr) {
 	probe_phase('initial multiline text')
+	probe_require(ui2.text('input') == 'editable', 'single-line fixture has an unexpected initial value')
 	expected := (description_prefix + description_tail).replace('\n', '\r\n')
 	assert_multiline_text(handle, 'description', expected, true)
 	selected := '监听入口\r\nhttp · 127.0.0.1:58274'
