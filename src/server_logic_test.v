@@ -26,7 +26,7 @@ fn new_shutdown_test_lifecycle() executor.LogicExecutorLifecycle {
 			_ = ctx
 		}
 		stop_fn:              fn (mut ctx executor.LifecycleRuntimeContext) {
-			ctx.emit('test.executor.stopped', {
+			ctx.emit_event('test.executor.stopped', {
 				'source': 'lifecycle'
 			})
 		}
