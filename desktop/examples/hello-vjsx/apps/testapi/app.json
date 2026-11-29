@@ -1,0 +1,15 @@
+{
+    "schema_version": 1,
+    "id": "17ea6ebd-f798-4a92-9d93-53e8f5b0316c",
+    "name": "testapi",
+    "display_name": "testapi",
+    "version": "0.1.0",
+    "description": "",
+    "author": "",
+    "license": "",
+    "homepage": "",
+    "repository": "",
+    "keywords": [],
+    "icon": "",
+    "entry": "component.toml"
+}

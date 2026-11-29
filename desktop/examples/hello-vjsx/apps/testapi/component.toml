@@ -1,0 +1,23 @@
+# Business component only. Shared resources and Admin stay in the environment.
+[listeners.testapi]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 50710
+
+[engines.testapi]
+kind = "vjsx"
+entry = "main.mjs"
+runtime_profile = "script"
+thread_count = 1
+
+[adapters.testapi]
+kind = "http-handler"
+engine = "engine:testapi"
+
+[[pipelines]]
+id = "testapi.http"
+group = "testapi"
+ingress = "listener:testapi"
+match.paths = ["*"]
+egress = "adapter:testapi"
