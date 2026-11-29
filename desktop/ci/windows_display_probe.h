@@ -12,35 +12,36 @@ static HWND vhttpd_probe_multiline_edit(void *window, int readonly) {
 
 static int vhttpd_probe_multiline_text(void *window, const wchar_t *expected, int readonly) {
     HWND child = vhttpd_probe_multiline_edit(window, readonly);
-    if (child == NULL) return 0;
+    if (child == NULL) return -1;
     int length = GetWindowTextLengthW(child);
     wchar_t *actual = (wchar_t *)calloc((size_t)length + 1, sizeof(wchar_t));
-    if (actual == NULL) return 0;
+    if (actual == NULL) return -2;
     GetWindowTextW(child, actual, length + 1);
     int equal = wcscmp(actual, expected) == 0;
     free(actual);
     int lines = 1;
     for (const wchar_t *p = expected; *p; ++p) if (*p == L'\n') ++lines;
     // Word wrap can add visual lines, but explicit and blank lines must remain.
-    return equal && SendMessageW(child, EM_GETLINECOUNT, 0, 0) >= lines;
+    if (!equal) return -3;
+    return SendMessageW(child, EM_GETLINECOUNT, 0, 0) >= lines ? 1 : -4;
 }
 
 static int vhttpd_probe_multiline_copy(void *window, const wchar_t *expected) {
     HWND child = vhttpd_probe_multiline_edit(window, 1);
-    if (child == NULL) return 0;
+    if (child == NULL) return -1;
     SendMessageW(child, WM_COPY, 0, 0);
     int opened = 0;
     for (int attempt = 0; attempt < 10 && !opened; ++attempt) {
         opened = OpenClipboard(NULL);
         if (!opened) Sleep(10);
     }
-    if (!opened) return 0;
+    if (!opened) return -2;
     HANDLE data = GetClipboardData(CF_UNICODETEXT);
     const wchar_t *text = data == NULL ? NULL : (const wchar_t *)GlobalLock(data);
     int equal = text != NULL && wcscmp(text, expected) == 0;
     if (text != NULL) GlobalUnlock(data);
     CloseClipboard();
-    return equal;
+    return equal ? 1 : -3;
 }
 
 static BOOL CALLBACK vhttpd_probe_count_update(HWND hwnd, LPARAM data) {

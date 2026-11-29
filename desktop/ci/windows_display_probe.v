@@ -27,15 +27,16 @@ __global (
 
 fn build_probe() ui2.Element {
 	calls++
+	if calls == 1 { probe_phase('initial screen build') }
 	frames, skipped := ui2.windows_poll_refresh_stats()
 	if polling && calls - first_count == 6 && (frames != initial_frames || skipped < 4) {
-		panic('unchanged polling repainted native controls')
+		probe_fail('unchanged polling repainted native controls')
 	}
 	if polling && calls - first_count == 9 {
 		if frames != initial_frames + 1 {
-			panic('changed polling failed to update native controls')
+			probe_fail('changed polling failed to update native controls')
 		}
-		os.write_file(os.getenv('VHTTPD_WINDOWS_PROBE_READY'), 'native HWND, multiline creation/update/insertion/copy/UTF-16 selections, unchanged explicit refresh, isolated caption/page repaint, and unchanged/changed polling passed') or { panic(err) }
+		os.write_file(os.getenv('VHTTPD_WINDOWS_PROBE_READY'), 'native HWND, multiline creation/update/insertion/copy/UTF-16 selections, unchanged explicit refresh, isolated caption/page repaint, and unchanged/changed polling passed') or { probe_fail(err.msg()) }
 	}
 	return ui2.screen(0xffffff, [
 		ui2.label(if local_change == 2 { 'other-page-title' } else { 'title' }, if polling && calls - first_count >= 6 {
@@ -51,6 +52,20 @@ fn build_probe() ui2.Element {
 
 fn event(_ string) {}
 
+fn probe_phase(message string) {
+	os.write_file(os.getenv('VHTTPD_WINDOWS_PROBE_READY') + '.progress', message) or {}
+}
+
+fn probe_fail(message string) {
+	os.write_file(os.getenv('VHTTPD_WINDOWS_PROBE_READY') + '.failure', message) or {}
+	eprintln(message)
+	exit(1)
+}
+
+fn probe_require(condition bool, message string) {
+	if !condition { probe_fail(message) }
+}
+
 fn probe_utf16_length(text string) int {
 	mut length := 0
 	for r in text.runes() { length += if r > 0xffff { 2 } else { 1 } }
@@ -58,61 +73,73 @@ fn probe_utf16_length(text string) int {
 }
 
 fn assert_multiline_text(handle voidptr, id string, expected string, readonly bool) {
-	assert ui2.text(id) == expected, '${id}: native text lost or duplicated a line ending'
+	actual := ui2.text(id)
+	if actual != expected {
+		probe_fail('${id}: text mismatch: expected=${expected.bytes().hex()} actual=${actual.bytes().hex()}')
+	}
 	wide := expected.to_wide()
 	matched := C.vhttpd_probe_multiline_text(handle, wide, if readonly { 1 } else { 0 })
 	unsafe { free(wide) }
-	assert matched != 0, '${id}: native visual lines or read-only style did not match'
+	probe_require(matched == 1, '${id}: native visual lines or read-only style did not match (code=${matched})')
 }
 
 fn verify_multiline_controls(handle voidptr) {
+	probe_phase('initial multiline text')
 	expected := (description_prefix + description_tail).replace('\n', '\r\n')
 	assert_multiline_text(handle, 'description', expected, true)
 	selected := '监听入口\r\nhttp · 127.0.0.1:58274'
 	start := probe_utf16_length(description_prefix.replace('\n', '\r\n'))
+	probe_phase('UTF-16 selection')
 	ui2.text_area_set_selection('description', start, probe_utf16_length(selected))
-	assert ui2.text_area_caret('description') == start
-	assert ui2.text_area_selection_length('description') == probe_utf16_length(selected)
+	probe_require(ui2.text_area_caret('description') == start, 'UTF-16 selection start mismatch')
+	probe_require(ui2.text_area_selection_length('description') == probe_utf16_length(selected), 'UTF-16 selection length mismatch')
+	probe_phase('native clipboard copy')
 	wide := selected.to_wide()
 	copied := C.vhttpd_probe_multiline_copy(handle, wide)
 	unsafe { free(wide) }
-	assert copied != 0, 'copy lost Chinese text, UTF-16 selection offsets or CRLF'
+	probe_require(copied == 1, 'copy lost Chinese text, UTF-16 selection offsets or CRLF (code=${copied})')
+	probe_phase('empty update')
 	ui2.set_text('description', '')
 	assert_multiline_text(handle, 'description', '', true)
 	mixed := '来源：本地配置\r\n\n本地源码：C:\\应用\\myhttp\\main.mjs\r执行器\nmyhttp · vjsx'
 	mixed_expected := '来源：本地配置\r\n\r\n本地源码：C:\\应用\\myhttp\\main.mjs\r\n执行器\r\nmyhttp · vjsx'
+	probe_phase('mixed line-ending update')
 	ui2.set_text('description', mixed)
 	assert_multiline_text(handle, 'description', mixed_expected, true)
+	probe_phase('canonical line-ending update')
 	ui2.set_text('description', mixed_expected)
 	assert_multiline_text(handle, 'description', mixed_expected, true)
 	description_text = '本地源码：C:\\应用\\' + 'long-path-segment\\'.repeat(20) + 'main.mjs\n\n资源绑定\n未声明资源绑定\n请求管线\nmyhttp.http → myhttp'
+	probe_phase('declarative long-path update')
 	ui2.refresh()
 	assert_multiline_text(handle, 'description', description_text.replace('\n', '\r\n'), true)
 	assert_multiline_text(handle, 'editor', '编辑区\r\n初始', false)
+	probe_phase('editable insertion')
 	ui2.text_area_set_caret('editor', probe_utf16_length(ui2.text('editor')))
 	ui2.insert_text_area_text('editor', '\n新增\r\n\r结尾')
 	assert_multiline_text(handle, 'editor', '编辑区\r\n初始\r\n新增\r\n\r\n结尾', false)
-	assert ui2.text('input') == 'editable'
+	probe_require(ui2.text('input') == 'editable', 'single-line input unexpectedly changed')
+	probe_phase('multiline checks passed; refresh checks')
 }
 
 fn ready(handle voidptr) {
 	verify_multiline_controls(handle)
 	if C.vhttpd_probe_unchanged_children(handle, 1) < 2 {
-		panic('native refresh probe has no controls')
+		probe_fail('native refresh probe has no controls')
 	}
 	ui2.refresh()
 	if C.vhttpd_probe_unchanged_children(handle, 0) != 0 {
-		panic('unchanged explicit refresh invalidated native controls')
+		probe_fail('unchanged explicit refresh invalidated native controls')
 	}
 	for change in [1, 2] {
 		C.vhttpd_probe_unchanged_children(handle, 1)
 		local_change = change
 		ui2.refresh()
 		if C.vhttpd_probe_unchanged_children(handle, 0) == 0 {
-			panic('changed caption did not request repaint')
+			probe_fail('changed caption did not request repaint')
 		}
 		if C.vhttpd_probe_edit_needs_repaint(handle) != 0 {
-			panic('caption or page update invalidated an unrelated native input')
+			probe_fail('caption or page update invalidated an unrelated native input')
 		}
 	}
 	first_count = calls
@@ -130,6 +157,7 @@ fn poll_probe() {
 }
 
 fn main() {
+	probe_phase('starting native window')
 	ui2.on_window_ready(ready)
 	ui2.run_window('Windows repaint and multiline probe', 640, 500, build_probe, event)
 }

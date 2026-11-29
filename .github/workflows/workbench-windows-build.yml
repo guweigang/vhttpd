@@ -96,7 +96,7 @@ jobs:
           $output = "$PWD/desktop/ci/results/windows-build"
           $path = "$env:WORKBENCH_WINDOWS_MODULES|@vlib|@vmodules"
           $sdkCompatibility = '/FI"' + "$PWD/desktop/ci/msvc_sdk_compat.h" + '"'
-          & v -prod -cc msvc -gc boehm -cflags $sdkCompatibility -w -enable-globals -path $path `
+          & v -prod -cc msvc -subsystem console -gc boehm -cflags $sdkCompatibility -w -enable-globals -path $path `
             -o "$output/ui2-windows-probe.exe" desktop/ci/windows_display_probe.v 2>&1 | Tee-Object "$output/ui2-build.log"
           if ($LASTEXITCODE -ne 0) { throw 'ui2 native build failed' }
           $env:VHTTPD_WINDOWS_PROBE_READY = "$output/native-window-ready.txt"
