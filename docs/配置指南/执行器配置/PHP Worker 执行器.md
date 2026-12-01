@@ -149,6 +149,17 @@ Server-->>Client : HTTP 响应
 - [src/executor/socket_worker_executor.v:1-157](file://src/executor/socket_worker_executor.v#L1-L157)
 - [src/upstream/transport/worker_pool.v:103-136](file://src/upstream/transport/worker_pool.v#L103-L136)
 
+### 普通 HTTP 的二进制 IPC
+
+vhttpd 和 `vphp-worker` 均升级到支持该协议的版本后，可在 vhttpd 进程环境中设置 `VHTTPD_WORKER_HTTP_CODEC=binary-v1`。默认使用 JSON，与旧 Worker 混合部署时保持默认值。PHP 应用仍接收相同的请求数组，可继续返回原来的响应类型。返回流式响应或上游计划时，沿用现有 JSON 帧；独立的 WebSocket、SSE、MCP 调用也沿用已有协议。
+
+现有 Unix socket 的 4 字节大端帧长度与 16 MiB 读取上限继续使用。普通 HTTP 的二进制帧载荷以 `VHW` 和单字节版本 `1` 开头。字符串和集合数量使用 4 字节大端无符号长度，字符串长度按字节计，映射按键、值顺序写入。
+
+- 请求依次写入 `id`、`method`、`path`、`scheme`、`host`、`port`、`protocol_version`、`remote_addr`，然后是 `query`、`headers`、`cookies`、`attributes`、`server`、`uploaded_files`。余下字节为正文。
+- 响应依次写入有符号 32 位 `status`、`id`、`headers`，余下字节为正文。
+
+该格式只使用 V 标准库的 `encoding.binary` 和 PHP 内置的 `pack()`、`unpack()`，正文支持 NUL 和非 UTF-8 字节。
+
 ### CGI 模式
 - 特点
   - 通过 FastCGI 协议与 php-cgi 子进程交互。
