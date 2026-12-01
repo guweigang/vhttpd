@@ -74,22 +74,28 @@ try {
     assertStreamResponse($conn);
 
     $conn = connectWorker($socket);
-    FrameCodec::write($conn, binaryRequest(1, '/download'));
+    FrameCodec::write($conn, binaryRequest('/download', keepAlive: false));
     assertStreamResponse($conn);
+
+    $conn = connectWorker($socket);
+    FrameCodec::write($conn, binaryRequest('/one-shot', keepAlive: false));
+    $oneShot = FrameCodec::read($conn);
+    assertSame("VHW\x02\x00", substr($oneShot, 0, 5), 'one-shot avoids reuse');
+    assertWorkerClosed($conn, 'one-shot connection hung open');
 
     $conn = connectWorker($socket);
     $body = "A\0\xffZ";
     foreach (['/first', '/second'] as $path) {
-        FrameCodec::write($conn, binaryRequest(2, $path, $body));
+        FrameCodec::write($conn, binaryRequest($path, $body));
         $response = FrameCodec::read($conn);
         assertSame("VHW\x02\x01", substr($response, 0, 5), 'binary reuse acknowledged');
         assertSame($path . $body, substr($response, -strlen($path . $body)), 'binary body on pooled connection');
     }
-    FrameCodec::write($conn, binaryRequest(2, '/download'));
+    FrameCodec::write($conn, binaryRequest('/download'));
     assertStreamResponse($conn);
 
     $conn = connectWorker($socket);
-    FrameCodec::write($conn, binaryRequest(2, '/error'));
+    FrameCodec::write($conn, binaryRequest('/error'));
     $response = FrameCodec::read($conn);
     assertSame("VHW\x02\x00", substr($response, 0, 5), 'binary error declines reuse');
     assertSame(500, unpack('N', $response, 5)[1], 'binary error status');
@@ -103,9 +109,9 @@ try {
 
 echo "ok\n";
 
-function binaryRequest(int $version, string $path, string $body = ''): string
+function binaryRequest(string $path, string $body = '', bool $keepAlive = true): string
 {
-    $frame = 'VHW' . chr($version) . ($version === 2 ? "\x01" : '');
+    $frame = "VHW\x02" . ($keepAlive ? "\x01" : "\x00");
     foreach (['request-id', 'POST', $path, 'http', 'localhost', '', '1.1', ''] as $value) {
         $frame .= pack('N', strlen($value)) . $value;
     }

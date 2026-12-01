@@ -185,11 +185,10 @@ pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port 
 	if read_timeout > 0 {
 		conn.set_read_timeout(time.millisecond * read_timeout)
 	}
-	payload := if e.binary_http_version != 0 {
+	payload := if e.binary_http {
 		request := transport.WorkerHttpRequestCodec.request_payload(req.method, req.path, req.req,
 			req.remote_addr, req.trace_id, req.request_id)
-		transport.WorkerHttpBinaryCodec.encode_request(request, version: e.binary_http_version,
-			keep_alive: supports_keep_alive)
+		transport.WorkerHttpBinaryCodec.encode_request(request, supports_keep_alive)
 	} else {
 		transport.WorkerHttpRequestCodec.encode_request(req.method, req.path, req.req,
 			req.remote_addr, req.trace_id, req.request_id, keep_alive: supports_keep_alive)
@@ -197,9 +196,9 @@ pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port 
 	// Once writing begins the worker may execute the request, even if no response arrives.
 	transport.WorkerFrameCodec.write(mut conn, payload)!
 	first_frame := transport.WorkerFrameCodec.read_bytes(mut conn)!
-	if e.binary_http_version != 0 && transport.WorkerHttpBinaryCodec.matches(first_frame) {
+	if e.binary_http && transport.WorkerHttpBinaryCodec.matches(first_frame) {
 		resp := transport.WorkerHttpBinaryCodec.decode_response(first_frame)!
-		reusable = e.binary_http_version == 2 && resp.keep_alive
+		reusable = resp.keep_alive
 		return HttpLogicDispatchOutcome{
 			kind:     .response
 			response: resp

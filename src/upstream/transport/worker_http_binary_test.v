@@ -3,9 +3,9 @@ module transport
 import encoding.hex
 import os
 
-fn test_worker_http_binary_v1_matches_php_fixture() {
+fn test_worker_http_binary_v2_matches_php_fixture() {
 	path := os.join_path(os.dir(@FILE), '..', '..', '..', 'tests', 'fixtures',
-		'worker-http-binary-v1.hex')
+		'worker-http-binary-v2.hex')
 	fixture := os.read_lines(path) or { panic(err) }
 	request := WorkerRequestPayload{
 		id:               'trace'
@@ -34,7 +34,7 @@ fn test_worker_http_binary_v1_matches_php_fixture() {
 		uploaded_files:   ['upload.bin']
 		body:             'A\x00\xffZ'
 	}
-	assert WorkerHttpBinaryCodec.encode_request(request).bytes().hex() == fixture[0]
+	assert WorkerHttpBinaryCodec.encode_request(request, true).bytes().hex() == fixture[0]
 	frame := hex.decode(fixture[1]) or { panic(err) }
 	response := WorkerHttpBinaryCodec.decode_response(frame) or { panic(err) }
 	assert response.id == 'trace'
@@ -43,16 +43,17 @@ fn test_worker_http_binary_v1_matches_php_fixture() {
 		'content-type': 'application/octet-stream'
 	}
 	assert response.body == request.body
-	assert !response.keep_alive
-	assert WorkerHttpBinaryCodec.encode_request(request, version: 2, keep_alive: true).bytes().hex() == '5648570201' + fixture[0][8..]
-	reusable_frame := hex.decode('5648570201' + fixture[1][8..]) or { panic(err) }
-	reusable := WorkerHttpBinaryCodec.decode_response(reusable_frame) or { panic(err) }
-	assert reusable.keep_alive
-	assert reusable.body == response.body
-	invalid_flags := hex.decode('5648570280' + fixture[1][8..]) or { panic(err) }
+	assert response.keep_alive
+	one_shot := hex.decode('5648570200' + fixture[1][10..]) or { panic(err) }
+	one_shot_response := WorkerHttpBinaryCodec.decode_response(one_shot) or { panic(err) }
+	assert !one_shot_response.keep_alive
+	assert one_shot_response.body == response.body
+	invalid_flags := hex.decode('5648570280' + fixture[1][10..]) or { panic(err) }
 	if _ := WorkerHttpBinaryCodec.decode_response(invalid_flags) {
 		assert false, 'response accepted reserved flags'
 	}
+	old_version := hex.decode('56485701' + fixture[1][10..]) or { panic(err) }
+	assert !WorkerHttpBinaryCodec.matches(old_version)
 
 	for size in 4 .. frame.len - request.body.len {
 		if _ := WorkerHttpBinaryCodec.decode_response(frame[..size]) {

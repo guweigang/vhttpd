@@ -340,11 +340,11 @@ final class Server
     {
         $payload = [];
         $streamType = null;
-        $binaryVersion = 0;
+        $binaryHttp = false;
         try {
             $raw = self::readFrame($conn);
-            $binaryVersion = WorkerHttpBinaryCodec::version($raw);
-            $payload = $binaryVersion > 0
+            $binaryHttp = WorkerHttpBinaryCodec::matches($raw);
+            $payload = $binaryHttp
                 ? WorkerHttpBinaryCodec::decodeRequest($raw)
                 : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
             if (!is_array($payload)) {
@@ -373,8 +373,8 @@ final class Server
             }
             $keepAlive = $mode === '' && ($payload['keep_alive'] ?? false) === true;
             unset($payload['keep_alive']);
-            $this->withStaticRequest(function () use ($conn, $payload, &$streamType, $keepAlive, $binaryVersion): void {
-                $this->writeDispatchResponse($conn, $payload, $streamType, $keepAlive, $binaryVersion);
+            $this->withStaticRequest(function () use ($conn, $payload, &$streamType, $keepAlive, $binaryHttp): void {
+                $this->writeDispatchResponse($conn, $payload, $streamType, $keepAlive, $binaryHttp);
             });
             return $keepAlive && $streamType === null;
         } catch (Throwable $e) {
@@ -405,7 +405,7 @@ final class Server
                         'error_class' => $e::class,
                     ]);
                 } else {
-                    self::writeHttpResponse($conn, self::errorResponse($e), $binaryVersion);
+                    self::writeHttpResponse($conn, self::errorResponse($e), $binaryHttp);
                 }
             } catch (Throwable) {}
             return false;
@@ -413,7 +413,7 @@ final class Server
     }
 
     /** @param \Socket $conn */
-    private function writeDispatchResponse($conn, array $payload, ?string &$streamType, bool $keepAlive, int $binaryVersion): void
+    private function writeDispatchResponse($conn, array $payload, ?string &$streamType, bool $keepAlive, bool $binaryHttp): void
     {
         $mode = $payload['mode'] ?? '';
         $result = $this->invoke($mode === 'stream' ? 'stream' : 'http', $payload, $payload);
@@ -433,7 +433,7 @@ final class Server
         $response = $mode === 'stream'
             ? self::normalizeStreamDispatchResponse($payload, $result)
             : self::normalizeResponse($payload, $result);
-        self::writeHttpResponse($conn, $response + $connectionFields, $binaryVersion);
+        self::writeHttpResponse($conn, $response + $connectionFields, $binaryHttp);
     }
 
     /** @param \Socket $conn */
@@ -654,10 +654,10 @@ final class Server
     }
 
     /** @param \Socket $conn */
-    private static function writeHttpResponse($conn, array $response, int $binaryVersion): void
+    private static function writeHttpResponse($conn, array $response, bool $binaryHttp): void
     {
-        if ($binaryVersion > 0 && $response['status'] >= -2147483648 && $response['status'] <= 2147483647) {
-            self::writeFrame($conn, WorkerHttpBinaryCodec::encodeResponse($response, $binaryVersion));
+        if ($binaryHttp && $response['status'] >= -2147483648 && $response['status'] <= 2147483647) {
+            self::writeFrame($conn, WorkerHttpBinaryCodec::encodeResponse($response));
         } else {
             self::writeJsonFrame($conn, $response);
         }

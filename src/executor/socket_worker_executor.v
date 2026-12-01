@@ -4,7 +4,7 @@ import upstream.transport
 
 pub struct SocketWorkerExecutor {
 pub:
-	binary_http_version int
+	binary_http bool
 }
 
 pub fn (e SocketWorkerExecutor) model() LogicExecutorModel {
