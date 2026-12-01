@@ -8575,15 +8575,15 @@ Server--&gt;&gt;Client : HTTP 响应</code></pre>
 - <a href="file://src/executor/socket_worker_executor.v#L1-L157">src/executor/socket_worker_executor.v:1-157</a>
 - <a href="file://src/upstream/transport/worker_pool.v#L103-L136">src/upstream/transport/worker_pool.v:103-136</a></p>
 <h3 id="http-ipc">普通 HTTP 的二进制 IPC</h3>
-<p>vhttpd 和 <code>vphp-worker</code> 均升级到支持该协议的版本后，可在 vhttpd 进程环境中设置 <code>VHTTPD_WORKER_HTTP_CODEC=binary-v1</code>。默认使用 JSON，与旧 Worker 混合部署时保持默认值。PHP 应用仍接收相同的请求数组，可继续返回原来的响应类型。返回流式响应或上游计划时，沿用现有 JSON 帧；独立的 WebSocket、SSE、MCP 调用也沿用已有协议。</p>
-<p>现有 Unix socket 的 4 字节大端帧长度与 16 MiB 读取上限继续使用。普通 HTTP 的二进制帧载荷以 <code>VHW</code> 和单字节版本 <code>1</code> 开头。字符串和集合数量使用 4 字节大端无符号长度，字符串长度按字节计，映射按键、值顺序写入。</p>
+<p>vhttpd 和 <code>vphp-worker</code> 一起升级后，普通 HTTP 默认使用二进制帧和 Unix socket 复用，启动时无需设置环境变量。连接仍由双方协商复用。需要连接旧版 Worker 时，在 vhttpd 进程环境设置 <code>VHTTPD_WORKER_HTTP_CODEC=json</code>。PHP 应用仍接收相同的请求数组。流式响应、上游计划及独立的 WebSocket、SSE、MCP 调用沿用已有帧格式。</p>
+<p>现有 Unix socket 的 4 字节大端帧长度与 16 MiB 读取上限继续使用。普通 HTTP 的二进制帧载荷以 <code>VHW</code>、单字节版本 <code>2</code> 和一个标志字节开头，值 <code>1</code> 在请求中表示希望复用、在响应中表示确认复用，值 <code>0</code> 表示关闭连接。流式响应和错误响应结束后关闭连接。字符串和集合数量使用 4 字节大端无符号长度，字符串长度按字节计，映射按键、值顺序写入。</p>
 <ul>
 <li>请求依次写入 <code>id</code>、<code>method</code>、<code>path</code>、<code>scheme</code>、<code>host</code>、<code>port</code>、<code>protocol_version</code>、<code>remote_addr</code>，然后是 <code>query</code>、<code>headers</code>、<code>cookies</code>、<code>attributes</code>、<code>server</code>、<code>uploaded_files</code>。余下字节为正文。</li>
 <li>响应依次写入有符号 32 位 <code>status</code>、<code>id</code>、<code>headers</code>，余下字节为正文。</li>
 </ul>
 <p>该格式只使用 V 标准库的 <code>encoding.binary</code> 和 PHP 内置的 <code>pack()</code>、<code>unpack()</code>，正文支持 NUL 和非 UTF-8 字节。</p>
 <h4 id="json">JSON 与二进制对照</h4>
-<p>Ubuntu ARM64 上用同一个 Boehm GC 生产构建、同一 PHP Worker 包和应用，切换协议后按 JSON、二进制、二进制、JSON 的顺序运行。两个 Worker、八条 HTTP 连接、OPcache 开启、JIT 关闭。每轮先在同一条连接上校验十次完整响应，再用 <code>wrk -t2 -c8 -d2s</code> 预热和 <code>wrk -t2 -c8 -d4s --latency</code> 测量。各轮 HTTP 与套接字错误数均为零。</p>
+<p>以下数据来自引入 Unix socket 复用前的早期二进制协议。Ubuntu ARM64 上用同一个 Boehm GC 生产构建、同一 PHP Worker 包和应用，切换协议后按 JSON、二进制、二进制、JSON 的顺序运行。两个 Worker、八条 HTTP 连接、OPcache 开启、JIT 关闭。每轮先在同一条连接上校验十次完整响应，再用 <code>wrk -t2 -c8 -d2s</code> 预热和 <code>wrk -t2 -c8 -d4s --latency</code> 测量。各轮 HTTP 与套接字错误数均为零。</p>
 <table>
 <thead>
 <tr>
