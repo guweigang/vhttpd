@@ -731,334 +731,361 @@ globalThis.__vhttpd_create_runtime = function(meta) {
     });
   }
 };
-globalThis.__vhttpd_create_ctx = function(req, runtime) {
-  const response = { status: 200, headers: {}, body: "" };
-  const target = typeof req.server?.url === "string" && req.server.url ? req.server.url : req.path;
-  const scheme = typeof req.scheme === "string" && req.scheme ? req.scheme : "http";
-  const host = typeof req.host === "string" ? req.host : "";
-  const port = typeof req.port === "string" ? req.port : "";
-  const origin = host ? scheme + "://" + host + (port ? ":" + port : "") : "";
-  const href = origin ? origin + target : target;
-  const normalizeMime = (raw) => {
-    if (raw === undefined || raw === null) {
-      return "";
+function __vhttpd_normalize_mime(raw) {
+  if (raw === undefined || raw === null) {
+    return "";
+  }
+  return String(raw).split(";")[0].trim().toLowerCase();
+}
+function __vhttpd_mime_matches(accepted, candidate) {
+  if (!accepted || !candidate) {
+    return false;
+  }
+  if (accepted === "*/*" || candidate === "*/*") {
+    return true;
+  }
+  if (accepted === candidate) {
+    return true;
+  }
+  if (accepted.endsWith("/*")) {
+    return candidate.startsWith(accepted.slice(0, accepted.length - 1));
+  }
+  if (candidate.endsWith("/*")) {
+    return accepted.startsWith(candidate.slice(0, candidate.length - 1));
+  }
+  return false;
+}
+function __vhttpd_parse_accepts(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return [];
+  }
+  return String(raw)
+    .split(",")
+    .map((part) => __vhttpd_normalize_mime(part))
+    .filter(Boolean);
+}
+
+class VhttpdContext {
+  #requestMeta;
+  #runtime;
+
+  constructor(req, requestId, traceId) {
+    const response = { status: 200, headers: {}, body: "" };
+    this.req = req;
+    this.res = response;
+    this.request = req;
+    this.response = response;
+    this.requestId = requestId;
+    this.traceId = traceId;
+    this.method = req.method;
+    this.path = req.path;
+    this.url = req.path;
+    this.scheme = typeof req.scheme === "string" && req.scheme ? req.scheme : "http";
+    this.host = typeof req.host === "string" ? req.host : "";
+    this.port = typeof req.port === "string" ? req.port : "";
+    this.target = typeof req.server?.url === "string" && req.server.url ? req.server.url : req.path;
+    this.origin = this.host ? this.scheme + "://" + this.host + (this.port ? ":" + this.port : "") : "";
+    this.href = this.origin ? this.origin + this.target : this.target;
+    this.protocolVersion = req.protocol_version;
+    this.remoteAddr = req.remote_addr;
+    this.ip = req.remote_addr;
+    this.server = req.server;
+    this.body = req.body;
+    this.headers = req.headers;
+    this.query = req.query;
+    this.cookies = req.cookies;
+    this.#requestMeta = {
+      dispatchKind: "http",
+      requestId,
+      traceId,
+      method: req.method,
+      path: req.path,
+      requestScheme: this.scheme,
+      requestHost: this.host,
+      requestPort: this.port,
+      requestTarget: this.target,
+      requestProtocolVersion: this.protocolVersion,
+      requestRemoteAddr: this.remoteAddr,
+      requestServer: { ...req.server }
+    };
+  }
+  get runtime() {
+    if (!this.#runtime) {
+      this.#runtime = globalThis.__vhttpd_create_runtime({
+        ...globalThis.__vhttpd_static_runtime_meta,
+        ...this.#requestMeta
+      });
     }
-    return String(raw).split(";")[0].trim().toLowerCase();
-  };
-  const mimeMatches = (accepted, candidate) => {
-    if (!accepted || !candidate) {
+    return this.#runtime;
+  }
+  status(code) {
+    if (typeof code === "number") this.response.status = code;
+    return this;
+  }
+  code(code) {
+    return this.status(code);
+  }
+  setHeader(name, value) {
+    this.response.headers[String(name).toLowerCase()] = String(value);
+    return this;
+  }
+  getHeader(name) {
+    const key = String(name).toLowerCase();
+    return this.response.headers[key] ?? this.req.headers[key];
+  }
+  hasHeader(name) {
+    const key = String(name).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(this.response.headers, key) || Object.prototype.hasOwnProperty.call(this.req.headers, key);
+  }
+  removeHeader(name) {
+    const key = String(name).toLowerCase();
+    delete this.response.headers[key];
+    return this;
+  }
+  header(name, value) {
+    if (arguments.length >= 2) {
+      return this.setHeader(name, value);
+    }
+    return this.getHeader(name);
+  }
+  type(contentType) {
+    return this.setHeader("content-type", contentType);
+  }
+  queryParam(name, fallbackValue) {
+    const key = String(name);
+    return this.query[key] ?? fallbackValue;
+  }
+  queryInt(name, fallbackValue) {
+    const raw = this.queryParam(name, undefined);
+    if (raw === undefined || raw === null || raw === "") {
+      return fallbackValue;
+    }
+    const parsed = Number.parseInt(String(raw), 10);
+    return Number.isNaN(parsed) ? fallbackValue : parsed;
+  }
+  queryBool(name, fallbackValue) {
+    const raw = this.queryParam(name, undefined);
+    if (raw === undefined || raw === null || raw === "") {
+      return fallbackValue;
+    }
+    const normalized = String(raw).trim().toLowerCase();
+    if (normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on") {
+      return true;
+    }
+    if (normalized === "0" || normalized === "false" || normalized === "no" || normalized === "off") {
       return false;
     }
-    if (accepted === "*/*" || candidate === "*/*") {
+    return fallbackValue;
+  }
+  cookie(name, fallbackValue) {
+    const key = String(name);
+    return this.cookies[key] ?? fallbackValue;
+  }
+  is(method) {
+    return String(this.method).toUpperCase() === String(method).toUpperCase();
+  }
+  headerInt(name, fallbackValue) {
+    const raw = this.getHeader(name);
+    if (raw === undefined || raw === null || raw === "") {
+      return fallbackValue;
+    }
+    const parsed = Number.parseInt(String(raw), 10);
+    return Number.isNaN(parsed) ? fallbackValue : parsed;
+  }
+  headerBool(name, fallbackValue) {
+    const raw = this.getHeader(name);
+    if (raw === undefined || raw === null || raw === "") {
+      return fallbackValue;
+    }
+    const normalized = String(raw).trim().toLowerCase();
+    if (normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on") {
       return true;
     }
-    if (accepted === candidate) {
-      return true;
+    if (normalized === "0" || normalized === "false" || normalized === "no" || normalized === "off") {
+      return false;
     }
-    if (accepted.endsWith("/*")) {
-      return candidate.startsWith(accepted.slice(0, accepted.length - 1));
+    return fallbackValue;
+  }
+  contentType() {
+    return __vhttpd_normalize_mime(this.req.headers["content-type"]);
+  }
+  accepts(...types) {
+    const requestedTypes = types.length === 1 && Array.isArray(types[0]) ? types[0] : types;
+    if (requestedTypes.length === 0) {
+      return __vhttpd_parse_accepts(this.getHeader("accept"));
     }
-    if (candidate.endsWith("/*")) {
-      return accepted.startsWith(candidate.slice(0, candidate.length - 1));
+    const accepted = __vhttpd_parse_accepts(this.getHeader("accept"));
+    if (accepted.length === 0 || accepted.includes("*/*")) {
+      return requestedTypes[0] ?? false;
+    }
+    for (const candidate of requestedTypes.map((value) => __vhttpd_normalize_mime(value)).filter(Boolean)) {
+      if (accepted.some((value) => __vhttpd_mime_matches(value, candidate))) {
+        return candidate;
+      }
     }
     return false;
-  };
-  const parseAccepts = (raw) => {
-    if (raw === undefined || raw === null || String(raw).trim() === "") {
-      return [];
-    }
-    return String(raw)
-      .split(",")
-      .map((part) => normalizeMime(part))
-      .filter(Boolean);
-  };
-  return {
-    req: req,
-    res: response,
-    request: req,
-    response,
-    runtime,
-    requestId: runtime.requestId,
-    traceId: runtime.traceId,
-    method: req.method,
-    path: req.path,
-    url: req.path,
-    target,
-    href,
-    origin,
-    scheme,
-    host,
-    port,
-    protocolVersion: req.protocol_version,
-    remoteAddr: req.remote_addr,
-    ip: req.remote_addr,
-    server: req.server,
-    body: req.body,
-    headers: req.headers,
-    query: req.query,
-    cookies: req.cookies,
-    status(code) {
-      if (typeof code === "number") response.status = code;
-      return this;
-    },
-    code(code) {
-      return this.status(code);
-    },
-    setHeader(name, value) {
-      response.headers[String(name).toLowerCase()] = String(value);
-      return this;
-    },
-    getHeader(name) {
-      const key = String(name).toLowerCase();
-      return response.headers[key] ?? req.headers[key];
-    },
-    hasHeader(name) {
-      const key = String(name).toLowerCase();
-      return Object.prototype.hasOwnProperty.call(response.headers, key) || Object.prototype.hasOwnProperty.call(req.headers, key);
-    },
-    removeHeader(name) {
-      const key = String(name).toLowerCase();
-      delete response.headers[key];
-      return this;
-    },
-    header(name, value) {
-      if (arguments.length >= 2) {
-        return this.setHeader(name, value);
-      }
-      return this.getHeader(name);
-    },
-    type(contentType) {
-      return this.setHeader("content-type", contentType);
-    },
-    queryParam(name, fallbackValue) {
-      const key = String(name);
-      return this.query[key] ?? fallbackValue;
-    },
-    queryInt(name, fallbackValue) {
-      const raw = this.queryParam(name, undefined);
-      if (raw === undefined || raw === null || raw === "") {
-        return fallbackValue;
-      }
-      const parsed = Number.parseInt(String(raw), 10);
-      return Number.isNaN(parsed) ? fallbackValue : parsed;
-    },
-    queryBool(name, fallbackValue) {
-      const raw = this.queryParam(name, undefined);
-      if (raw === undefined || raw === null || raw === "") {
-        return fallbackValue;
-      }
-      const normalized = String(raw).trim().toLowerCase();
-      if (["1", "true", "yes", "on"].includes(normalized)) {
-        return true;
-      }
-      if (["0", "false", "no", "off"].includes(normalized)) {
-        return false;
-      }
+  }
+  isJson() {
+    const mime = this.contentType();
+    return mime === "application/json" || mime.endsWith("+json");
+  }
+  isHtml() {
+    return this.contentType() === "text/html";
+  }
+  wantsJson() {
+    return !!this.accepts("application/json", "application/*", "*/*");
+  }
+  wantsHtml() {
+    return !!this.accepts("text/html", "application/xhtml+xml", "*/*");
+  }
+  bodyText(fallbackValue) {
+    if (this.req.body == null) {
       return fallbackValue;
-    },
-    cookie(name, fallbackValue) {
-      const key = String(name);
-      return this.cookies[key] ?? fallbackValue;
-    },
-    is(method) {
-      return String(this.method).toUpperCase() === String(method).toUpperCase();
-    },
-    headerInt(name, fallbackValue) {
-      const raw = this.getHeader(name);
-      if (raw === undefined || raw === null || raw === "") {
-        return fallbackValue;
-      }
-      const parsed = Number.parseInt(String(raw), 10);
-      return Number.isNaN(parsed) ? fallbackValue : parsed;
-    },
-    headerBool(name, fallbackValue) {
-      const raw = this.getHeader(name);
-      if (raw === undefined || raw === null || raw === "") {
-        return fallbackValue;
-      }
-      const normalized = String(raw).trim().toLowerCase();
-      if (["1", "true", "yes", "on"].includes(normalized)) {
-        return true;
-      }
-      if (["0", "false", "no", "off"].includes(normalized)) {
-        return false;
-      }
-      return fallbackValue;
-    },
-    contentType() {
-      return normalizeMime(req.headers["content-type"]);
-    },
-    accepts(...types) {
-      const requestedTypes = types.length === 1 && Array.isArray(types[0]) ? types[0] : types;
-      if (requestedTypes.length === 0) {
-        return parseAccepts(this.getHeader("accept"));
-      }
-      const accepted = parseAccepts(this.getHeader("accept"));
-      if (accepted.length === 0 || accepted.includes("*/*")) {
-        return requestedTypes[0] ?? false;
-      }
-      for (const candidate of requestedTypes.map((value) => normalizeMime(value)).filter(Boolean)) {
-        if (accepted.some((value) => mimeMatches(value, candidate))) {
-          return candidate;
-        }
-      }
-      return false;
-    },
-    isJson() {
-      const mime = this.contentType();
-      return mime === "application/json" || mime.endsWith("+json");
-    },
-    isHtml() {
-      return this.contentType() === "text/html";
-    },
-    wantsJson() {
-      return !!this.accepts("application/json", "application/*", "*/*");
-    },
-    wantsHtml() {
-      return !!this.accepts("text/html", "application/xhtml+xml", "*/*");
-    },
-    bodyText(fallbackValue) {
-      if (req.body == null) {
-        return fallbackValue;
-      }
-      const text = String(req.body);
-      return text === "" ? fallbackValue : text;
-    },
-    jsonBody(fallbackValue) {
-      if (req.body == null || String(req.body).trim() === "") {
-        return fallbackValue;
-      }
-      try {
-        return JSON.parse(String(req.body));
-      } catch (_) {
-        return fallbackValue;
-      }
-    },
-    text(body, status) {
-      if (typeof status === "number") response.status = status;
-      if (!response.headers["content-type"]) {
-        response.headers["content-type"] = "text/plain; charset=utf-8";
-      }
-      response.body = body == null ? "" : String(body);
-      return response;
-    },
-    json(value, status) {
-      if (typeof status === "number") response.status = status;
-      if (!response.headers["content-type"]) {
-        response.headers["content-type"] = "application/json; charset=utf-8";
-      }
-      response.body = JSON.stringify(value);
-      return response;
-    },
-    html(body, status) {
-      if (typeof status === "number") response.status = status;
-      if (!response.headers["content-type"]) {
-        response.headers["content-type"] = "text/html; charset=utf-8";
-      }
-      response.body = body == null ? "" : String(body);
-      return response;
-    },
-    send(body, status) {
-      return this.text(body, status);
-    },
-    ok(value) {
-      if (typeof value === "string") {
-        return this.text(value, 200);
-      }
-      return this.json(value, 200);
-    },
-    created(value) {
-      if (value === undefined) {
-        response.status = 201;
-        return response;
-      }
-      if (typeof value === "string") {
-        return this.text(value, 201);
-      }
-      return this.json(value, 201);
-    },
-    accepted(value) {
-      if (value === undefined) {
-        response.status = 202;
-        return response;
-      }
-      if (typeof value === "string") {
-        return this.text(value, 202);
-      }
-      return this.json(value, 202);
-    },
-    noContent() {
-      response.status = 204;
-      delete response.headers["content-type"];
-      response.body = "";
-      return response;
-    },
-    badRequest(value) {
-      if (value === undefined) {
-        response.status = 400;
-        return response;
-      }
-      if (typeof value === "string") {
-        return this.text(value, 400);
-      }
-      return this.json(value, 400);
-    },
-    unprocessableEntity(value) {
-      if (value === undefined) {
-        response.status = 422;
-        return response;
-      }
-      if (typeof value === "string") {
-        return this.text(value, 422);
-      }
-      return this.json(value, 422);
-    },
-    notFound(value) {
-      if (value === undefined) {
-        response.status = 404;
-        return response;
-      }
-      if (typeof value === "string") {
-        return this.text(value, 404);
-      }
-      return this.json(value, 404);
-    },
-    problem(status, title, detail, extra) {
-      const problemStatus = typeof status === "number" ? status : 500;
-      const problemTitle = title == null || String(title).trim() === "" ? "Error" : String(title);
-      const payload = {
-        status: problemStatus,
-        title: problemTitle
-      };
-      if (detail !== undefined && detail !== null && String(detail) !== "") {
-        payload.detail = String(detail);
-      }
-      if (extra && typeof extra === "object" && !Array.isArray(extra)) {
-        for (const [key, value] of Object.entries(extra)) {
-          if (key === "status" || key === "title" || key === "detail") {
-            continue;
-          }
-          payload[String(key)] = value;
-        }
-      }
-      response.status = problemStatus;
-      response.headers["content-type"] = "application/problem+json; charset=utf-8";
-      response.body = JSON.stringify(payload);
-      return response;
-    },
-    redirect(location, status) {
-      response.status = typeof status === "number" ? status : 302;
-      response.headers["location"] = String(location);
-      if (!response.headers["content-type"]) {
-        response.headers["content-type"] = "text/plain; charset=utf-8";
-      }
-      response.body = "";
-      return response;
-    },
-    reply(body, status) {
-      return this.text(body, status);
     }
-  };
+    const text = String(this.req.body);
+    return text === "" ? fallbackValue : text;
+  }
+  jsonBody(fallbackValue) {
+    if (this.req.body == null || String(this.req.body).trim() === "") {
+      return fallbackValue;
+    }
+    try {
+      return JSON.parse(String(this.req.body));
+    } catch (_) {
+      return fallbackValue;
+    }
+  }
+  text(body, status) {
+    const r = this.response;
+    if (typeof status === "number") r.status = status;
+    if (!r.headers["content-type"]) {
+      r.headers["content-type"] = "text/plain; charset=utf-8";
+    }
+    r.body = body == null ? "" : String(body);
+    return r;
+  }
+  json(value, status) {
+    const r = this.response;
+    if (typeof status === "number") r.status = status;
+    if (!r.headers["content-type"]) {
+      r.headers["content-type"] = "application/json; charset=utf-8";
+    }
+    r.body = JSON.stringify(value);
+    return r;
+  }
+  html(body, status) {
+    const r = this.response;
+    if (typeof status === "number") r.status = status;
+    if (!r.headers["content-type"]) {
+      r.headers["content-type"] = "text/html; charset=utf-8";
+    }
+    r.body = body == null ? "" : String(body);
+    return r;
+  }
+  send(body, status) {
+    return this.text(body, status);
+  }
+  ok(value) {
+    if (typeof value === "string") {
+      return this.text(value, 200);
+    }
+    return this.json(value, 200);
+  }
+  created(value) {
+    if (value === undefined) {
+      this.response.status = 201;
+      return this.response;
+    }
+    if (typeof value === "string") {
+      return this.text(value, 201);
+    }
+    return this.json(value, 201);
+  }
+  accepted(value) {
+    if (value === undefined) {
+      this.response.status = 202;
+      return this.response;
+    }
+    if (typeof value === "string") {
+      return this.text(value, 202);
+    }
+    return this.json(value, 202);
+  }
+  noContent() {
+    this.response.status = 204;
+    delete this.response.headers["content-type"];
+    this.response.body = "";
+    return this.response;
+  }
+  badRequest(value) {
+    if (value === undefined) {
+      this.response.status = 400;
+      return this.response;
+    }
+    if (typeof value === "string") {
+      return this.text(value, 400);
+    }
+    return this.json(value, 400);
+  }
+  unprocessableEntity(value) {
+    if (value === undefined) {
+      this.response.status = 422;
+      return this.response;
+    }
+    if (typeof value === "string") {
+      return this.text(value, 422);
+    }
+    return this.json(value, 422);
+  }
+  notFound(value) {
+    if (value === undefined) {
+      this.response.status = 404;
+      return this.response;
+    }
+    if (typeof value === "string") {
+      return this.text(value, 404);
+    }
+    return this.json(value, 404);
+  }
+  problem(status, title, detail, extra) {
+    const problemStatus = typeof status === "number" ? status : 500;
+    const problemTitle = title == null || String(title).trim() === "" ? "Error" : String(title);
+    const payload = {
+      status: problemStatus,
+      title: problemTitle
+    };
+    if (detail !== undefined && detail !== null && String(detail) !== "") {
+      payload.detail = String(detail);
+    }
+    if (extra && typeof extra === "object" && !Array.isArray(extra)) {
+      for (const [key, value] of Object.entries(extra)) {
+        if (key === "status" || key === "title" || key === "detail") {
+          continue;
+        }
+        payload[String(key)] = value;
+      }
+    }
+    this.response.status = problemStatus;
+    this.response.headers["content-type"] = "application/problem+json; charset=utf-8";
+    this.response.body = JSON.stringify(payload);
+    return this.response;
+  }
+  redirect(location, status) {
+    this.response.status = typeof status === "number" ? status : 302;
+    this.response.headers["location"] = String(location);
+    if (!this.response.headers["content-type"]) {
+      this.response.headers["content-type"] = "text/plain; charset=utf-8";
+    }
+    this.response.body = "";
+    return this.response;
+  }
+  reply(body, status) {
+    return this.text(body, status);
+  }
+}
+
+globalThis.__vhttpd_prepare_ctx = function(req, requestId, traceId) {
+  return new VhttpdContext(req, requestId, traceId);
 };
 globalThis.__vhttpd_create_websocket_runtime = function(meta) {
   meta = meta && typeof meta === "object" ? meta : {};
@@ -1612,12 +1639,6 @@ globalThis.__vhttpd_create_websocket_frame = function(bundle) {
     }
   };
   return frame;
-};
-globalThis.__vhttpd_normalize_result = function(ctx, result) {
-  if (result === undefined || result === null) {
-    return ctx.response;
-  }
-  return result;
 };
 globalThis.__vhttpd_normalize_startup_result = function(result) {
   if (result === undefined || result === null || result === false || result === true) {

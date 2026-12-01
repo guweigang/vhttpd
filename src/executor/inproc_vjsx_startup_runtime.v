@@ -75,6 +75,15 @@ fn (e InProcVjsxExecutor) run_app_startup(mut app EmbeddedHost, idx int, lane Vj
 }
 
 fn (e InProcVjsxExecutor) run_startup_hooks(mut app EmbeddedHost, idx int, lane VjsxExecutionLane) ! {
+	mut state := e.state
+	state.mu.@lock()
+	if idx >= 0 && idx < state.hosts.len && state.hosts[idx].initialized
+		&& state.hosts[idx].startup_completed && state.app_startup_completed
+		&& state.app_startup_source_signature == state.hosts[idx].source_signature {
+		state.mu.unlock()
+		return
+	}
+	state.mu.unlock()
 	log.debug('[vhttpd] startup_hooks begin lane=${lane.id} idx=${idx}')
 	e.run_lane_startup(mut app, idx, lane)!
 	e.run_app_startup(mut app, idx, lane)!

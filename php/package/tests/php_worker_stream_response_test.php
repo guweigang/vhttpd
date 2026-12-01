@@ -20,7 +20,14 @@ file_put_contents($appFile, <<<'PHP'
 <?php
 use VHttpd\PhpWorker\StreamResponse;
 
-return static function (array $request): StreamResponse {
+return static function (array $request): StreamResponse|array {
+    if ($request['path'] === '/error') {
+        throw new RuntimeException('worker exception');
+    }
+    if ($request['path'] !== '/download') {
+        $body = array_key_exists('keep_alive', $request) ? 'unexpected transport field' : $request['path'];
+        return ['body' => $body . ($request['body'] ?? '')];
+    }
     return StreamResponse::text((static function (): iterable {
         yield "he";
         yield "llo";
@@ -49,38 +56,44 @@ for ($i = 0; $i < 100 && !file_exists($socket); ++$i) {
 }
 
 try {
-    $request = json_encode([
-        'id' => 'stream-1',
-        'method' => 'GET',
-        'path' => '/download',
-    ], JSON_THROW_ON_ERROR);
-    $fixture = file(dirname(__DIR__, 3) . '/tests/fixtures/worker-http-binary-v1.hex', FILE_IGNORE_NEW_LINES);
-    foreach ([$request, hex2bin($fixture[0])] as $payload) {
-        $conn = stream_socket_client('unix://' . $socket, $errno, $errstr, 1.0);
-        if (!is_resource($conn)) {
-            throw new RuntimeException("connect failed: {$errstr} ({$errno})");
-        }
-        try {
-            FrameCodec::write($conn, $payload);
-            $start = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
-            $chunk1 = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
-            $chunk2 = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
-            $end = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
-        } finally {
-            fclose($conn);
-        }
+    $legacy = connectWorker($socket);
+    FrameCodec::write($legacy, '{"id":"legacy","method":"GET","path":"/legacy"}');
+    $legacyResponse = json_decode(FrameCodec::read($legacy), true, 512, JSON_THROW_ON_ERROR);
+    assertSame('/legacy', $legacyResponse['body'], 'legacy body');
+    assertSame(null, $legacyResponse['keep_alive'] ?? null, 'legacy capability');
+    assertWorkerClosed($legacy, 'legacy connection hung open');
 
-        assertSame('stream', $start['mode'] ?? null, 'start mode');
-        assertSame('start', $start['event'] ?? null, 'start event');
-        assertSame(200, $start['status'] ?? null, 'start status');
-        assertSame('text', $start['stream_type'] ?? null, 'start stream_type');
-        assertSame('stream', $start['headers']['x-test'] ?? null, 'start header');
-        assertSame('chunk', $chunk1['event'] ?? null, 'chunk1 event');
-        assertSame(base64_encode('he'), $chunk1['data_base64'] ?? null, 'chunk1 data');
-        assertSame('chunk', $chunk2['event'] ?? null, 'chunk2 event');
-        assertSame(base64_encode('llo'), $chunk2['data_base64'] ?? null, 'chunk2 data');
-        assertSame('end', $end['event'] ?? null, 'end event');
+    $conn = connectWorker($socket);
+    foreach (['/first', '/second'] as $path) {
+        FrameCodec::write($conn, json_encode(['id' => $path, 'method' => 'GET', 'path' => $path, 'keep_alive' => true], JSON_THROW_ON_ERROR));
+        $response = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
+        assertSame($path, $response['body'], 'JSON response on pooled connection');
+        assertSame(true, $response['keep_alive'], 'JSON reuse acknowledged');
     }
+    FrameCodec::write($conn, '{"id":"stream-1","method":"GET","path":"/download","keep_alive":true}');
+    assertStreamResponse($conn);
+
+    $conn = connectWorker($socket);
+    FrameCodec::write($conn, binaryRequest(1, '/download'));
+    assertStreamResponse($conn);
+
+    $conn = connectWorker($socket);
+    $body = "A\0\xffZ";
+    foreach (['/first', '/second'] as $path) {
+        FrameCodec::write($conn, binaryRequest(2, $path, $body));
+        $response = FrameCodec::read($conn);
+        assertSame("VHW\x02\x01", substr($response, 0, 5), 'binary reuse acknowledged');
+        assertSame($path . $body, substr($response, -strlen($path . $body)), 'binary body on pooled connection');
+    }
+    FrameCodec::write($conn, binaryRequest(2, '/download'));
+    assertStreamResponse($conn);
+
+    $conn = connectWorker($socket);
+    FrameCodec::write($conn, binaryRequest(2, '/error'));
+    $response = FrameCodec::read($conn);
+    assertSame("VHW\x02\x00", substr($response, 0, 5), 'binary error declines reuse');
+    assertSame(500, unpack('N', $response, 5)[1], 'binary error status');
+    assertWorkerClosed($conn, 'error connection hung open');
 } finally {
     posix_kill($pid, SIGTERM);
     pcntl_waitpid($pid, $status);
@@ -89,6 +102,55 @@ try {
 }
 
 echo "ok\n";
+
+function binaryRequest(int $version, string $path, string $body = ''): string
+{
+    $frame = 'VHW' . chr($version) . ($version === 2 ? "\x01" : '');
+    foreach (['request-id', 'POST', $path, 'http', 'localhost', '', '1.1', ''] as $value) {
+        $frame .= pack('N', strlen($value)) . $value;
+    }
+    // Five empty maps and an empty upload list.
+    return $frame . str_repeat("\0", 24) . $body;
+}
+
+function assertWorkerClosed($conn, string $label): void
+{
+    fread($conn, 1);
+    $closed = feof($conn);
+    fclose($conn);
+    assertSame(true, $closed, $label);
+}
+
+function assertStreamResponse($conn): void
+{
+    $start = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
+    $chunk1 = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
+    $chunk2 = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
+    $end = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
+    assertWorkerClosed($conn, 'stream connection hung open');
+
+    assertSame(null, $start['keep_alive'] ?? null, 'stream capability');
+    assertSame('stream', $start['mode'] ?? null, 'start mode');
+    assertSame('start', $start['event'] ?? null, 'start event');
+    assertSame(200, $start['status'] ?? null, 'start status');
+    assertSame('text', $start['stream_type'] ?? null, 'start stream_type');
+    assertSame('stream', $start['headers']['x-test'] ?? null, 'start header');
+    assertSame('chunk', $chunk1['event'] ?? null, 'chunk1 event');
+    assertSame(base64_encode('he'), $chunk1['data_base64'] ?? null, 'chunk1 data');
+    assertSame('chunk', $chunk2['event'] ?? null, 'chunk2 event');
+    assertSame(base64_encode('llo'), $chunk2['data_base64'] ?? null, 'chunk2 data');
+    assertSame('end', $end['event'] ?? null, 'end event');
+}
+
+function connectWorker(string $socket)
+{
+    $conn = @stream_socket_client('unix://' . $socket, $errno, $errstr, 1.0);
+    if (!is_resource($conn)) {
+        throw new RuntimeException("connect failed: {$errstr} ({$errno})");
+    }
+    stream_set_timeout($conn, 1);
+    return $conn;
+}
 
 function assertSame(mixed $expected, mixed $actual, string $label): void
 {

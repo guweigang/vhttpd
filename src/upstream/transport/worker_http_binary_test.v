@@ -43,6 +43,16 @@ fn test_worker_http_binary_v1_matches_php_fixture() {
 		'content-type': 'application/octet-stream'
 	}
 	assert response.body == request.body
+	assert !response.keep_alive
+	assert WorkerHttpBinaryCodec.encode_request(request, version: 2, keep_alive: true).bytes().hex() == '5648570201' + fixture[0][8..]
+	reusable_frame := hex.decode('5648570201' + fixture[1][8..]) or { panic(err) }
+	reusable := WorkerHttpBinaryCodec.decode_response(reusable_frame) or { panic(err) }
+	assert reusable.keep_alive
+	assert reusable.body == response.body
+	invalid_flags := hex.decode('5648570280' + fixture[1][8..]) or { panic(err) }
+	if _ := WorkerHttpBinaryCodec.decode_response(invalid_flags) {
+		assert false, 'response accepted reserved flags'
+	}
 
 	for size in 4 .. frame.len - request.body.len {
 		if _ := WorkerHttpBinaryCodec.decode_response(frame[..size]) {

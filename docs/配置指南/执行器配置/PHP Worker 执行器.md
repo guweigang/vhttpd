@@ -151,9 +151,9 @@ Server-->>Client : HTTP 响应
 
 ### 普通 HTTP 的二进制 IPC
 
-vhttpd 和 `vphp-worker` 均升级到支持该协议的版本后，可在 vhttpd 进程环境中设置 `VHTTPD_WORKER_HTTP_CODEC=binary-v1`。默认使用 JSON，与旧 Worker 混合部署时保持默认值。PHP 应用仍接收相同的请求数组，可继续返回原来的响应类型。返回流式响应或上游计划时，沿用现有 JSON 帧；独立的 WebSocket、SSE、MCP 调用也沿用已有协议。
+vhttpd 和 `vphp-worker` 均升级后，可在 vhttpd 进程环境中设置 `VHTTPD_WORKER_HTTP_CODEC=binary-v2`，同时启用普通 HTTP 二进制帧和 Unix socket 复用。原有 `binary-v1` 载荷兼容，沿用单次请求连接。默认继续使用 JSON 协商连接复用，与旧 Worker 混合部署时保持默认值。PHP 应用仍接收相同的请求数组。流式响应、上游计划及独立的 WebSocket、SSE、MCP 调用沿用已有帧格式。
 
-现有 Unix socket 的 4 字节大端帧长度与 16 MiB 读取上限继续使用。普通 HTTP 的二进制帧载荷以 `VHW` 和单字节版本 `1` 开头。字符串和集合数量使用 4 字节大端无符号长度，字符串长度按字节计，映射按键、值顺序写入。
+现有 Unix socket 的 4 字节大端帧长度与 16 MiB 读取上限继续使用。普通 HTTP 的二进制帧载荷以 `VHW` 和单字节版本开头。版本 2 紧随一个标志字节，值 `1` 在请求中表示希望复用、在响应中表示确认复用，值 `0` 表示关闭连接。流式响应和错误响应结束后关闭连接。字符串和集合数量使用 4 字节大端无符号长度，字符串长度按字节计，映射按键、值顺序写入。
 
 - 请求依次写入 `id`、`method`、`path`、`scheme`、`host`、`port`、`protocol_version`、`remote_addr`，然后是 `query`、`headers`、`cookies`、`attributes`、`server`、`uploaded_files`。余下字节为正文。
 - 响应依次写入有符号 32 位 `status`、`id`、`headers`，余下字节为正文。
@@ -162,7 +162,7 @@ vhttpd 和 `vphp-worker` 均升级到支持该协议的版本后，可在 vhttpd
 
 #### JSON 与二进制对照
 
-Ubuntu ARM64 上用同一个 Boehm GC 生产构建、同一 PHP Worker 包和应用，切换协议后按 JSON、二进制、二进制、JSON 的顺序运行。两个 Worker、八条 HTTP 连接、OPcache 开启、JIT 关闭。每轮先在同一条连接上校验十次完整响应，再用 `wrk -t2 -c8 -d2s` 预热和 `wrk -t2 -c8 -d4s --latency` 测量。各轮 HTTP 与套接字错误数均为零。
+以下数据来自引入 Unix socket 复用前的 `binary-v1`。Ubuntu ARM64 上用同一个 Boehm GC 生产构建、同一 PHP Worker 包和应用，切换协议后按 JSON、二进制、二进制、JSON 的顺序运行。两个 Worker、八条 HTTP 连接、OPcache 开启、JIT 关闭。每轮先在同一条连接上校验十次完整响应，再用 `wrk -t2 -c8 -d2s` 预热和 `wrk -t2 -c8 -d4s --latency` 测量。各轮 HTTP 与套接字错误数均为零。
 
 | 场景 | JSON 均值 (req/s) | 二进制均值 (req/s) |
 | --- | ---: | ---: |

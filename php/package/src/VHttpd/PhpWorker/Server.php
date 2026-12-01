@@ -36,6 +36,8 @@ final class Server
     private array $handlers;
     private ?Connection $activeWebSocket = null;
     private readonly int $parentPid;
+    /** @var list<callable> */
+    private readonly array $staticRequestScopes;
 
     public function __construct(
         private readonly string $socketPath,
@@ -56,6 +58,14 @@ final class Server
         if ($this->handlers === []) {
             throw new \RuntimeException('vhttpd app entry must provide a worker handler');
         }
+        $scopes = [];
+        foreach (get_loaded_extensions() as $extension) {
+            $scope = 'vphp_' . $extension . '_with_static_request';
+            if (function_exists($scope)) {
+                $scopes[] = $scope;
+            }
+        }
+        $this->staticRequestScopes = $scopes;
     }
 
     public function run(): void
@@ -88,24 +98,38 @@ final class Server
         }
         socket_set_nonblock($server);
 
+        /** @var array<int,\Socket> $clients */
+        $clients = [];
         while (!$this->parentProcessExited()) {
-            $conn = @socket_accept($server);
-            if (!$conn) {
-                if (self::isWouldBlock(socket_last_error($server))) {
-                    socket_clear_error($server);
-                    // Wake as soon as the next dispatch connection arrives, while
-                    // retaining the bounded parent-liveness check during idle time.
-                    $read = [$server];
-                    $write = null;
-                    $except = null;
-                    @socket_select($read, $write, $except, 0, 200_000);
-                    continue;
-                }
+            $read = [$server];
+            foreach ($clients as $client) {
+                $read[] = $client;
+            }
+            $write = null;
+            $except = null;
+            $ready = @socket_select($read, $write, $except, 0, 200_000);
+            if ($ready === false || $ready === 0) {
                 continue;
             }
-            socket_set_block($conn);
-            $this->handleConnection($conn);
-            socket_close($conn);
+            foreach ($read as $sock) {
+                if ($sock === $server) {
+                    while ($conn = @socket_accept($server)) {
+                        socket_set_block($conn);
+                        $clients[spl_object_id($conn)] = $conn;
+                    }
+                    socket_clear_error($server);
+                    continue;
+                }
+                $id = spl_object_id($sock);
+                $keep = $this->handleSingleRequest($sock);
+                if (!$keep) {
+                    unset($clients[$id]);
+                    @socket_close($sock);
+                }
+            }
+        }
+        foreach ($clients as $client) {
+            @socket_close($client);
         }
         socket_close($server);
         if (file_exists($this->socketPath) || is_link($this->socketPath)) {
@@ -205,14 +229,18 @@ final class Server
         return in_array($kind, ['http', 'websocket', 'stream'], true) ? $handler($payload, $context) : $handler($payload);
     }
 
-    private static function withStaticRequest(callable $dispatch): mixed
+    private function withStaticRequest(callable $dispatch): mixed
     {
-        foreach (get_loaded_extensions() as $extension) {
-            $scope = 'vphp_' . $extension . '_with_static_request';
-            if (function_exists($scope)) {
-                $next = $dispatch;
-                $dispatch = static fn () => $scope($next);
-            }
+        $count = count($this->staticRequestScopes);
+        if ($count === 0) {
+            return $dispatch();
+        }
+        if ($count === 1) {
+            return ($this->staticRequestScopes[0])($dispatch);
+        }
+        foreach ($this->staticRequestScopes as $scope) {
+            $next = $dispatch;
+            $dispatch = static fn () => $scope($next);
         }
 
         return $dispatch();
@@ -220,7 +248,7 @@ final class Server
 
     public function dispatchRequest(array $request): array
     {
-        return self::withStaticRequest(fn (): array => $this->dispatchRequestInScope($request));
+        return $this->withStaticRequest(fn (): array => $this->dispatchRequestInScope($request));
     }
 
     private function dispatchRequestInScope(array $request): array
@@ -308,40 +336,50 @@ final class Server
     }
 
     /** @param \Socket $conn */
-    private function handleConnection($conn): void
+    private function handleSingleRequest($conn): bool
     {
         $payload = [];
         $streamType = null;
-        $binaryHttp = false;
+        $binaryVersion = 0;
         try {
-            do {
-                $raw = self::readFrame($conn);
-                $binaryHttp = WorkerHttpBinaryCodec::matches($raw);
-                $payload = $binaryHttp
-                    ? WorkerHttpBinaryCodec::decodeRequest($raw)
-                    : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
-                if (!is_array($payload)) {
-                    throw new \RuntimeException('worker payload must be a JSON object');
-                }
-                $mode = $payload['mode'] ?? '';
-                if ($mode === 'websocket') {
-                    self::withStaticRequest(fn () => $this->handleWebSocketFrame($conn, $payload));
-                }
-            } while ($mode === 'websocket' && ($payload['event'] ?? '') !== 'close');
+            $raw = self::readFrame($conn);
+            $binaryVersion = WorkerHttpBinaryCodec::version($raw);
+            $payload = $binaryVersion > 0
+                ? WorkerHttpBinaryCodec::decodeRequest($raw)
+                : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+            if (!is_array($payload)) {
+                throw new \RuntimeException('worker payload must be a JSON object');
+            }
+            $mode = $payload['mode'] ?? '';
             if ($mode === 'websocket') {
-                return;
+                do {
+                    if (($payload['mode'] ?? '') === 'websocket') {
+                        $this->withStaticRequest(fn () => $this->handleWebSocketFrame($conn, $payload));
+                    }
+                    if (($payload['event'] ?? '') === 'close') {
+                        return false;
+                    }
+                    $payload = json_decode(self::readFrame($conn), true, 512, JSON_THROW_ON_ERROR);
+                    if (!is_array($payload)) {
+                        throw new \RuntimeException('worker payload must be a JSON object');
+                    }
+                } while (($payload['mode'] ?? '') === 'websocket');
+                $mode = $payload['mode'] ?? '';
             }
 
             if (in_array($mode, ['mcp', 'websocket_dispatch', 'websocket_upstream'], true)) {
                 self::writeJsonFrame($conn, $this->dispatchRequest($payload));
-                return;
+                return false;
             }
-            self::withStaticRequest(function () use ($conn, $payload, &$streamType, $binaryHttp): void {
-                $this->writeDispatchResponse($conn, $payload, $streamType, $binaryHttp);
+            $keepAlive = $mode === '' && ($payload['keep_alive'] ?? false) === true;
+            unset($payload['keep_alive']);
+            $this->withStaticRequest(function () use ($conn, $payload, &$streamType, $keepAlive, $binaryVersion): void {
+                $this->writeDispatchResponse($conn, $payload, $streamType, $keepAlive, $binaryVersion);
             });
+            return $keepAlive && $streamType === null;
         } catch (Throwable $e) {
             if ($streamType === null && str_contains($e->getMessage(), 'unexpected EOF')) {
-                return;
+                return false;
             }
             try {
                 $mode = $payload['mode'] ?? '';
@@ -367,21 +405,21 @@ final class Server
                         'error_class' => $e::class,
                     ]);
                 } else {
-                    self::writeHttpResponse($conn, self::errorResponse($e), $binaryHttp);
+                    self::writeHttpResponse($conn, self::errorResponse($e), $binaryVersion);
                 }
-            } catch (Throwable) {
-                return;
-            }
+            } catch (Throwable) {}
+            return false;
         }
     }
 
     /** @param \Socket $conn */
-    private function writeDispatchResponse($conn, array $payload, ?string &$streamType, bool $binaryHttp): void
+    private function writeDispatchResponse($conn, array $payload, ?string &$streamType, bool $keepAlive, int $binaryVersion): void
     {
         $mode = $payload['mode'] ?? '';
         $result = $this->invoke($mode === 'stream' ? 'stream' : 'http', $payload, $payload);
+        $connectionFields = $keepAlive ? ['keep_alive' => true] : [];
         if ($result instanceof Plan) {
-            self::writeJsonFrame($conn, $result->frame((string) ($payload['id'] ?? '')));
+            self::writeJsonFrame($conn, $result->frame((string) ($payload['id'] ?? '')) + $connectionFields);
             return;
         }
         if ($result instanceof \VSlim\Stream\Response) {
@@ -392,11 +430,10 @@ final class Server
             self::writeStreamResponse($conn, $payload, $result, $streamType);
             return;
         }
-        if ($mode === 'stream') {
-            self::writeJsonFrame($conn, self::normalizeStreamDispatchResponse($payload, $result));
-            return;
-        }
-        self::writeHttpResponse($conn, self::normalizeResponse($payload, $result), $binaryHttp);
+        $response = $mode === 'stream'
+            ? self::normalizeStreamDispatchResponse($payload, $result)
+            : self::normalizeResponse($payload, $result);
+        self::writeHttpResponse($conn, $response + $connectionFields, $binaryVersion);
     }
 
     /** @param \Socket $conn */
@@ -617,10 +654,10 @@ final class Server
     }
 
     /** @param \Socket $conn */
-    private static function writeHttpResponse($conn, array $response, bool $binaryHttp): void
+    private static function writeHttpResponse($conn, array $response, int $binaryVersion): void
     {
-        if ($binaryHttp && $response['status'] >= -2147483648 && $response['status'] <= 2147483647) {
-            self::writeFrame($conn, WorkerHttpBinaryCodec::encodeResponse($response));
+        if ($binaryVersion > 0 && $response['status'] >= -2147483648 && $response['status'] <= 2147483647) {
+            self::writeFrame($conn, WorkerHttpBinaryCodec::encodeResponse($response, $binaryVersion));
         } else {
             self::writeJsonFrame($conn, $response);
         }

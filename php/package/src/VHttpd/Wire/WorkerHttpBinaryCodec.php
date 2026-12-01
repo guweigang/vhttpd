@@ -4,25 +4,39 @@ declare(strict_types=1);
 
 namespace VHttpd\Wire;
 
-/** The VHW v1 buffered HTTP payload inside the existing Worker length prefix. */
+/** Binary buffered HTTP payloads inside the existing Worker length prefix. */
 final class WorkerHttpBinaryCodec
 {
-    private const MAGIC = "VHW\x01";
+    private const MAGIC = "VHW";
     private const MAX_FRAME_SIZE = 16 * 1024 * 1024;
 
-    public static function matches(string $frame): bool
+    public static function version(string $frame): int
     {
-        return str_starts_with($frame, self::MAGIC);
+        if (str_starts_with($frame, self::MAGIC) && isset($frame[3])) {
+            return match ($frame[3]) {
+                "\x01" => 1,
+                "\x02" => 2,
+                default => 0,
+            };
+        }
+        return 0;
     }
 
     /** @return array<string,mixed> */
     public static function decodeRequest(string $frame): array
     {
-        if (!self::matches($frame)) {
+        $version = self::version($frame);
+        if ($version === 0) {
             throw new \RuntimeException('invalid binary HTTP worker request version');
         }
-        $offset = strlen(self::MAGIC);
+        $offset = strlen(self::MAGIC) + 1;
         $request = [];
+        if ($version === 2) {
+            if (!isset($frame[$offset]) || ($frame[$offset] !== "\x00" && $frame[$offset] !== "\x01")) {
+                throw new \RuntimeException('invalid binary HTTP worker request flags');
+            }
+            $request['keep_alive'] = $frame[$offset++] === "\x01";
+        }
         foreach (['id', 'method', 'path', 'scheme', 'host', 'port', 'protocol_version', 'remote_addr'] as $key) {
             $request[$key] = self::readString($frame, $offset);
         }
@@ -43,12 +57,16 @@ final class WorkerHttpBinaryCodec
     }
 
     /** @param array{id:string,status:int,headers:array<string,string>,body:string} $response */
-    public static function encodeResponse(array $response): string
+    public static function encodeResponse(array $response, int $version = 1): string
     {
         $id = $response['id'];
         $headers = $response['headers'];
         $body = $response['body'];
-        $frame = self::MAGIC . pack('NN', $response['status'], strlen($id)) . $id . pack('N', count($headers));
+        $frame = self::MAGIC . chr($version);
+        if ($version === 2) {
+            $frame .= ($response['keep_alive'] ?? false) ? "\x01" : "\x00";
+        }
+        $frame .= pack('NN', $response['status'], strlen($id)) . $id . pack('N', count($headers));
         foreach ($headers as $name => $value) {
             $name = (string) $name;
             $frame .= pack('N', strlen($name)) . $name . pack('N', strlen($value)) . $value;

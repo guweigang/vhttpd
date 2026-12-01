@@ -266,8 +266,13 @@ pub fn (spec BuiltinLogicExecutorSpec) build_executor(args []string, cfg config.
 			return DisabledLogicExecutor{}
 		}
 		.socket_worker {
+			version := match os.getenv('VHTTPD_WORKER_HTTP_CODEC') {
+				'binary-v1' { 1 }
+				'binary-v2' { 2 }
+				else { 0 }
+			}
 			return SocketWorkerExecutor{
-				binary_http: os.getenv('VHTTPD_WORKER_HTTP_CODEC') == 'binary-v1'
+				binary_http_version: version
 			}
 		}
 		.php_cgi {

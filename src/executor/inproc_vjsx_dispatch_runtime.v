@@ -1,7 +1,107 @@
 module executor
 
+import net.http
+import net.urllib
 import upstream.transport
 import time
+import vjsx
+
+
+fn build_http_request_js_object(ctx &vjsx.Context, req HttpLogicDispatchRequest, fc ?&VjsxLaneFastCache) vjsx.Value {
+	cache := fc or {
+		return ctx.json_parse(InProcVjsxRequestPayload.build(req))
+	}
+	normalized_path, query_string := transport.WorkerHttpRequestCodec.normalize_request_target(req.path)
+	safe_path := if query_string == '' { normalized_path } else { normalized_path.clone() }
+	mut host := req.req.host
+	mut port := ''
+	if host == '' {
+		host = req.req.header.get(.host) or { '' }
+	}
+	if host != '' {
+		host, port = urllib.split_host_port(host)
+	}
+	scheme := req.req.header.get(.x_forwarded_proto) or { 'http' }
+	proto_ver := req.req.version.str().trim_left('HTTP/')
+	upper_method := req.method.to_upper()
+	raw_method := req.req.method.str()
+
+	obj := ctx.js_object()
+	obj.set(cache.a_id, req.trace_id)
+	obj.set(cache.a_trace_id, req.trace_id)
+	obj.set(cache.a_method, upper_method)
+	obj.set(cache.a_path, safe_path)
+	obj.set(cache.a_body, req.req.data)
+	obj.set(cache.a_scheme, scheme)
+	obj.set(cache.a_host, host)
+	obj.set(cache.a_port, port)
+	obj.set(cache.a_protocol_version, proto_ver)
+	obj.set(cache.a_remote_addr, req.remote_addr)
+
+	query_obj := ctx.js_object()
+	if query_string != '' {
+		for k, v in transport.WorkerHttpRequestCodec.parse_query_map(query_string) {
+			query_obj.set(k, v)
+		}
+	}
+	obj.set(cache.a_query, query_obj)
+	query_obj.free()
+
+	hdr_obj := ctx.js_object()
+	mut has_req_id := false
+	for key in req.req.header.keys() {
+		values := req.req.header.custom_values(key)
+		if values.len == 0 {
+			continue
+		}
+		lower_key := key.to_lower()
+		if lower_key == 'x-vhttpd-trace-id' {
+			continue
+		}
+		mut val := if lower_key == 'cookie' { values.join('; ') } else { values.join(', ') }
+		if lower_key == 'x-request-id' {
+			if val == '' {
+				val = req.request_id
+			}
+			has_req_id = true
+		}
+		hdr_obj.set(lower_key, val)
+	}
+	if !has_req_id {
+		hdr_obj.set(cache.a_x_request_id, req.request_id)
+	}
+	hdr_obj.set(cache.a_x_trace_id, req.trace_id)
+	obj.set(cache.a_headers, hdr_obj)
+	hdr_obj.free()
+
+	cookie_obj := ctx.js_object()
+	if req.req.header.contains(.cookie) {
+		for cookie in http.read_cookies(req.req.header, '') {
+			cookie_obj.set(cookie.name, cookie.value)
+		}
+	}
+	obj.set(cache.a_cookies, cookie_obj)
+	cookie_obj.free()
+
+	attr_obj := ctx.js_object()
+	obj.set(cache.a_attributes, attr_obj)
+	attr_obj.free()
+
+	srv_obj := ctx.js_object()
+	srv_obj.set(cache.a_host, host)
+	srv_obj.set(cache.a_port, port)
+	srv_obj.set(cache.a_remote_addr, req.remote_addr)
+	srv_obj.set(cache.a_method, raw_method)
+	srv_obj.set(cache.a_url, req.req.url)
+	obj.set(cache.a_server, srv_obj)
+	srv_obj.free()
+
+	uploaded_files := ctx.js_array()
+	obj.set(cache.a_uploaded_files, uploaded_files)
+	uploaded_files.free()
+
+	return obj
+}
 
 fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogicDispatchRequest) !HttpLogicDispatchOutcome {
 	e.bootstrap_placeholder()!
@@ -15,55 +115,34 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	lane := e.acquire_next_lane_tracked(inproc_vjsx_lane_wait_timeout_ms,true)!
 	if mut timing := req.timing { timing.queue_ns += time.sys_mono_now() - queue_started; timing.queue_observed = true }
 	queue_finished = true
-	defer {
-		e.release_lane(lane.id)
-	}
 	idx := e.lane_index_by_id(lane.id)
 	if idx < 0 {
+		e.release_lane(lane.id)
 		e.record_lane_error(lane.id, 'inproc_vjsx_executor_lane_not_found')
 		return error('inproc_vjsx_executor_lane_not_found')
 	}
-	e.ensure_lane_host(idx) or {
-		e.record_lane_error(lane.id, err.msg())
-		return error(err.msg())
-	}
-	e.run_startup_hooks(mut app, idx, lane) or {
-		e.record_lane_error(lane.id, err.msg())
-		return error(err.msg())
-	}
-	e.activate_lane_request_context(idx, mut app, lane.id, req)
+	mut succeeded := false
 	defer {
-		e.clear_lane_request_context(idx)
+		e.finish_lane_http_dispatch(idx, lane.id, succeeded)
 	}
-	mut state := e.state
-	state.mu.@lock()
-	mut host := state.hosts[idx]
-	state.mu.unlock()
+	mut host, prepared_ok := e.prepare_lane_http_dispatch(idx, mut app, lane.id, req)
+	if !prepared_ok {
+		e.ensure_lane_host(idx) or {
+			e.record_lane_error(lane.id, err.msg())
+			return error(err.msg())
+		}
+		e.run_startup_hooks(mut app, idx, lane) or {
+			e.record_lane_error(lane.id, err.msg())
+			return error(err.msg())
+		}
+		host = e.enter_lane_http_request(idx, mut app, lane.id, req)
+	}
 	ctx := host.context()
-	request_obj := ctx.json_parse(InProcVjsxRequestPayload.build(req))
+	request_obj := build_http_request_js_object(ctx, req, host.fast_cache)
 	defer {
 		request_obj.free()
 	}
-	runtime_obj := ctx.json_parse(e.build_runtime_payload(lane, req))
-	defer {
-		runtime_obj.free()
-	}
-	create_runtime_fn := ctx.js_global('__vhttpd_create_runtime')
-	defer {
-		create_runtime_fn.free()
-	}
-	mut js_runtime := host.call_handler(create_runtime_fn, runtime_obj) or {
-		e.record_lane_error(lane.id, err.msg())
-		return error('inproc_vjsx_executor_runtime_create_failed:${err.msg()}')
-	}
-	defer {
-		js_runtime.free()
-	}
-	create_ctx_fn := ctx.js_global('__vhttpd_create_ctx')
-	defer {
-		create_ctx_fn.free()
-	}
-	mut js_ctx := host.call_handler(create_ctx_fn, request_obj, js_runtime) or {
+	js_ctx := host.call_global('__vhttpd_prepare_ctx', request_obj, req.request_id, req.trace_id) or {
 		e.record_lane_error(lane.id, err.msg())
 		return error('inproc_vjsx_executor_ctx_create_failed:${err.msg()}')
 	}
@@ -72,7 +151,7 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	}
 	vjsx_started := time.sys_mono_now()
 	defer { if mut timing := req.timing { timing.vjsx_ns += time.sys_mono_now() - vjsx_started; timing.vjsx_observed = true } }
-	mut result := host.call_entry('http', js_ctx) or {
+	result := host.call_entry('http', js_ctx) or {
 		if err.msg() == 'inproc_vjsx_executor_missing_http_handler'
 			|| err.msg() == 'inproc_vjsx_executor_missing_handler' {
 			e.record_lane_error(lane.id, 'inproc_vjsx_executor_missing_handler')
@@ -84,28 +163,37 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	defer {
 		result.free()
 	}
-	normalize_fn := ctx.js_global('__vhttpd_normalize_result')
-	defer {
-		normalize_fn.free()
-	}
-	resolved := host.resolve_value(result) or {
-		e.record_lane_error(lane.id, err.msg())
-		return error('inproc_vjsx_executor_handler_failed:${err.msg()}')
-	}
-	defer {
-		resolved.free()
-	}
-	mut normalized := host.call_handler(normalize_fn, js_ctx, resolved) or {
-		e.record_lane_error(lane.id, err.msg())
-		return error('inproc_vjsx_executor_normalize_failed:${err.msg()}')
+	mut response_val := result
+	mut owns_resolved := false
+	if result.is_promise() {
+		response_val = host.resolve_value(result) or {
+			e.record_lane_error(lane.id, err.msg())
+			return error('inproc_vjsx_executor_handler_failed:${err.msg()}')
+		}
+		owns_resolved = true
 	}
 	defer {
-		normalized.free()
+		if owns_resolved {
+			response_val.free()
+		}
 	}
-	e.record_lane_success(lane.id)
+	mut response := transport.WorkerResponse{}
+	if response_val.is_undefined() || response_val.is_null() {
+		fallback := js_ctx.get('response')
+		response = InProcVjsxResponseCodec.from_js_value_fast(fallback, req.request_id, host.fast_cache)
+		fallback.free()
+	} else {
+		response = InProcVjsxResponseCodec.from_js_value_fast(response_val, req.request_id, host.fast_cache)
+	}
+	succeeded = true
+	if (lane.served_requests + 1) & 255 == 0 {
+		if session := host.session_handle() {
+			session.runtime().run_gc()
+		}
+	}
 	return HttpLogicDispatchOutcome{
 		kind:     .response
-		response: InProcVjsxResponseCodec.from_js_value(normalized, req.request_id)
+		response: response
 	}
 }
 

@@ -118,8 +118,22 @@ fn (e InProcVjsxExecutor) acquire_next_lane_tracked(timeout_ms int, track_http b
 				}
 				return error(err.msg())
 			}
-			time.sleep(time.millisecond * inproc_vjsx_lane_wait_poll_ms)
-			remaining_ms -= inproc_vjsx_lane_wait_poll_ms
+			now_ns := time.sys_mono_now()
+			if now_ns >= deadline {
+				remaining_ms = 0
+				continue
+			}
+			wait_ns := deadline - now_ns
+			ch := e.state.lane_avail_ch
+			if ch.cap > 0 {
+				select {
+					_ := <-ch {}
+					wait_ns {}
+				}
+			} else {
+				time.sleep(time.millisecond * inproc_vjsx_lane_wait_poll_ms)
+				remaining_ms -= inproc_vjsx_lane_wait_poll_ms
+			}
 			continue
 		}
 		return lane
@@ -167,5 +181,12 @@ pub fn (e InProcVjsxExecutor) release_lane(lane_id string) {
 		break
 	}
 	state.mu.unlock()
+	ch := state.lane_avail_ch
+	if ch.cap > 0 {
+		select {
+			ch <- true {}
+			else {}
+		}
+	}
 	e.try_schedule_websocket_mailboxes()
 }

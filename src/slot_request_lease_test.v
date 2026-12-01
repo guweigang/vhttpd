@@ -26,6 +26,34 @@ fn request_slot_cleanup(mut state worker.WorkerState, root string) {
 	os.rmdir_all(root) or {}
 }
 
+fn test_http_keep_alive_reuse_is_scoped_to_the_selected_worker_generation() {
+	path, mut state, root := request_slot_fixture('keepalive')
+	defer { request_slot_cleanup(mut state, root) }
+	mut app := &App{ engines: EngineRuntime{ primary: state } }
+	mut facade := app.as_facade()
+	mut first := worker_request_host(state, mut facade)
+	first.worker_backend_select_socket_queued() or { panic(err) }
+	conn := first.worker_backend_connect_http(path) or { panic(err) }
+	assert first.worker_backend_recycle_http(path, conn)
+	assert !first.worker_backend_recycle_http(path, conn)
+	first.on_worker_request_finished(path)
+
+	mut second := worker_request_host(state, mut facade)
+	second.worker_backend_select_socket_queued() or { panic(err) }
+	reused := second.worker_backend_connect_http(path) or { panic(err) }
+	assert voidptr(reused) == voidptr(conn)
+	assert second.worker_backend_recycle_http(path, reused)
+	second.on_worker_request_finished(path)
+	state.restart_slot(worker.LifecyclePort{}, 0, 'keepalive test')
+
+	mut third := worker_request_host(state, mut facade)
+	third.worker_backend_select_socket_queued() or { panic(err) }
+	mut replacement := third.worker_backend_connect_http(path) or { panic(err) }
+	defer { replacement.close() or {} }
+	assert voidptr(replacement) != voidptr(conn)
+	third.on_worker_request_finished(path)
+}
+
 fn test_bound_http_request_host_returns_completion_to_old_slot_generation() {
 	path, mut state, root := request_slot_fixture('http')
 	defer { request_slot_cleanup(mut state, root) }
