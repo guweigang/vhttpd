@@ -96,6 +96,10 @@ fn build_http_request_js_object(ctx &vjsx.Context, req HttpLogicDispatchRequest,
 	obj.set(cache.a_server, srv_obj)
 	srv_obj.free()
 
+	uploaded_files := ctx.js_array()
+	obj.set(cache.a_uploaded_files, uploaded_files)
+	uploaded_files.free()
+
 	return obj
 }
 
@@ -138,15 +142,18 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	defer {
 		request_obj.free()
 	}
-	dispatch_fn := ctx.js_global('__vhttpd_dispatch_http')
+	js_ctx := host.call_global('__vhttpd_prepare_ctx', request_obj, req.request_id, req.trace_id) or {
+		e.record_lane_error(lane.id, err.msg())
+		return error('inproc_vjsx_executor_ctx_create_failed:${err.msg()}')
+	}
 	defer {
-		dispatch_fn.free()
+		js_ctx.free()
 	}
 	vjsx_started := time.sys_mono_now()
 	defer { if mut timing := req.timing { timing.vjsx_ns += time.sys_mono_now() - vjsx_started; timing.vjsx_observed = true } }
-	mut result := host.call_handler(dispatch_fn, request_obj) or {
-		if err.msg().contains('inproc_vjsx_executor_missing_http_handler')
-			|| err.msg().contains('inproc_vjsx_executor_missing_handler') {
+	result := host.call_entry('http', js_ctx) or {
+		if err.msg() == 'inproc_vjsx_executor_missing_http_handler'
+			|| err.msg() == 'inproc_vjsx_executor_missing_handler' {
 			e.record_lane_error(lane.id, 'inproc_vjsx_executor_missing_handler')
 			return error('inproc_vjsx_executor_missing_handler')
 		}
@@ -170,6 +177,14 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 			response_val.free()
 		}
 	}
+	mut response := transport.WorkerResponse{}
+	if response_val.is_undefined() || response_val.is_null() {
+		fallback := js_ctx.get('response')
+		response = InProcVjsxResponseCodec.from_js_value_fast(fallback, req.request_id, host.fast_cache)
+		fallback.free()
+	} else {
+		response = InProcVjsxResponseCodec.from_js_value_fast(response_val, req.request_id, host.fast_cache)
+	}
 	succeeded = true
 	if (lane.served_requests + 1) & 255 == 0 {
 		if session := host.session_handle() {
@@ -178,7 +193,7 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	}
 	return HttpLogicDispatchOutcome{
 		kind:     .response
-		response: InProcVjsxResponseCodec.from_js_value_fast(response_val, req.request_id, host.fast_cache)
+		response: response
 	}
 }
 

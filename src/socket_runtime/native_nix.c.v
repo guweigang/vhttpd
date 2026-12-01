@@ -44,6 +44,13 @@ pub fn wait_writable(fd int, milliseconds int) !bool {
 	return result > 0
 }
 
+// Any pending data, EOF or socket error makes a framed connection unsuitable for reuse.
+pub fn is_idle(fd int) bool {
+	if fd < 0 { return false }
+	event := C.pollfd{ fd: fd, events: C.POLLIN }
+	return C.poll(&event, 1, 0) == 0
+}
+
 pub fn connect_error(fd int) !int {
 	mut code := i32(0)
 	mut size := u32(sizeof(code))

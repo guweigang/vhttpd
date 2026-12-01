@@ -43,4 +43,12 @@ static int vhttpd_socket_connect_error(int fd, int *code) {
     int length = sizeof(*code);
     return getsockopt(vhttpd_native_socket(fd), SOL_SOCKET, SO_ERROR, (char *)code, &length);
 }
+static int vhttpd_socket_is_idle(int fd) {
+    SOCKET socket = vhttpd_native_socket(fd);
+    fd_set read_set, error_set;
+    struct timeval wait = {0, 0};
+    FD_ZERO(&read_set); FD_ZERO(&error_set);
+    FD_SET(socket, &read_set); FD_SET(socket, &error_set);
+    return select(0, &read_set, NULL, &error_set, &wait) == 0;
+}
 #endif

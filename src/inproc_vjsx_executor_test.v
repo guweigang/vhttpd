@@ -345,7 +345,7 @@ fn test_inproc_vjsx_executor_dispatch_http_exposes_request_environment_facade() 
 	os.mkdir_all(temp_dir) or { panic(err) }
 	app_file := os.join_path(temp_dir, 'handler.js')
 	os.write_file(app_file,
-		'globalThis.__vhttpd_handle = (ctx) => ctx.json({ runtimeRequest: ctx.runtime.request, requestEnv: { target: ctx.target, href: ctx.href, origin: ctx.origin, scheme: ctx.scheme, host: ctx.host, port: ctx.port, protocolVersion: ctx.protocolVersion, remoteAddr: ctx.remoteAddr, ip: ctx.ip, server: ctx.server } }, 214);') or {
+		'globalThis.__vhttpd_handle = (ctx) => ctx.json({ runtimeRequest: ctx.runtime.request, uploads: ctx.request.uploaded_files, requestEnv: { target: ctx.target, href: ctx.href, origin: ctx.origin, scheme: ctx.scheme, host: ctx.host, port: ctx.port, protocolVersion: ctx.protocolVersion, remoteAddr: ctx.remoteAddr, ip: ctx.ip, server: ctx.server } }, 214);') or {
 		panic(err)
 	}
 	defer {
@@ -375,6 +375,8 @@ fn test_inproc_vjsx_executor_dispatch_http_exposes_request_environment_facade() 
 		request_id:  'req_request_env'
 	}) or { panic(err) }
 	assert outcome.response.status == 214
+	assert outcome.response.body.contains('"uploads":[]')
+	assert outcome.response.body.count('"protocolVersion":"1.1"') == 2
 	assert outcome.response.body.contains('"target":"/hello?name=codex"')
 	assert outcome.response.body.contains('"href":"https://example.test:8443/hello?name=codex"')
 	assert outcome.response.body.contains('"origin":"https://example.test:8443"')
@@ -2119,6 +2121,7 @@ const bot = {
   }
 };
 
+export const http = () => ({ status: 500, body: "unexpected named handler" });
 export default bot;
 ') or {
 		panic(err)

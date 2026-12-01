@@ -766,7 +766,10 @@ function __vhttpd_parse_accepts(raw) {
 }
 
 class VhttpdContext {
-  constructor(req, requestId, traceId, explicitMeta) {
+  #requestMeta;
+  #runtime;
+
+  constructor(req, requestId, traceId) {
     const response = { status: 200, headers: {}, body: "" };
     this.req = req;
     this.res = response;
@@ -780,6 +783,9 @@ class VhttpdContext {
     this.scheme = typeof req.scheme === "string" && req.scheme ? req.scheme : "http";
     this.host = typeof req.host === "string" ? req.host : "";
     this.port = typeof req.port === "string" ? req.port : "";
+    this.target = typeof req.server?.url === "string" && req.server.url ? req.server.url : req.path;
+    this.origin = this.host ? this.scheme + "://" + this.host + (this.port ? ":" + this.port : "") : "";
+    this.href = this.origin ? this.origin + this.target : this.target;
     this.protocolVersion = req.protocol_version;
     this.remoteAddr = req.remote_addr;
     this.ip = req.remote_addr;
@@ -788,48 +794,29 @@ class VhttpdContext {
     this.headers = req.headers;
     this.query = req.query;
     this.cookies = req.cookies;
-    this._explicitMeta = explicitMeta;
-    this._cachedRuntime = null;
-  }
-  get target() {
-    return typeof this.req.server?.url === "string" && this.req.server.url ? this.req.server.url : this.req.path;
-  }
-  get origin() {
-    return this.host ? this.scheme + "://" + this.host + (this.port ? ":" + this.port : "") : "";
-  }
-  get href() {
-    const o = this.origin;
-    const t = this.target;
-    return o ? o + t : t;
+    this.#requestMeta = {
+      dispatchKind: "http",
+      requestId,
+      traceId,
+      method: req.method,
+      path: req.path,
+      requestScheme: this.scheme,
+      requestHost: this.host,
+      requestPort: this.port,
+      requestTarget: this.target,
+      requestProtocolVersion: this.protocolVersion,
+      requestRemoteAddr: this.remoteAddr,
+      requestServer: { ...req.server }
+    };
   }
   get runtime() {
-    if (!this._cachedRuntime) {
-      let meta = this._explicitMeta;
-      if (!meta) {
-        const req = this.req;
-        const base = globalThis.__vhttpd_static_runtime_meta && typeof globalThis.__vhttpd_static_runtime_meta === "object"
-          ? globalThis.__vhttpd_static_runtime_meta
-          : {};
-        const srv = req && typeof req.server === "object" && req.server ? req.server : {};
-        meta = {
-          ...base,
-          dispatchKind: "http",
-          requestId: this.requestId,
-          traceId: this.traceId,
-          method: typeof req?.method === "string" ? req.method.toUpperCase() : "GET",
-          path: typeof req?.path === "string" ? req.path : "/",
-          requestScheme: this.scheme,
-          requestHost: typeof srv.host === "string" ? srv.host : this.host,
-          requestPort: typeof srv.port === "string" ? srv.port : "",
-          requestTarget: typeof srv.url === "string" && srv.url ? srv.url : (typeof req?.path === "string" ? req.path : "/"),
-          requestProtocolVersion: typeof req?.protocol === "string" ? req.protocol : "",
-          requestRemoteAddr: typeof req?.remote_addr === "string" ? req.remote_addr : "",
-          requestServer: srv
-        };
-      }
-      this._cachedRuntime = globalThis.__vhttpd_create_runtime(meta);
+    if (!this.#runtime) {
+      this.#runtime = globalThis.__vhttpd_create_runtime({
+        ...globalThis.__vhttpd_static_runtime_meta,
+        ...this.#requestMeta
+      });
     }
-    return this._cachedRuntime;
+    return this.#runtime;
   }
   status(code) {
     if (typeof code === "number") this.response.status = code;
@@ -1097,35 +1084,8 @@ class VhttpdContext {
   }
 }
 
-globalThis.__vhttpd_prepare_ctx = function(req, runtimeMeta) {
-  const hasExplicitMeta = runtimeMeta && typeof runtimeMeta === "object";
-  const requestId = hasExplicitMeta && typeof runtimeMeta.requestId === "string"
-    ? runtimeMeta.requestId
-    : (typeof req?.id === "string" ? req.id : "");
-  const traceId = hasExplicitMeta && typeof runtimeMeta.traceId === "string"
-    ? runtimeMeta.traceId
-    : (typeof req?.trace_id === "string" ? req.trace_id : "");
-  return new VhttpdContext(req, requestId, traceId, hasExplicitMeta ? runtimeMeta : null);
-};
-globalThis.__vhttpd_dispatch_http = function(req, runtimeMeta) {
-  const handler = globalThis.__vhttpd_handle;
-  if (typeof handler !== "function") {
-    throw new Error("inproc_vjsx_executor_missing_http_handler");
-  }
-  const ctx = globalThis.__vhttpd_prepare_ctx(req, runtimeMeta);
-  const res = handler(ctx);
-  if (res && typeof res.then === "function") {
-    return res.then((resolved) => (resolved === undefined || resolved === null) ? ctx.response : resolved);
-  }
-  return (res === undefined || res === null) ? ctx.response : res;
-};
-globalThis.__vhttpd_create_ctx = function(req, runtime) {
-  return new VhttpdContext(
-    req,
-    typeof runtime?.requestId === "string" ? runtime.requestId : "",
-    typeof runtime?.traceId === "string" ? runtime.traceId : "",
-    null
-  );
+globalThis.__vhttpd_prepare_ctx = function(req, requestId, traceId) {
+  return new VhttpdContext(req, requestId, traceId);
 };
 globalThis.__vhttpd_create_websocket_runtime = function(meta) {
   meta = meta && typeof meta === "object" ? meta : {};
@@ -1679,12 +1639,6 @@ globalThis.__vhttpd_create_websocket_frame = function(bundle) {
     }
   };
   return frame;
-};
-globalThis.__vhttpd_normalize_result = function(ctx, result) {
-  if (result === undefined || result === null) {
-    return ctx.response;
-  }
-  return result;
 };
 globalThis.__vhttpd_normalize_startup_result = function(result) {
   if (result === undefined || result === null || result === false || result === true) {

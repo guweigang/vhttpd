@@ -3,7 +3,6 @@ module executor
 import connection_runtime
 import json2 as json
 import net.unix
-import sync
 import time
 import upstream.transport
 
@@ -54,6 +53,7 @@ fn decode_worker_response_fast(raw string) ?transport.WorkerResponse {
 	mut status := 0
 	mut body := ''
 	mut headers := map[string]string{}
+	mut keep_alive := false
 	for {
 		i = skip_ws(raw, i)
 		if i >= raw.len { return none }
@@ -63,6 +63,7 @@ fn decode_worker_response_fast(raw string) ?transport.WorkerResponse {
 				status:  status
 				body:    body
 				headers: headers
+				keep_alive: keep_alive
 			}
 		}
 		if raw[i] == `,` {
@@ -83,6 +84,17 @@ fn decode_worker_response_fast(raw string) ?transport.WorkerResponse {
 				val, ni := scan_json_string(raw, i) or { return none }
 				body = val
 				i = ni
+			}
+			'keep_alive' {
+				if i + 4 <= raw.len && raw[i..i + 4] == 'true' {
+					keep_alive = true
+					i += 4
+				} else if i + 5 <= raw.len && raw[i..i + 5] == 'false' {
+					keep_alive = false
+					i += 5
+				} else {
+					return none
+				}
 			}
 			'status' {
 				mut sign := 1
@@ -137,68 +149,33 @@ fn decode_worker_response_fast(raw string) ?transport.WorkerResponse {
 	return none
 }
 
-struct WorkerUnixKeepAlivePool {
+// Only the selected backend can reuse connections belonging to its slot generation.
+pub interface WorkerHttpKeepAliveFacade {
+	WorkerSocketFacade
 mut:
-	mu    sync.Mutex
-	conns map[string][]&unix.StreamConn
-}
-
-__global g_worker_unix_keepalive_pool &WorkerUnixKeepAlivePool
-
-fn worker_keepalive_pool() &WorkerUnixKeepAlivePool {
-	if unsafe { g_worker_unix_keepalive_pool == nil } {
-		unsafe {
-			g_worker_unix_keepalive_pool = &WorkerUnixKeepAlivePool{
-				conns: map[string][]&unix.StreamConn{}
-			}
-		}
-	}
-	return unsafe { g_worker_unix_keepalive_pool }
-}
-
-fn (mut p WorkerUnixKeepAlivePool) take(path string) ?&unix.StreamConn {
-	p.mu.@lock()
-	defer { p.mu.unlock() }
-	mut list := p.conns[path] or { return none }
-	if list.len == 0 {
-		return none
-	}
-	conn := list[list.len - 1]
-	list.delete(list.len - 1)
-	p.conns[path] = list
-	return conn
-}
-
-fn (mut p WorkerUnixKeepAlivePool) put(path string, mut conn unix.StreamConn) {
-	p.mu.@lock()
-	mut list := p.conns[path] or { []&unix.StreamConn{} }
-	if list.len < 8 {
-		list << conn
-		p.conns[path] = list
-		p.mu.unlock()
-		return
-	}
-	p.mu.unlock()
-	conn.close() or {}
+	worker_backend_connect_http(path string) !&unix.StreamConn
+	worker_backend_recycle_http(path string, conn &unix.StreamConn) bool
 }
 
 pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port WorkerSocketFacade, config_port WorkerBackendConfigFacade, req HttpLogicDispatchRequest) !HttpLogicDispatchOutcome {
 	selected_socket := socket_port.worker_backend_select_socket_for_kind(e.kind())!
-	mut pool := worker_keepalive_pool()
-	mut conn := pool.take(selected_socket) or {
-		connect_worker_socket(mut socket_port, selected_socket) or {
-			socket_port.on_worker_request_released(selected_socket)
-			return error(err.msg())
-		}
+	supports_keep_alive := socket_port is WorkerHttpKeepAliveFacade
+	mut conn := connect_http_worker_socket(mut socket_port, selected_socket) or {
+		socket_port.on_worker_request_released(selected_socket)
+		return err
 	}
 	mut lease := new_worker_request_lease(mut socket_port, selected_socket)
 	mut transferred := false
 	mut reusable := false
 	defer {
 		if !transferred {
+			mut recycled := false
 			if reusable {
-				pool.put(selected_socket, mut conn)
-			} else {
+				if mut socket_port is WorkerHttpKeepAliveFacade {
+					recycled = socket_port.worker_backend_recycle_http(selected_socket, conn)
+				}
+			}
+			if !recycled {
 				conn.close() or {}
 			}
 			lease.finish()
@@ -209,38 +186,10 @@ pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port 
 		conn.set_read_timeout(time.millisecond * read_timeout)
 	}
 	payload := transport.WorkerHttpRequestCodec.encode_request(req.method, req.path, req.req,
-		req.remote_addr, req.trace_id, req.request_id)
-	mut write_ok := true
-	transport.WorkerFrameCodec.write(mut conn, payload) or {
-		write_ok = false
-	}
-	if !write_ok {
-		conn.close() or {}
-		conn = connect_worker_socket(mut socket_port, selected_socket) or {
-			return error(err.msg())
-		}
-		if read_timeout > 0 {
-			conn.set_read_timeout(time.millisecond * read_timeout)
-		}
-		transport.WorkerFrameCodec.write(mut conn, payload) or {
-			return error(err.msg())
-		}
-	}
-	first_raw := transport.WorkerFrameCodec.read(mut conn) or {
-		conn.close() or {}
-		conn = connect_worker_socket(mut socket_port, selected_socket) or {
-			return error(err.msg())
-		}
-		if read_timeout > 0 {
-			conn.set_read_timeout(time.millisecond * read_timeout)
-		}
-		transport.WorkerFrameCodec.write(mut conn, payload) or {
-			return error(err.msg())
-		}
-		transport.WorkerFrameCodec.read(mut conn) or {
-			return error(err.msg())
-		}
-	}
+		req.remote_addr, req.trace_id, req.request_id, keep_alive: supports_keep_alive)
+	// Once writing begins the worker may execute the request, even if no response arrives.
+	transport.WorkerFrameCodec.write(mut conn, payload)!
+	first_raw := transport.WorkerFrameCodec.read(mut conn)!
 	if first_raw.contains('"stream"') {
 		if start := transport.WorkerStreamFrame.try_decode_start(first_raw) {
 			if !lease.retain_connection(conn) { return error('worker_request_lease_unavailable') }
@@ -256,7 +205,7 @@ pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port 
 	}
 	if first_raw.contains('"upstream_plan"') {
 		if plan := transport.WorkerUpstreamPlanFrame.try_decode_start(first_raw) {
-			reusable = true
+			reusable = plan.keep_alive
 			return HttpLogicDispatchOutcome{
 				kind:          .upstream_plan
 				upstream_plan: plan
@@ -268,7 +217,7 @@ pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port 
 			return error('transport_error: decode worker response failed')
 		}
 	}
-	reusable = true
+	reusable = resp.keep_alive
 	return HttpLogicDispatchOutcome{
 		kind:     .response
 		response: resp
@@ -369,4 +318,11 @@ mut:
 fn connect_worker_socket(mut port WorkerSocketFacade, path string) !&unix.StreamConn {
 	if mut port is WorkerConnectionFacade { return port.worker_backend_connect_selected(path) }
 	return connection_runtime.dial_unix(path)
+}
+
+fn connect_http_worker_socket(mut socket_port WorkerSocketFacade, path string) !&unix.StreamConn {
+	if mut socket_port is WorkerHttpKeepAliveFacade {
+		return socket_port.worker_backend_connect_http(path)
+	}
+	return connect_worker_socket(mut socket_port, path)
 }

@@ -335,13 +335,6 @@ final class Server
     }
 
     /** @param \Socket $conn */
-    private function handleConnection($conn): void
-    {
-        while ($this->handleSingleRequest($conn)) {
-        }
-    }
-
-    /** @param \Socket $conn */
     private function handleSingleRequest($conn): bool
     {
         $payload = [];
@@ -365,16 +358,19 @@ final class Server
                         throw new \RuntimeException('worker payload must be a JSON object');
                     }
                 } while (($payload['mode'] ?? '') === 'websocket');
+                $mode = $payload['mode'] ?? '';
             }
 
             if (in_array($mode, ['mcp', 'websocket_dispatch', 'websocket_upstream'], true)) {
                 self::writeJsonFrame($conn, $this->dispatchRequest($payload));
-                return true;
+                return false;
             }
-            $this->withStaticRequest(function () use ($conn, $payload, &$streamType): void {
-                $this->writeDispatchResponse($conn, $payload, $streamType);
+            $keepAlive = $mode === '' && ($payload['keep_alive'] ?? false) === true;
+            unset($payload['keep_alive']);
+            $this->withStaticRequest(function () use ($conn, $payload, &$streamType, $keepAlive): void {
+                $this->writeDispatchResponse($conn, $payload, $streamType, $keepAlive);
             });
-            return $streamType === null;
+            return $keepAlive && $streamType === null;
         } catch (Throwable $e) {
             if ($streamType === null && str_contains($e->getMessage(), 'unexpected EOF')) {
                 return false;
@@ -405,21 +401,19 @@ final class Server
                 } else {
                     self::writeJsonFrame($conn, self::errorResponse($e));
                 }
-                return true;
-            } catch (Throwable) {
-                return false;
-            }
+            } catch (Throwable) {}
+            return false;
         }
-        return false;
     }
 
     /** @param \Socket $conn */
-    private function writeDispatchResponse($conn, array $payload, ?string &$streamType): void
+    private function writeDispatchResponse($conn, array $payload, ?string &$streamType, bool $keepAlive): void
     {
         $mode = $payload['mode'] ?? '';
         $result = $this->invoke($mode === 'stream' ? 'stream' : 'http', $payload, $payload);
+        $connectionFields = $keepAlive ? ['keep_alive' => true] : [];
         if ($result instanceof Plan) {
-            self::writeJsonFrame($conn, $result->frame((string) ($payload['id'] ?? '')));
+            self::writeJsonFrame($conn, $result->frame((string) ($payload['id'] ?? '')) + $connectionFields);
             return;
         }
         if ($result instanceof \VSlim\Stream\Response) {
@@ -433,7 +427,7 @@ final class Server
         $response = $mode === 'stream'
             ? self::normalizeStreamDispatchResponse($payload, $result)
             : self::normalizeResponse($payload, $result);
-        self::writeJsonFrame($conn, $response);
+        self::writeJsonFrame($conn, $response + $connectionFields);
     }
 
     /** @param \Socket $conn */

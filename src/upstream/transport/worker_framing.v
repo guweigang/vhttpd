@@ -223,7 +223,13 @@ fn append_json_string_map(mut sb strings.Builder, m map[string]string) {
 	sb.write_u8(`}`)
 }
 
-pub fn WorkerHttpRequestCodec.encode_request(method string, path string, req http.Request, remote_addr string, trace_id string, req_id string) string {
+@[params]
+pub struct WorkerHttpRequestOptions {
+pub:
+	keep_alive bool
+}
+
+pub fn WorkerHttpRequestCodec.encode_request(method string, path string, req http.Request, remote_addr string, trace_id string, req_id string, options WorkerHttpRequestOptions) string {
 	normalized_path, query_string := WorkerHttpRequestCodec.normalize_request_target(path)
 	mut host := req.host
 	mut port := ''
@@ -323,7 +329,11 @@ pub fn WorkerHttpRequestCodec.encode_request(method string, path string, req htt
 	append_json_escaped(mut sb, req.method.str())
 	sb.write_string(',"url":')
 	append_json_escaped(mut sb, req.url)
-	sb.write_string('},"uploaded_files":[]}')
+	sb.write_string('},"uploaded_files":[]')
+	if options.keep_alive {
+		sb.write_string(',"keep_alive":true')
+	}
+	sb.write_u8(`}`)
 	return sb.str()
 }
 
