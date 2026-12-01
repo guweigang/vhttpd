@@ -3,6 +3,85 @@ module executor
 import vjsx
 import configcache
 
+@[heap]
+struct VjsxLaneFastCache {
+mut:
+	a_id               vjsx.Atom
+	a_trace_id         vjsx.Atom
+	a_method           vjsx.Atom
+	a_path             vjsx.Atom
+	a_body             vjsx.Atom
+	a_scheme           vjsx.Atom
+	a_host             vjsx.Atom
+	a_port             vjsx.Atom
+	a_protocol_version vjsx.Atom
+	a_remote_addr      vjsx.Atom
+	a_query            vjsx.Atom
+	a_headers          vjsx.Atom
+	a_cookies          vjsx.Atom
+	a_attributes       vjsx.Atom
+	a_server           vjsx.Atom
+	a_url              vjsx.Atom
+	a_uploaded_files   vjsx.Atom
+	a_status           vjsx.Atom
+	a_body_base64      vjsx.Atom
+	a_content_type     vjsx.Atom
+	a_x_request_id     vjsx.Atom
+	a_x_trace_id       vjsx.Atom
+}
+
+fn VjsxLaneFastCache.new(ctx &vjsx.Context) &VjsxLaneFastCache {
+	return &VjsxLaneFastCache{
+		a_id:               ctx.new_atom('id')
+		a_trace_id:         ctx.new_atom('trace_id')
+		a_method:           ctx.new_atom('method')
+		a_path:             ctx.new_atom('path')
+		a_body:             ctx.new_atom('body')
+		a_scheme:           ctx.new_atom('scheme')
+		a_host:             ctx.new_atom('host')
+		a_port:             ctx.new_atom('port')
+		a_protocol_version: ctx.new_atom('protocol_version')
+		a_remote_addr:      ctx.new_atom('remote_addr')
+		a_query:            ctx.new_atom('query')
+		a_headers:          ctx.new_atom('headers')
+		a_cookies:          ctx.new_atom('cookies')
+		a_attributes:       ctx.new_atom('attributes')
+		a_server:           ctx.new_atom('server')
+		a_url:              ctx.new_atom('url')
+		a_uploaded_files:   ctx.new_atom('uploaded_files')
+		a_status:           ctx.new_atom('status')
+		a_body_base64:      ctx.new_atom('bodyBase64')
+		a_content_type:     ctx.new_atom('content-type')
+		a_x_request_id:     ctx.new_atom('x-request-id')
+		a_x_trace_id:       ctx.new_atom('x-vhttpd-trace-id')
+	}
+}
+
+fn (mut c VjsxLaneFastCache) free() {
+	c.a_id.free()
+	c.a_trace_id.free()
+	c.a_method.free()
+	c.a_path.free()
+	c.a_body.free()
+	c.a_scheme.free()
+	c.a_host.free()
+	c.a_port.free()
+	c.a_protocol_version.free()
+	c.a_remote_addr.free()
+	c.a_query.free()
+	c.a_headers.free()
+	c.a_cookies.free()
+	c.a_attributes.free()
+	c.a_server.free()
+	c.a_url.free()
+	c.a_uploaded_files.free()
+	c.a_status.free()
+	c.a_body_base64.free()
+	c.a_content_type.free()
+	c.a_x_request_id.free()
+	c.a_x_trace_id.free()
+}
+
 struct VjsxLaneHost {
 mut:
 	initialized       bool
@@ -17,6 +96,7 @@ mut:
 	module_binding    ?&vjsx.ScriptModule
 	request_ctx       InProcVjsxRequestContext
 	config_cache      ?&configcache.Cache
+	fast_cache        ?&VjsxLaneFastCache
 }
 
 fn VjsxLaneHost.empty() VjsxLaneHost {
@@ -24,6 +104,8 @@ fn VjsxLaneHost.empty() VjsxLaneHost {
 }
 
 fn (mut host VjsxLaneHost) destroy() {
+	if mut fc := host.fast_cache { fc.free() }
+	host.fast_cache = none
 	if mut cache := host.config_cache { cache.close() }
 	host.config_cache = none
 	if owner := host.wakeup_owner { owner.retire() }

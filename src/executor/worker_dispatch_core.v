@@ -3,22 +3,204 @@ module executor
 import connection_runtime
 import json2 as json
 import net.unix
+import sync
 import time
 import upstream.transport
 
 // Worker-backed HTTP and WebSocket algorithms depend only on their worker capabilities.
 
+
+fn skip_ws(raw string, pos int) int {
+	mut i := pos
+	for i < raw.len && (raw[i] == ` ` || raw[i] == `\t` || raw[i] == `\n` || raw[i] == `\r`) {
+		i++
+	}
+	return i
+}
+
+fn scan_json_string(raw string, pos int) ?(string, int) {
+	if pos >= raw.len || raw[pos] != `"` {
+		return none
+	}
+	mut i := pos + 1
+	mut has_escape := false
+	for i < raw.len {
+		c := raw[i]
+		if c == `\\` {
+			has_escape = true
+			i += 2
+			continue
+		}
+		if c == `"` {
+			if !has_escape {
+				return raw[pos + 1..i], i + 1
+			}
+			// Fallback to json2 for escaped strings (\uXXXX, etc.)
+			decoded := json.decode[string](raw[pos..i + 1]) or { return none }
+			return decoded, i + 1
+		}
+		i++
+	}
+	return none
+}
+
+fn decode_worker_response_fast(raw string) ?transport.WorkerResponse {
+	mut i := skip_ws(raw, 0)
+	if i >= raw.len || raw[i] != `{` {
+		return none
+	}
+	i++
+	mut id := ''
+	mut status := 0
+	mut body := ''
+	mut headers := map[string]string{}
+	for {
+		i = skip_ws(raw, i)
+		if i >= raw.len { return none }
+		if raw[i] == `}` {
+			return transport.WorkerResponse{
+				id:      id
+				status:  status
+				body:    body
+				headers: headers
+			}
+		}
+		if raw[i] == `,` {
+			i++
+			i = skip_ws(raw, i)
+		}
+		key, next_i := scan_json_string(raw, i) or { return none }
+		i = skip_ws(raw, next_i)
+		if i >= raw.len || raw[i] != `:` { return none }
+		i = skip_ws(raw, i + 1)
+		match key {
+			'id' {
+				val, ni := scan_json_string(raw, i) or { return none }
+				id = val
+				i = ni
+			}
+			'body' {
+				val, ni := scan_json_string(raw, i) or { return none }
+				body = val
+				i = ni
+			}
+			'status' {
+				mut sign := 1
+				if i < raw.len && raw[i] == `-` {
+					sign = -1
+					i++
+				}
+				start_d := i
+				mut n := 0
+				for i < raw.len && raw[i] >= `0` && raw[i] <= `9` {
+					n = n * 10 + int(raw[i] - `0`)
+					i++
+				}
+				if i == start_d { return none }
+				status = sign * n
+			}
+			'headers' {
+				if i < raw.len && raw[i] == `[` {
+					// PHP empty array []
+					i = skip_ws(raw, i + 1)
+					if i >= raw.len || raw[i] != `]` { return none }
+					i++
+				} else if i < raw.len && raw[i] == `{` {
+					i++
+					for {
+						i = skip_ws(raw, i)
+						if i >= raw.len { return none }
+						if raw[i] == `}` {
+							i++
+							break
+						}
+						if raw[i] == `,` {
+							i = skip_ws(raw, i + 1)
+						}
+						hk, ni1 := scan_json_string(raw, i) or { return none }
+						i = skip_ws(raw, ni1)
+						if i >= raw.len || raw[i] != `:` { return none }
+						i = skip_ws(raw, i + 1)
+						hv, ni2 := scan_json_string(raw, i) or { return none }
+						headers[hk] = hv
+						i = ni2
+					}
+				} else {
+					return none
+				}
+			}
+			else {
+				return none
+			}
+		}
+	}
+	return none
+}
+
+struct WorkerUnixKeepAlivePool {
+mut:
+	mu    sync.Mutex
+	conns map[string][]&unix.StreamConn
+}
+
+__global g_worker_unix_keepalive_pool &WorkerUnixKeepAlivePool
+
+fn worker_keepalive_pool() &WorkerUnixKeepAlivePool {
+	if unsafe { g_worker_unix_keepalive_pool == nil } {
+		unsafe {
+			g_worker_unix_keepalive_pool = &WorkerUnixKeepAlivePool{
+				conns: map[string][]&unix.StreamConn{}
+			}
+		}
+	}
+	return unsafe { g_worker_unix_keepalive_pool }
+}
+
+fn (mut p WorkerUnixKeepAlivePool) take(path string) ?&unix.StreamConn {
+	p.mu.@lock()
+	defer { p.mu.unlock() }
+	mut list := p.conns[path] or { return none }
+	if list.len == 0 {
+		return none
+	}
+	conn := list[list.len - 1]
+	list.delete(list.len - 1)
+	p.conns[path] = list
+	return conn
+}
+
+fn (mut p WorkerUnixKeepAlivePool) put(path string, mut conn unix.StreamConn) {
+	p.mu.@lock()
+	mut list := p.conns[path] or { []&unix.StreamConn{} }
+	if list.len < 8 {
+		list << conn
+		p.conns[path] = list
+		p.mu.unlock()
+		return
+	}
+	p.mu.unlock()
+	conn.close() or {}
+}
+
 pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port WorkerSocketFacade, config_port WorkerBackendConfigFacade, req HttpLogicDispatchRequest) !HttpLogicDispatchOutcome {
 	selected_socket := socket_port.worker_backend_select_socket_for_kind(e.kind())!
-	mut conn := connect_worker_socket(mut socket_port, selected_socket) or {
-		socket_port.on_worker_request_released(selected_socket)
-		return error(err.msg())
+	mut pool := worker_keepalive_pool()
+	mut conn := pool.take(selected_socket) or {
+		connect_worker_socket(mut socket_port, selected_socket) or {
+			socket_port.on_worker_request_released(selected_socket)
+			return error(err.msg())
+		}
 	}
 	mut lease := new_worker_request_lease(mut socket_port, selected_socket)
 	mut transferred := false
+	mut reusable := false
 	defer {
 		if !transferred {
-			conn.close() or {}
+			if reusable {
+				pool.put(selected_socket, mut conn)
+			} else {
+				conn.close() or {}
+			}
 			lease.finish()
 		}
 	}
@@ -28,32 +210,65 @@ pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port 
 	}
 	payload := transport.WorkerHttpRequestCodec.encode_request(req.method, req.path, req.req,
 		req.remote_addr, req.trace_id, req.request_id)
+	mut write_ok := true
 	transport.WorkerFrameCodec.write(mut conn, payload) or {
-		return error(err.msg())
+		write_ok = false
+	}
+	if !write_ok {
+		conn.close() or {}
+		conn = connect_worker_socket(mut socket_port, selected_socket) or {
+			return error(err.msg())
+		}
+		if read_timeout > 0 {
+			conn.set_read_timeout(time.millisecond * read_timeout)
+		}
+		transport.WorkerFrameCodec.write(mut conn, payload) or {
+			return error(err.msg())
+		}
 	}
 	first_raw := transport.WorkerFrameCodec.read(mut conn) or {
-		return error(err.msg())
-	}
-	if start := transport.WorkerStreamFrame.try_decode_start(first_raw) {
-		if !lease.retain_connection(conn) { return error('worker_request_lease_unavailable') }
-		transferred = true
-		return HttpLogicDispatchOutcome{
-			kind:         .stream
-			socket_path:  selected_socket
-			stream_start: start
-			conn:         conn
-			lease:        lease
+		conn.close() or {}
+		conn = connect_worker_socket(mut socket_port, selected_socket) or {
+			return error(err.msg())
+		}
+		if read_timeout > 0 {
+			conn.set_read_timeout(time.millisecond * read_timeout)
+		}
+		transport.WorkerFrameCodec.write(mut conn, payload) or {
+			return error(err.msg())
+		}
+		transport.WorkerFrameCodec.read(mut conn) or {
+			return error(err.msg())
 		}
 	}
-	if plan := transport.WorkerUpstreamPlanFrame.try_decode_start(first_raw) {
-		return HttpLogicDispatchOutcome{
-			kind:          .upstream_plan
-			upstream_plan: plan
+	if first_raw.contains('"stream"') {
+		if start := transport.WorkerStreamFrame.try_decode_start(first_raw) {
+			if !lease.retain_connection(conn) { return error('worker_request_lease_unavailable') }
+			transferred = true
+			return HttpLogicDispatchOutcome{
+				kind:         .stream
+				socket_path:  selected_socket
+				stream_start: start
+				conn:         conn
+				lease:        lease
+			}
 		}
 	}
-	resp := json.decode[transport.WorkerResponse](first_raw) or {
-		return error('transport_error: decode worker response failed')
+	if first_raw.contains('"upstream_plan"') {
+		if plan := transport.WorkerUpstreamPlanFrame.try_decode_start(first_raw) {
+			reusable = true
+			return HttpLogicDispatchOutcome{
+				kind:          .upstream_plan
+				upstream_plan: plan
+			}
+		}
 	}
+	resp := decode_worker_response_fast(first_raw) or {
+		json.decode[transport.WorkerResponse](first_raw) or {
+			return error('transport_error: decode worker response failed')
+		}
+	}
+	reusable = true
 	return HttpLogicDispatchOutcome{
 		kind:     .response
 		response: resp

@@ -54,6 +54,7 @@ pub fn new_inproc_vjsx_executor(input VjsxRuntimeFacadeConfig) InProcVjsxExecuto
 			}
 			session_store:                           state_store.MemoryStateStore.new[string]()
 			lanes:                                   lanes
+			lane_avail_ch:                           chan bool{cap: 1024}
 			hosts:                                   hosts
 			lane_workers:                            lane_workers
 			websocket_affinity_lane_by_key:          map[string]string{}

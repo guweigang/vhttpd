@@ -107,8 +107,16 @@ pub fn (mut ws WorkerState) select_request_queued(port LifecyclePort, kind strin
 		for {
 			remaining := deadline - time.now()
 			if remaining <= 0 { break }
-			poll := time.millisecond * poll_ms
-			time.sleep(if poll < remaining { poll } else { remaining })
+			if ws.avail_ch.cap > 0 {
+				wait_ns := i64(remaining)
+				select {
+					_ := <-ws.avail_ch {}
+					wait_ns {}
+				}
+			} else {
+				poll := time.millisecond * poll_ms
+				time.sleep(if poll < remaining { poll } else { remaining })
+			}
 			if time.now() >= deadline { break }
 			mut socket := ws.select_request_core(port, kind) or {
 				select_err = err

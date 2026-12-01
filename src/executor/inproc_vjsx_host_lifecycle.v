@@ -15,6 +15,15 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 		state.mu.unlock()
 		return error('inproc_vjsx_executor_closed')
 	}
+	if idx >= 0 && idx < state.hosts.len && idx < state.lanes.len {
+		host_fast := state.hosts[idx]
+		if host_fast.initialized && !host_fast.dirty && host_fast.session_handle() != none
+			&& state.cached_source_signature != ''
+			&& host_fast.source_signature == state.cached_source_signature {
+			state.mu.unlock()
+			return
+		}
+	}
 	state.host_builders++
 	state.mu.unlock()
 	defer {
@@ -82,6 +91,9 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 	log.debug('[vhttpd] ensure_lane_host runtime ready lane=${lane_id} idx=${idx} module=${as_module} temp_root=${temp_root}')
 	mut ctx := session.context()
 	InProcVjsxHostApi.install_http_facade(mut ctx)!
+	static_meta_json := e.build_startup_runtime_payload(VjsxExecutionLane{ id: lane_id }, 'http', '')
+	static_meta_eval := ctx.eval('globalThis.__vhttpd_static_runtime_meta = ' + static_meta_json + ';')!
+	static_meta_eval.free()
 	mut config_cache := InProcVjsxHostApi.install(mut ctx, mut state, idx)
 	defer { if !owned_by_lane { config_cache.close() } }
 	InProcVjsxRuntimeProfileLog.write(lane_id, idx, config.runtime_profile, ctx)
@@ -189,6 +201,12 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 		}
 	}
 
+	mut fast_cache := VjsxLaneFastCache.new(ctx)
+	defer {
+		if !owned_by_lane {
+			fast_cache.free()
+		}
+	}
 	state.mu.@lock()
 	defer {
 		state.mu.unlock()
@@ -204,6 +222,7 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 		session:           session
 		module_binding:    module_binding_ptr
 		config_cache:      config_cache
+		fast_cache:        fast_cache
 	}
 	mut published_wake_owner := unsafe { wake_owner }
 	published_wake_owner.published = true

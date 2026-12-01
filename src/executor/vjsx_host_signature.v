@@ -17,6 +17,7 @@ const vjsx_default_signature_excludes = [
 	'tmp/**',
 	'temp/**',
 	'vendor/**',
+	'vhttpd_vjsx/**',
 ]
 
 const vjsx_signature_source_exts = ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.json']
