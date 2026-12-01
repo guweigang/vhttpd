@@ -47,6 +47,9 @@ fn InProcVjsxRuntimeSessionFactory.new(config VjsxRuntimeFacadeConfig) !&vjsx.Ru
 
 	// Keep the RuntimeSession on the heap; lane hosts outlive ensure_lane_host().
 	mut session := session_value
+	rt := session.runtime()
+	rt.set_gc_threshold(4 * 1024 * 1024)
+	rt.set_memory_limit(128 * 1024 * 1024)
 	return &session
 }
 

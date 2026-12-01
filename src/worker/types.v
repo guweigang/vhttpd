@@ -64,4 +64,5 @@ mut:
 	backend_start    ?&BackendStart
 	backend_started  bool
 	backend_stop     ?&BackendStop
+	avail_ch         chan bool = chan bool{cap: 1024}
 }

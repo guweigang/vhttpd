@@ -69,3 +69,13 @@ fn (mut host WorkerRequestHost) worker_websocket_open(mut conn unix.StreamConn, 
 fn (mut host WorkerRequestHost) worker_backend_connect_selected(path string) !&unix.StreamConn {
 	return host.request.connect(path)
 }
+
+fn (mut host WorkerRequestHost) worker_backend_connect_http(path string) !&unix.StreamConn {
+	mut lease := host.request.selected_lease(path)!
+	return lease.connect_http()
+}
+
+fn (mut host WorkerRequestHost) worker_backend_recycle_http(path string, conn &unix.StreamConn) bool {
+	mut lease := host.request.selected_lease(path) or { return false }
+	return lease.recycle_http(conn)
+}

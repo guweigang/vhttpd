@@ -104,11 +104,21 @@ pub fn (mut ws WorkerState) select_request_queued(port LifecyclePort, kind strin
 		mut success := false
 		mut last_lease := ?&RequestLease(none)
 		mut select_err := err
+		poll := time.millisecond * poll_ms
 		for {
 			remaining := deadline - time.now()
 			if remaining <= 0 { break }
-			poll := time.millisecond * poll_ms
-			time.sleep(if poll < remaining { poll } else { remaining })
+			// Restart, backoff expiry and admission changes can occur without a completion.
+			wait := if poll < remaining { poll } else { remaining }
+			if ws.avail_ch.cap > 0 {
+				wait_ns := i64(wait)
+				select {
+					_ := <-ws.avail_ch {}
+					wait_ns {}
+				}
+			} else {
+				time.sleep(wait)
+			}
 			if time.now() >= deadline { break }
 			mut socket := ws.select_request_core(port, kind) or {
 				select_err = err

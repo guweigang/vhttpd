@@ -3,6 +3,7 @@ module executor
 import net.unix
 import os
 import time
+import upstream.transport
 
 fn lease_admission_pair() (&unix.StreamConn, &unix.StreamConn) {
 	path := os.join_path(os.temp_dir(), 'lease-admission-${os.getpid()}-${time.now().unix_micro()}.sock')
@@ -13,6 +14,43 @@ fn lease_admission_pair() (&unix.StreamConn, &unix.StreamConn) {
 	}
 	conn := unix.connect_stream(path) or { panic(err) }
 	return conn, listener.accept() or { panic(err) }
+}
+
+struct OneShotHttpWorker {
+	NoOpAppFacade
+mut:
+	conn ?&unix.StreamConn
+	dials int
+}
+
+fn (mut host OneShotHttpWorker) worker_backend_select_socket_for_kind(_ string) !string {
+	return 'one-shot.sock'
+}
+
+fn (mut host OneShotHttpWorker) worker_backend_connect_selected(_ string) !&unix.StreamConn {
+	host.dials++
+	conn := host.conn or { return error('unexpected second dial') }
+	host.conn = none
+	return conn
+}
+
+fn test_http_worker_does_not_resend_after_peer_reads_request_and_closes() {
+	conn, mut peer := lease_admission_pair()
+	received := chan string{cap: 1}
+	task := spawn fn (mut peer unix.StreamConn, received chan string) {
+		defer { peer.close() or {} }
+		peer.set_read_timeout(time.second)
+		raw := transport.WorkerFrameCodec.read(mut peer) or { panic(err) }
+		received <- raw
+	}(mut peer, received)
+	mut host := OneShotHttpWorker{ conn: conn }
+	if _ := SocketWorkerExecutor{}.dispatch_http_with_worker_ports(mut host, host,
+		HttpLogicDispatchRequest{ method: 'POST', path: '/write' }) {
+		assert false, 'expected the response read to fail'
+	}
+	task.wait()
+	assert (<-received).contains('"method":"POST"')
+	assert host.dials == 1
 }
 
 fn test_worker_lease_cannot_retain_after_finish() {

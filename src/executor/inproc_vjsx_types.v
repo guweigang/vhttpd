@@ -80,6 +80,7 @@ mut:
 	hosts                                   []VjsxLaneHost
 	lane_workers                            []VjsxLaneWorker
 	rr_index                                int
+	lane_avail_ch                           chan bool
 	websocket_affinity_lane_by_key          map[string]string
 	websocket_affinity_ref_count_by_key     map[string]int
 	websocket_connection_lane_by_id         map[string]string

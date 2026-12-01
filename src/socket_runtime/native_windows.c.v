@@ -5,6 +5,7 @@ module socket_runtime
 fn C.vhttpd_socket_duplicate(int) int
 fn C.vhttpd_socket_protect(int) int
 fn C.vhttpd_socket_wait_writable(int, int) int
+fn C.vhttpd_socket_is_idle(int) int
 fn C.vhttpd_socket_connect_error(int, &int) int
 
 pub fn duplicate(fd int) !int {
@@ -25,6 +26,10 @@ pub fn wait_writable(fd int, milliseconds int) !bool {
 	result := C.vhttpd_socket_wait_writable(fd, milliseconds)
 	if result < 0 { return error('socket_poll_failed') }
 	return result > 0
+}
+
+pub fn is_idle(fd int) bool {
+	return fd >= 0 && C.vhttpd_socket_is_idle(fd) == 1
 }
 
 pub fn connect_error(fd int) !int {

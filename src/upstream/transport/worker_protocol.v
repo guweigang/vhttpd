@@ -7,6 +7,7 @@ pub:
 	status  int
 	body    string
 	headers map[string]string
+	keep_alive bool
 }
 
 pub struct WorkerStreamFrame {
@@ -90,6 +91,7 @@ pub:
 	fixture_path        string            @[json: 'fixture_path']
 	name                string
 	meta                map[string]string
+	keep_alive          bool
 }
 
 pub struct WorkerRequestPayload {
