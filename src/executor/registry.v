@@ -267,7 +267,7 @@ pub fn (spec BuiltinLogicExecutorSpec) build_executor(args []string, cfg config.
 		}
 		.socket_worker {
 			return SocketWorkerExecutor{
-				binary_http: os.getenv('VHTTPD_WORKER_HTTP_CODEC') != 'json'
+				binary_http: os.getenv('VHTTPD_WORKER_HTTP_CODEC') == 'binary-v2'
 			}
 		}
 		.php_cgi {

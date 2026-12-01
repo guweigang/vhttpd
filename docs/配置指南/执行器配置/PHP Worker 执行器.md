@@ -151,7 +151,7 @@ Server-->>Client : HTTP 响应
 
 ### 普通 HTTP 的二进制 IPC
 
-vhttpd 和 `vphp-worker` 一起升级后，普通 HTTP 默认使用二进制帧和 Unix socket 复用，启动时无需设置环境变量。连接仍由双方协商复用。需要连接旧版 Worker 时，在 vhttpd 进程环境设置 `VHTTPD_WORKER_HTTP_CODEC=json`。PHP 应用仍接收相同的请求数组。流式响应、上游计划及独立的 WebSocket、SSE、MCP 调用沿用已有帧格式。
+普通 HTTP 默认使用 JSON 帧，Unix socket 由双方协商复用。vhttpd 和 `vphp-worker` 均支持二进制协议时，可在 vhttpd 进程环境设置 `VHTTPD_WORKER_HTTP_CODEC=binary-v2` 启用二进制帧。PHP 应用仍接收相同的请求数组。流式响应、上游计划及独立的 WebSocket、SSE、MCP 调用沿用已有帧格式。
 
 现有 Unix socket 的 4 字节大端帧长度与 16 MiB 读取上限继续使用。普通 HTTP 的二进制帧载荷以 `VHW`、单字节版本 `2` 和一个标志字节开头，值 `1` 在请求中表示希望复用、在响应中表示确认复用，值 `0` 表示关闭连接。流式响应和错误响应结束后关闭连接。字符串和集合数量使用 4 字节大端无符号长度，字符串长度按字节计，映射按键、值顺序写入。
 
