@@ -94,6 +94,7 @@ mut:
 	wakeup_owner      ?&VjsxLaneWakeupOwner
 	session           ?&vjsx.RuntimeSession
 	module_binding    ?&vjsx.ScriptModule
+	http_dispatcher   ?vjsx.Value
 	request_ctx       InProcVjsxRequestContext
 	config_cache      ?&configcache.Cache
 	fast_cache        ?&VjsxLaneFastCache
@@ -110,6 +111,8 @@ fn (mut host VjsxLaneHost) destroy() {
 	host.config_cache = none
 	if owner := host.wakeup_owner { owner.retire() }
 	host.wakeup_owner = none
+	if dispatcher := host.http_dispatcher { dispatcher.free() }
+	host.http_dispatcher = none
 	// Module values depend on the session context: release them first.
 	if mut binding := host.module_binding {
 		if !binding.is_closed() { binding.close() }

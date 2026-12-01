@@ -201,6 +201,23 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 		}
 	}
 
+	defer {
+		if !owned_by_lane {
+			if mut binding := module_binding_ptr { binding.close() }
+		}
+	}
+	create_dispatcher := ctx.js_global('__vhttpd_create_http_dispatcher')
+	defer { create_dispatcher.free() }
+	http_exports := if binding := module_binding_ptr { binding.namespace()! } else { ctx.js_null() }
+	defer { http_exports.free() }
+	http_dispatcher := session.call(create_dispatcher, http_exports) or {
+		return error('inproc_vjsx_executor_http_dispatcher_bind_failed:${err.msg()}')
+	}
+	defer { if !owned_by_lane { http_dispatcher.free() } }
+	if !http_dispatcher.is_function() {
+		return error('inproc_vjsx_executor_http_dispatcher_bind_failed:expected a function')
+	}
+
 	mut fast_cache := VjsxLaneFastCache.new(ctx)
 	defer {
 		if !owned_by_lane {
@@ -221,6 +238,7 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 		wakeup_owner:      wake_owner
 		session:           session
 		module_binding:    module_binding_ptr
+		http_dispatcher:   http_dispatcher
 		config_cache:      config_cache
 		fast_cache:        fast_cache
 	}

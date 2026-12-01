@@ -1084,8 +1084,46 @@ class VhttpdContext {
   }
 }
 
-globalThis.__vhttpd_prepare_ctx = function(req, requestId, traceId) {
-  return new VhttpdContext(req, requestId, traceId);
+globalThis.__vhttpd_create_http_dispatcher = function(exportsValue) {
+  const aliases = ["handle", "http", "handleHttp", "handle_http"];
+  const call = Function.prototype.call.bind(Function.prototype.call);
+  return function(req, requestId) {
+    const ctx = new VhttpdContext(req, requestId, req.id);
+    let handler;
+    let receiver = null;
+    if (exportsValue) {
+      const entry = exportsValue.default;
+      if (typeof entry === "function") {
+        handler = entry;
+        receiver = exportsValue;
+      } else if (entry !== null && typeof entry === "object") {
+        for (const alias of aliases) {
+          if (!(alias in entry)) continue;
+          const method = entry[alias];
+          if (typeof method === "function") {
+            handler = method;
+            receiver = entry;
+            break;
+          }
+        }
+      }
+      if (!handler) {
+        for (const alias of aliases) {
+          const exported = exportsValue[alias];
+          if (typeof exported === "function") {
+            handler = exported;
+            receiver = exportsValue;
+            break;
+          }
+        }
+      }
+    }
+    if (!handler) handler = globalThis.__vhttpd_handle;
+    if (typeof handler !== "function") return undefined;
+    // Keep the context available to V if the actual QuickJS Promise
+    // completes without a response. Ordinary thenables stay ordinary values.
+    return [call(handler, receiver, ctx), ctx];
+  };
 };
 globalThis.__vhttpd_create_websocket_runtime = function(meta) {
   meta = meta && typeof meta === "object" ? meta : {};

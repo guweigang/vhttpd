@@ -142,16 +142,12 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	defer {
 		request_obj.free()
 	}
-	js_ctx := host.call_global('__vhttpd_prepare_ctx', request_obj, req.request_id, req.trace_id) or {
-		e.record_lane_error(lane.id, err.msg())
-		return error('inproc_vjsx_executor_ctx_create_failed:${err.msg()}')
-	}
-	defer {
-		js_ctx.free()
-	}
+	dispatcher := host.http_dispatcher or { return error('inproc_vjsx_executor_missing_handler') }
+	request_id := ctx.js_string(req.request_id)
+	defer { request_id.free() }
 	vjsx_started := time.sys_mono_now()
 	defer { if mut timing := req.timing { timing.vjsx_ns += time.sys_mono_now() - vjsx_started; timing.vjsx_observed = true } }
-	result := host.call_entry('http', js_ctx) or {
+	dispatch := host.call_handler(dispatcher, request_obj, request_id) or {
 		if err.msg() == 'inproc_vjsx_executor_missing_http_handler'
 			|| err.msg() == 'inproc_vjsx_executor_missing_handler' {
 			e.record_lane_error(lane.id, 'inproc_vjsx_executor_missing_handler')
@@ -160,6 +156,12 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 		e.record_lane_error(lane.id, err.msg())
 		return error('inproc_vjsx_executor_handler_failed:${err.msg()}')
 	}
+	defer { dispatch.free() }
+	if dispatch.is_undefined() {
+		e.record_lane_error(lane.id, 'inproc_vjsx_executor_missing_handler')
+		return error('inproc_vjsx_executor_missing_handler')
+	}
+	result := dispatch.get(0)
 	defer {
 		result.free()
 	}
@@ -179,9 +181,11 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	}
 	mut response := transport.WorkerResponse{}
 	if response_val.is_undefined() || response_val.is_null() {
+		js_ctx := dispatch.get(1)
 		fallback := js_ctx.get('response')
 		response = InProcVjsxResponseCodec.from_js_value_fast(fallback, req.request_id, host.fast_cache)
 		fallback.free()
+		js_ctx.free()
 	} else {
 		response = InProcVjsxResponseCodec.from_js_value_fast(response_val, req.request_id, host.fast_cache)
 	}
