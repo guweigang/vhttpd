@@ -2,7 +2,10 @@ module executor
 
 import upstream.transport
 
-pub struct SocketWorkerExecutor {}
+pub struct SocketWorkerExecutor {
+pub:
+	binary_http bool
+}
 
 pub fn (e SocketWorkerExecutor) model() LogicExecutorModel {
 	_ = e

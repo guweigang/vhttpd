@@ -9,6 +9,7 @@ use VHttpd\Attribute\Dispatchable;
 use VHttpd\PhpWorker\WebSocket\Connection;
 use VHttpd\Upstream\Plan;
 use VHttpd\Wire\FrameCodec;
+use VHttpd\Wire\WorkerHttpBinaryCodec;
 
 function parseSocketFromArgv(array $argv): string
 {
@@ -311,9 +312,14 @@ final class Server
     {
         $payload = [];
         $streamType = null;
+        $binaryHttp = false;
         try {
             do {
-                $payload = json_decode(self::readFrame($conn), true, 512, JSON_THROW_ON_ERROR);
+                $raw = self::readFrame($conn);
+                $binaryHttp = WorkerHttpBinaryCodec::matches($raw);
+                $payload = $binaryHttp
+                    ? WorkerHttpBinaryCodec::decodeRequest($raw)
+                    : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
                 if (!is_array($payload)) {
                     throw new \RuntimeException('worker payload must be a JSON object');
                 }
@@ -330,8 +336,8 @@ final class Server
                 self::writeJsonFrame($conn, $this->dispatchRequest($payload));
                 return;
             }
-            self::withStaticRequest(function () use ($conn, $payload, &$streamType): void {
-                $this->writeDispatchResponse($conn, $payload, $streamType);
+            self::withStaticRequest(function () use ($conn, $payload, &$streamType, $binaryHttp): void {
+                $this->writeDispatchResponse($conn, $payload, $streamType, $binaryHttp);
             });
         } catch (Throwable $e) {
             if ($streamType === null && str_contains($e->getMessage(), 'unexpected EOF')) {
@@ -361,7 +367,7 @@ final class Server
                         'error_class' => $e::class,
                     ]);
                 } else {
-                    self::writeJsonFrame($conn, self::errorResponse($e));
+                    self::writeHttpResponse($conn, self::errorResponse($e), $binaryHttp);
                 }
             } catch (Throwable) {
                 return;
@@ -370,7 +376,7 @@ final class Server
     }
 
     /** @param \Socket $conn */
-    private function writeDispatchResponse($conn, array $payload, ?string &$streamType): void
+    private function writeDispatchResponse($conn, array $payload, ?string &$streamType, bool $binaryHttp): void
     {
         $mode = $payload['mode'] ?? '';
         $result = $this->invoke($mode === 'stream' ? 'stream' : 'http', $payload, $payload);
@@ -386,10 +392,11 @@ final class Server
             self::writeStreamResponse($conn, $payload, $result, $streamType);
             return;
         }
-        $response = $mode === 'stream'
-            ? self::normalizeStreamDispatchResponse($payload, $result)
-            : self::normalizeResponse($payload, $result);
-        self::writeJsonFrame($conn, $response);
+        if ($mode === 'stream') {
+            self::writeJsonFrame($conn, self::normalizeStreamDispatchResponse($payload, $result));
+            return;
+        }
+        self::writeHttpResponse($conn, self::normalizeResponse($payload, $result), $binaryHttp);
     }
 
     /** @param \Socket $conn */
@@ -607,6 +614,16 @@ final class Server
     private static function writeJsonFrame($conn, array $payload): void
     {
         self::writeFrame($conn, json_encode($payload, JSON_THROW_ON_ERROR));
+    }
+
+    /** @param \Socket $conn */
+    private static function writeHttpResponse($conn, array $response, bool $binaryHttp): void
+    {
+        if ($binaryHttp && $response['status'] >= -2147483648 && $response['status'] <= 2147483647) {
+            self::writeFrame($conn, WorkerHttpBinaryCodec::encodeResponse($response));
+        } else {
+            self::writeJsonFrame($conn, $response);
+        }
     }
 
     private static function normalizeHeaders(mixed $headers): array

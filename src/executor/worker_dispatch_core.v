@@ -26,14 +26,23 @@ pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port 
 	if read_timeout > 0 {
 		conn.set_read_timeout(time.millisecond * read_timeout)
 	}
-	payload := transport.WorkerHttpRequestCodec.encode_request(req.method, req.path, req.req,
-		req.remote_addr, req.trace_id, req.request_id)
-	transport.WorkerFrameCodec.write(mut conn, payload) or {
-		return error(err.msg())
+	payload := if e.binary_http {
+		request := transport.WorkerHttpRequestCodec.request_payload(req.method, req.path, req.req,
+			req.remote_addr, req.trace_id, req.request_id)
+		transport.WorkerHttpBinaryCodec.encode_request(request)
+	} else {
+		transport.WorkerHttpRequestCodec.encode_request(req.method, req.path, req.req,
+			req.remote_addr, req.trace_id, req.request_id)
 	}
-	first_raw := transport.WorkerFrameCodec.read(mut conn) or {
-		return error(err.msg())
+	transport.WorkerFrameCodec.write(mut conn, payload)!
+	first_frame := transport.WorkerFrameCodec.read_bytes(mut conn)!
+	if e.binary_http && transport.WorkerHttpBinaryCodec.matches(first_frame) {
+		return HttpLogicDispatchOutcome{
+			kind: .response
+			response: transport.WorkerHttpBinaryCodec.decode_response(first_frame)!
+		}
 	}
+	first_raw := first_frame.bytestr()
 	if start := transport.WorkerStreamFrame.try_decode_start(first_raw) {
 		if !lease.retain_connection(conn) { return error('worker_request_lease_unavailable') }
 		transferred = true

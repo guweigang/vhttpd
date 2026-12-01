@@ -173,6 +173,12 @@ pub fn encode_worker_request(method string, path string, req http.Request, remot
 }
 
 pub fn WorkerHttpRequestCodec.encode_request(method string, path string, req http.Request, remote_addr string, trace_id string, req_id string) string {
+	payload := WorkerHttpRequestCodec.request_payload(method, path, req, remote_addr, trace_id,
+		req_id)
+	return json.encode(payload, escape_unicode: true, time_as_unix: true)
+}
+
+pub fn WorkerHttpRequestCodec.request_payload(method string, path string, req http.Request, remote_addr string, trace_id string, req_id string) WorkerRequestPayload {
 	normalized_path, query_string := WorkerHttpRequestCodec.normalize_request_target(path)
 	query := WorkerHttpRequestCodec.parse_query_map(query_string)
 	mut headers := WorkerHttpRequestCodec.header_map_from_request(req)
@@ -185,7 +191,7 @@ pub fn WorkerHttpRequestCodec.encode_request(method string, path string, req htt
 	host := server['host'] or { req.host }
 	port := server['port'] or { '' }
 	scheme := req.header.get(.x_forwarded_proto) or { 'http' }
-	return json.encode(WorkerRequestPayload{
+	return WorkerRequestPayload{
 		id:               trace_id
 		method:           method.to_upper()
 		path:             normalized_path
@@ -201,7 +207,7 @@ pub fn WorkerHttpRequestCodec.encode_request(method string, path string, req htt
 		attributes:       map[string]string{}
 		server:           server
 		uploaded_files:   []string{}
-	}, escape_unicode: true, time_as_unix: true)
+	}
 }
 
 // ── Stream / Upstream plan decoding ──

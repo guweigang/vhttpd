@@ -2,10 +2,7 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/../src/VHttpd/Wire/FrameCodec.php';
-require_once __DIR__ . '/../src/VHttpd/PhpWorker/StreamResponse.php';
-require_once __DIR__ . '/../src/VHttpd/PhpWorker/StreamApp.php';
-require_once __DIR__ . '/../src/VHttpd/PhpWorker/Server.php';
+require_once __DIR__ . '/../autoload.php';
 
 use VHttpd\PhpWorker\Server;
 use VHttpd\Wire\FrameCodec;
@@ -51,47 +48,52 @@ for ($i = 0; $i < 100 && !file_exists($socket); ++$i) {
     usleep(20_000);
 }
 
-$conn = @stream_socket_client('unix://' . $socket, $errno, $errstr, 1.0);
-if (!is_resource($conn)) {
-    pcntl_waitpid($pid, $status, WNOHANG);
-    fwrite(STDERR, "connect failed: {$errstr} ({$errno})\n");
-    exit(1);
+try {
+    $request = json_encode([
+        'id' => 'stream-1',
+        'method' => 'GET',
+        'path' => '/download',
+    ], JSON_THROW_ON_ERROR);
+    $fixture = file(dirname(__DIR__, 3) . '/tests/fixtures/worker-http-binary-v1.hex', FILE_IGNORE_NEW_LINES);
+    foreach ([$request, hex2bin($fixture[0])] as $payload) {
+        $conn = stream_socket_client('unix://' . $socket, $errno, $errstr, 1.0);
+        if (!is_resource($conn)) {
+            throw new RuntimeException("connect failed: {$errstr} ({$errno})");
+        }
+        try {
+            FrameCodec::write($conn, $payload);
+            $start = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
+            $chunk1 = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
+            $chunk2 = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
+            $end = json_decode(FrameCodec::read($conn), true, 512, JSON_THROW_ON_ERROR);
+        } finally {
+            fclose($conn);
+        }
+
+        assertSame('stream', $start['mode'] ?? null, 'start mode');
+        assertSame('start', $start['event'] ?? null, 'start event');
+        assertSame(200, $start['status'] ?? null, 'start status');
+        assertSame('text', $start['stream_type'] ?? null, 'start stream_type');
+        assertSame('stream', $start['headers']['x-test'] ?? null, 'start header');
+        assertSame('chunk', $chunk1['event'] ?? null, 'chunk1 event');
+        assertSame(base64_encode('he'), $chunk1['data_base64'] ?? null, 'chunk1 data');
+        assertSame('chunk', $chunk2['event'] ?? null, 'chunk2 event');
+        assertSame(base64_encode('llo'), $chunk2['data_base64'] ?? null, 'chunk2 data');
+        assertSame('end', $end['event'] ?? null, 'end event');
+    }
+} finally {
+    posix_kill($pid, SIGTERM);
+    pcntl_waitpid($pid, $status);
+    @unlink($socket);
+    @unlink($appFile);
 }
-
-FrameCodec::write($conn, json_encode([
-    'id' => 'stream-1',
-    'method' => 'GET',
-    'path' => '/download',
-], JSON_THROW_ON_ERROR));
-
-$start = json_decode(FrameCodec::read($conn), true);
-$chunk1 = json_decode(FrameCodec::read($conn), true);
-$chunk2 = json_decode(FrameCodec::read($conn), true);
-$end = json_decode(FrameCodec::read($conn), true);
-fclose($conn);
-
-posix_kill($pid, SIGTERM);
-pcntl_waitpid($pid, $status);
-@unlink($socket);
-@unlink($appFile);
-
-assertSame('stream', $start['mode'] ?? null, 'start mode');
-assertSame('start', $start['event'] ?? null, 'start event');
-assertSame(200, $start['status'] ?? null, 'start status');
-assertSame('text', $start['stream_type'] ?? null, 'start stream_type');
-assertSame('stream', $start['headers']['x-test'] ?? null, 'start header');
-assertSame('chunk', $chunk1['event'] ?? null, 'chunk1 event');
-assertSame(base64_encode('he'), $chunk1['data_base64'] ?? null, 'chunk1 data');
-assertSame('chunk', $chunk2['event'] ?? null, 'chunk2 event');
-assertSame(base64_encode('llo'), $chunk2['data_base64'] ?? null, 'chunk2 data');
-assertSame('end', $end['event'] ?? null, 'end event');
 
 echo "ok\n";
 
 function assertSame(mixed $expected, mixed $actual, string $label): void
 {
     if ($expected !== $actual) {
-        fwrite(STDERR, $label . " failed\nexpected: " . var_export($expected, true) . "\nactual: " . var_export($actual, true) . "\n");
-        exit(1);
+        throw new RuntimeException($label . "\nexpected: " . var_export($expected, true)
+            . "\nactual: " . var_export($actual, true));
     }
 }

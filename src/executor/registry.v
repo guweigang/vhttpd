@@ -266,7 +266,9 @@ pub fn (spec BuiltinLogicExecutorSpec) build_executor(args []string, cfg config.
 			return DisabledLogicExecutor{}
 		}
 		.socket_worker {
-			return SocketWorkerExecutor{}
+			return SocketWorkerExecutor{
+				binary_http: os.getenv('VHTTPD_WORKER_HTTP_CODEC') == 'binary-v1'
+			}
 		}
 		.php_cgi {
 			return PhpCgiExecutor{}
