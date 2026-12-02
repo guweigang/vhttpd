@@ -1,0 +1,15 @@
+{
+    "schema_version": 1,
+    "id": "5fe19cc6-70c8-49ca-9805-730934f38a24",
+    "name": "codexbot-app-ts",
+    "display_name": "codexbot-app-ts",
+    "version": "0.1.0",
+    "description": "",
+    "author": "",
+    "license": "",
+    "homepage": "",
+    "repository": "",
+    "keywords": [],
+    "icon": "",
+    "entry": "component.toml"
+}
