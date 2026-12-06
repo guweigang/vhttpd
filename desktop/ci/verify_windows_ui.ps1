@@ -414,7 +414,8 @@ function Assert-FormCaption([string]$caption,[string]$theme,[switch]$Heading) {
   # The current breadcrumb repeats the caption in a shorter native label.
   $label=@($label | Where-Object {
    $bounds=New-Object WorkbenchUiCheck+Rect
-   [WorkbenchUiCheck]::GetWindowRect($_,[ref]$bounds) -and ($bounds.Bottom-$bounds.Top) -gt 32
+   $frame=[WorkbenchUiCheck]::GetParent($_)
+   [WorkbenchUiCheck]::GetWindowRect($frame,[ref]$bounds) -and ($bounds.Bottom-$bounds.Top) -gt 32
   })
  }
  if ($label.Count -ne 1) {throw "Expected one visible label HWND on $theme form - $caption, found $($label.Count)"}
