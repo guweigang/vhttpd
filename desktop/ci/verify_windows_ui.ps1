@@ -493,6 +493,7 @@ if ($nativeLines -lt $logicalLines) {throw 'Native EDIT collapsed explicit descr
  Set-Content "$OutputDirectory/application-description-acceptance.json"
 Menu-Invoke (Menu-At 3) 'Relay'
 Invoke-WorkbenchButton '从已保存连接选择…'
+Invoke-WorkbenchButton '管理已保存连接…'
 Invoke-WorkbenchButton '+ 新建连接'
 Assert-FormLayout 'shared-relay' 4
 Invoke-WorkbenchButton '运行包'
@@ -502,7 +503,7 @@ $script:formChecks | ConvertTo-Json -Depth 4 | Set-Content "$OutputDirectory/for
 # Check the painted glyphs, since a centred label rectangle can still contain
 # text painted at its top. Borders are too light to count as caption ink.
 Menu-Invoke (Menu-At 5) '关于 vhttpd workbench'
-$caption = [WorkbenchUiCheck]::Find($window, '返回工作台', 'Static')
+$caption = [WorkbenchUiCheck]::Find($window, '← 返回工作台', 'Static')
 if ($caption -eq [IntPtr]::Zero) { throw 'About return caption missing' }
 $button = [WorkbenchUiCheck]::GetParent($caption)
 $bounds = New-Object WorkbenchUiCheck+Rect
@@ -533,7 +534,7 @@ try {
  if ($offset -gt $tolerance) { throw "About return text is not vertically centred: offset=$offset, tolerance=$tolerance" }
 } finally { $graphics.Dispose(); $bitmap.Dispose() }
 Save-Window $window 'about-return-vertical-centering'
-Invoke-WorkbenchButton '返回工作台'
+Invoke-WorkbenchButton '← 返回工作台'
 
 Menu-Invoke (Menu-At 5) '检查更新…'
 $updateBackgrounds=@()
@@ -571,6 +572,6 @@ $updateBackgrounds | ConvertTo-Json | Set-Content "$OutputDirectory/update-backg
 $view=Menu-At 3
 $appearance=[WorkbenchMenuCheck]::GetSubMenu($view,(Menu-Index $view '外观'))
 Menu-Invoke $appearance '浅色'
-Invoke-WorkbenchButton '返回工作台'
+Invoke-WorkbenchButton '← 返回工作台'
 
 if (!(Get-Content $env:VHTTPD_DESKTOP_CI_READY -Raw).Contains('CJK glyphs verified')) {throw 'Process-private font probe was not verified'}
