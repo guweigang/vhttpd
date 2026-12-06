@@ -19,7 +19,7 @@ mut:
 	mu         &sync.Mutex = sync.new_mutex()
 	rows       []string
 	events     chan string = chan string{cap: 32}
-	on_open    fn ()       = fn () {}
+	on_open    ?fn ()
 	gate_close bool
 	gate_mcp   bool
 	entered    chan bool = chan bool{cap: 1}
@@ -39,7 +39,9 @@ fn (e MultiRpcExecutor) dispatch_websocket_event(mut app executor.AppFacade, req
 	p.mu.@lock()
 	p.rows << '${e.label}:${req.event}'
 	p.mu.unlock()
-	if req.event == 'open' { p.on_open() }
+	if req.event == 'open' {
+		if on_open := p.on_open { on_open() }
+	}
 	if req.event == 'close' && p.gate_close {
 		p.entered <- true
 		_ := <-p.release
@@ -432,7 +434,7 @@ struct MultiRpcNativeExecutor {
 
 fn (e MultiRpcNativeExecutor) open_websocket_session(mut app executor.AppFacade, req executor.WebSocketSessionOpenRequest) !executor.WebSocketSessionOpenOutcome {
 	if !req.register_conn_fn(e.conn.sock.handle) { return error('session_stopping') }
-	e.probe.on_open()
+	if on_open := e.probe.on_open { on_open() }
 	return executor.WebSocketSessionOpenOutcome{ accepted: true, conn: e.conn }
 }
 
