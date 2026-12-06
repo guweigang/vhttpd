@@ -152,3 +152,66 @@ fn catalog_text(element ui2.Element) string {
 	for child in element.children { text += catalog_text(child) }
 	return text
 }
+
+fn test_picker_adds_to_current_stopped_environment_then_returns_to_relay() ! {
+	relay := host.SharedRelay{id:'ab'.repeat(12), relay_id:'edge', name:'Saved Hub', url:'ws://127.0.0.1:1234/relay'}
+	project := host.Project{name:'fixture',config_path:'/fixture/config.toml'}
+	mut app := Workshop{projects:[project], snapshot:host.Snapshot{project:project.config_path}, shared_relays:[relay]}
+	assert app.handle_workspace_event('workspace_relay_library')
+	assert app.shared_picker
+	tree := ui2.screen(workbench_colors.paper,relay_picker_view(&app,420))
+	ui2.validate_element_tree(tree)!
+	action := 'shared_attach_' + relay.id
+	assert !menu_button_enabled(tree, action)
+	config := app.relay_picker_list(ui2.rect(0, 0, 420, relay_picker_list_height))
+	row := ui2.list_row_action(ui2.searchable_list_list_id(config.id), relay.id)
+	assert app.handle_relay_picker_event(row)
+	assert app.relay_picker_selection.selected == [relay.id]
+	assert menu_button_enabled(ui2.screen(workbench_colors.paper, relay_picker_view(&app, 420)), action)
+	assert app.handle_shared_relay_event(action)
+	command := <-app.worker.commands
+	assert command.action == .attach_shared_relay
+	assert command.project == project && command.shared_relay == relay
+	command.attach_reply <- host.SharedRelayAttachResult{added:true}
+	app.poll_relay_attach()
+	assert !app.show_shared_relays && app.workspace_page == .relay
+	assert app.relay_attach_target == project.config_path
+	assert app.relay_attach_id == 'edge'
+}
+
+fn test_picker_search_excludes_websockets_and_tokens_and_clears_selection() ! {
+	native := host.SharedRelay{id: 'ab'.repeat(12), name: 'Saved Hub', relay_id: 'edge', url: 'wss://relay.example/path?token=url-secret', token: 'relay-secret'}
+	socket := host.SharedRelay{id: 'cd'.repeat(12), name: 'App socket', protocol: 'websocket'}
+	mut app := Workshop{shared_relays: [native, socket], relay_picker_selection: ui2.ListState{selected: [native.id]}}
+	config := app.relay_picker_list(ui2.rect(0, 0, 420, relay_picker_list_height))
+	assert config.items.map(it.id) == [native.id]
+	assert config.items[0].description.contains('relay.example')
+	assert !config.items[0].description.contains('secret')
+	field := ui2.searchable_list_field_id(config.id)
+	step := ui2.searchable_list_update(config, field, 'edge') or { return error('search event was not accepted') }
+	app.apply_relay_picker_step(config, step)
+	assert app.relay_picker_query == 'edge'
+	assert app.relay_picker_selection.selected.len == 0
+	results := ui2.searchable_list_results(app.relay_picker_list(config.frame))!
+	assert results[0].items.map(it.id) == [native.id]
+}
+
+fn test_picker_search_and_results_are_siblings_and_fit_small_catalogs() ! {
+	item := host.SharedRelay{id: 'ad'.repeat(12), name: 'Hub', relay_id: 'edge', url: 'wss://relay.example'}
+	project := host.Project{name: 'fixture', config_path: '/fixture/vhttpd.toml'}
+	mut app := Workshop{projects: [project], snapshot: host.Snapshot{project: project.config_path}, shared_relays: [item]}
+	for width in [420.0, 700.0] {
+		rows := relay_picker_view(&app, width)
+		root := ui2.screen(workbench_colors.paper, rows)
+		ui2.validate_element_tree(root)!
+		assert rows.all(it.id != relay_picker_list_id && it.key != 'divider')
+		search := rows.filter(it.key == 'search')[0]
+		results := rows.filter(it.id == ui2.searchable_list_list_id(relay_picker_list_id))[0]
+		assert search.frame.x == results.frame.x && search.frame.width == results.frame.width
+		assert results.frame.y == search.frame.y + search.frame.height + 8
+		assert results.frame.height < 100
+	}
+	app.relay_picker_query = 'unmatched'
+	rows := relay_picker_view(&app, 420)
+	assert catalog_text(ui2.screen(workbench_colors.paper, rows)).contains('没有匹配的连接')
+}

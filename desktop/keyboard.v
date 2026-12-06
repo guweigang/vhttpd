@@ -14,12 +14,27 @@ struct FocusTarget {
 	frame ui2.Rect
 }
 
+fn workbench_focus_outline(box ui2.BoxStyle, radius f64) ui2.BoxStyle {
+	return ui2.BoxStyle{
+		...box
+		radius: radius
+		border_color: workbench_colors.focus
+		border_left: 2
+		border_top: 2
+		border_right: 2
+		border_bottom: 2
+	}
+}
+
 // Follow the actual rendered tree, so hidden/disabled controls never trap Tab.
 fn collect_focus_targets(element ui2.Element, scroll string, x f64, y f64, mut targets []FocusTarget) {
-	if !element.enabled || element.hidden { return }
+	if !element.enabled || element.hidden || (element.kind == .button && element.accessibility_role == 'presentation') { return }
 	start := targets.len
 	if (element.id == sidebar_resize_id || element.kind in [.text_field, .text_area, .dropdown, .button, .checkbox] || (element.kind == .view && element.button_behavior)) && element.id != '' {
-		targets << FocusTarget{id: element.id, action: if element.action_id != '' { element.action_id } else { element.id }, choices: if element.kind == .dropdown { element.menu.map(it.title) } else { []string{} }, value: element.text, kind: if element.button_behavior { ui2.Kind.button } else { element.kind }, scroll: scroll, frame: ui2.rect(x + element.frame.x, y + element.frame.y, element.frame.width, element.frame.height)}
+		selected := element.accessibility_value == 'selected'
+			|| (element.accessibility_value == 'checked' && (element.accessibility_role == 'radio'
+				|| workbench_radio_focus_group(focus_selection_group(element.id))))
+		targets << FocusTarget{id: element.id, action: if element.action_id != '' { element.action_id } else { element.id }, selected: selected, choices: if element.kind == .dropdown { element.menu.map(it.title) } else { []string{} }, value: element.text, kind: if element.button_behavior { ui2.Kind.button } else { element.kind }, scroll: scroll, frame: ui2.rect(x + element.frame.x, y + element.frame.y, element.frame.width, element.frame.height)}
 	}
 	// Source declarations can put footer actions before header actions. Walk
 	// each container in visual order while retaining its column/list boundary.
@@ -52,6 +67,12 @@ fn collect_focus_targets(element ui2.Element, scroll string, x f64, y f64, mut t
 
 fn all_focus_targets(root ui2.Element) []FocusTarget {
 	mut targets := []FocusTarget{}
+	for child in root.children {
+		if child.id in [deployment_connection_modal_id, remote_connection_edit_modal_id, server_metrics_modal_id] {
+			collect_focus_targets(child, '', 0, 0, mut targets)
+			return targets
+		}
+	}
 	collect_focus_targets(root, '', 0, 0, mut targets)
 	return targets
 }
@@ -95,6 +116,21 @@ fn workbench_key(raw_key string) {
 	$if macos { if raw_key == 'escape' && C.vhttpd_workbench_menu_tracking() != 0 { return } }
 	key := if os.user_os() != 'macos' { raw_key.replace('ctrl+', 'cmd+') } else { raw_key }
 	mut app := unsafe { workshop }
+	if app.server_monitor_open() && key == 'escape' {
+		handle_event('server_metrics_close')
+		ui2.consume_key()
+		return
+	}
+	if app.remote_connection_edit_active() && key == 'escape' {
+		handle_event('remote_edit_cancel')
+		ui2.consume_key()
+		return
+	}
+	if app.component_deploy_connection_active() && key == 'escape' {
+		handle_event('component_deploy_connection_close')
+		ui2.consume_key()
+		return
+	}
 	if route_workbench_menu_key(key) { ui2.consume_key(); return }
 	if key in ['tab', 'shift+tab'] {
 		target := next_focus_target(focus_targets(build_window()), workbench_focused_id(), key == 'shift+tab') or { return }
@@ -114,7 +150,7 @@ fn workbench_key(raw_key string) {
 			if app.show_deployment { handle_event('deploy_close') }
 			else if app.new_project { handle_event('new_cancel') }
 			else if app.show_remote { handle_event('remote_close') }
-			else if app.show_runtime { handle_event('runtime_close') }
+			else if app.show_runtime { handle_event(if app.show_runtime_downloads { 'runtime_catalog_close' } else { 'runtime_close' }) }
 			else if app.show_shared_relays { handle_event('shared_close') }
 		}
 		'cmd+w' { if ui2.tray_visible() { hide_workbench_window() } else { handle_event('quit') } }
@@ -125,17 +161,26 @@ fn workbench_key(raw_key string) {
 // Lists use Up/Down; page tabs use Left/Right. Moving selection reuses the
 // same guarded event as a click and never activates destructive actions.
 fn focus_selection_group(id string) string {
-	for prefix in ['workspace_tab_', 'workspace_application_', 'project_', 'remote_select_', 'server_select_', 'shared_select_'] {
+	if id.starts_with(sidebar_environments_id + ':') { return sidebar_environments_id }
+	for prefix in ['workspace_tab_', 'workspace_source_tabs', 'runtime_channel_filter', 'runtime_release_', 'runtime_target_', 'server_runtime_choice_', 'history_select_', 'application_variable_pick_', 'shared_detail_tabs', 'server_metrics_tabs', 'new_template_', 'server_auth_choices:', 'remote_auth_choices:', 'shared_protocol_choices:', 'server_template_choices:', 'component_template_choices:', 'workspace_application_', 'project_', 'remote_select_', 'server_select_', 'shared_select_', 'deploy_local_', 'deploy_target_', 'component_deploy_server_', 'component_deploy_target_'] {
 		if id.starts_with(prefix) { return prefix }
 	}
 	return ''
 }
 
+fn workbench_radio_focus_group(group string) bool {
+	return group in ['new_template_', 'server_auth_choices:', 'remote_auth_choices:',
+		'shared_protocol_choices:', 'server_template_choices:', 'component_template_choices:']
+}
+
 fn next_selection_target(targets []FocusTarget, current string, key ui2.KeyCode) ?FocusTarget {
 	group := focus_selection_group(current)
 	if group == '' { return none }
-	horizontal := group == 'workspace_tab_'
-	if (horizontal && key !in [.left, .right, .home, .end]) || (!horizontal && key !in [.up, .down, .home, .end]) { return none }
+	horizontal := group in ['workspace_tab_', 'workspace_source_tabs', 'runtime_channel_filter', 'shared_detail_tabs']
+	arrows := if horizontal { [ui2.KeyCode.left, .right] } else if workbench_radio_focus_group(group) {
+		[ui2.KeyCode.up, .down, .left, .right]
+	} else { [ui2.KeyCode.up, .down] }
+	if key !in arrows && key !in [.home, .end] { return none }
 	members := targets.filter(focus_selection_group(it.id) == group && it.kind == .button)
 	if members.len == 0 { return none }
 	if key == .home { return members[0] }
@@ -179,6 +224,11 @@ fn workbench_physical_key(event ui2.KeyEvent) {
 	$if macos { if event.code == .escape && C.vhttpd_workbench_menu_tracking() != 0 { return } }
 	mut app := unsafe { workshop }
 	if app.sidebar_resize_key(event) { ui2.consume_key(); return }
+	if app.handle_relay_picker_key(event) {
+		ui2.consume_key()
+		ui2.refresh()
+		return
+	}
 	if app.environment_menu.open {
 		if step := ui2.dropdown_menu_key(app.environment_menu_items(), app.environment_menu, event) {
 			if step.chosen { app.reload_remote_profiles() }
@@ -215,9 +265,12 @@ fn workbench_physical_key(event ui2.KeyEvent) {
 			ui2.consume_key()
 			// Changing a runtime registration can stop the current local process.
 			// Arrows only move focus in those lists; Enter/Space explicitly opens
-			// the row. Page tabs and application details are presentation-only.
+			// the row. Page tabs, app details and template choices can update immediately.
 			group := focus_selection_group(target.id)
-			if target.id != workbench_focused_id() && group in ['workspace_tab_', 'workspace_application_'] { handle_event(target.action) }
+			if target.id != workbench_focused_id() && (workbench_radio_focus_group(group)
+				|| group in ['workspace_tab_', 'workspace_source_tabs', 'shared_detail_tabs', 'server_metrics_tabs', 'workspace_application_', 'runtime_release_']) {
+				handle_event(target.action)
+			}
 			focus_workbench_target(target)
 			ui2.refresh()
 			return
@@ -232,7 +285,7 @@ fn workbench_physical_key(event ui2.KeyEvent) {
 		for target in focus_targets(build_window()) {
 			if target.id != workbench_focused_id() || target.kind !in [.button, .checkbox] { continue }
 			ui2.consume_key()
-			handle_event(target.action)
+			handle_workbench_input(target.action)
 			for next in focus_targets(build_window()) { if next.id == target.id { focus_workbench_target(next); break } }
 			return
 		}
@@ -241,27 +294,18 @@ fn workbench_physical_key(event ui2.KeyEvent) {
 
 fn submit_active_form() {
 	app := unsafe { workshop }
-	ids := if app.new_project { ['new_submit'] }
+	ids := if workbench_focused_id() in ['application_variable_name', 'application_variable_value'] && app.workspace_page == .variables { ['application_variable_save'] }
+		else if app.component_deploy_connection_active() { ['server_connect'] }
+		else if app.remote_connection_edit_active() { ['remote_connect'] }
+		else if app.new_project { ['new_submit'] }
 		else if app.show_remote && app.show_servers { ['server_connect'] }
 		else if app.show_remote { ['remote_connect'] }
 		else if app.show_shared_relays { ['shared_save'] }
 		else { []string{} }
 	// Enter never accepts a host fingerprint, deletes a record, or deploys a runtime.
 	for target in focus_targets(build_window()) {
-		if target.id in ids { handle_event(target.action); return }
+		if target.id in ids { handle_workbench_input(target.action); return }
 	}
-}
-
-fn choice_button(id string, title string, x f64, y f64, width f64, selected bool, enabled bool) ui2.Element {
-	return painted_button(id, title, ui2.rect(x, y, width, 34), ui2.BoxStyle{
-		bg: if selected { workbench_colors.soft_accent } else { workbench_colors.paper }
-		radius: 6
-		border_color: if selected { workbench_colors.accent } else { workbench_colors.line }
-		border_left: 1
-		border_right: 1
-		border_top: 1
-		border_bottom: 1
-	}, if !enabled { workbench_colors.disabled_foreground } else if selected { workbench_colors.accent } else { workbench_colors.ink }, enabled, .center, 6)
 }
 
 // Retry only on the UI thread and only while the destination field remains on

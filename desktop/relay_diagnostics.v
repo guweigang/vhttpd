@@ -78,7 +78,7 @@ fn relay_monitor_elements(app &Workshop, width f64, y f64, relay_id string) []ui
 
 fn relay_monitor_view(app &Workshop, width f64) []ui2.Element {
 	mut result := [label('relay_page_title','Relay 运行状态与日志',0,26,width-120,24,workbench_colors.ink),
-		button('takeover_monitor_back','返回接管',width-100,26,100,false,true)]
+		back_button('takeover_monitor_back','返回接管',width-100,26,100,true)]
 	active := app.snapshot.takeover_status.known && app.snapshot.takeover_status.active
 	result << label('relay_takeover_summary', if active { '指定账号正在本地执行' } else if app.snapshot.takeover_status.known { '当前由远端执行' } else { '接管状态未确认，请返回接管页检查' },0,90,width-184,13,workbench_colors.ink)
 	if active { result << button('takeover_stop','结束本地接管',width-164,80,164,true,true) }

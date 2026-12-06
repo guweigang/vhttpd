@@ -31,10 +31,14 @@ pub:
 // Only query the authenticated instance owned by this manager. A transport,
 // validation or authentication failure must never clear a pending indication.
 fn check_config_status(admin_url string, token string, config_path string) ConfigStatus {
+	return check_config_status_with_timeout(admin_url, token, config_path, 600 * time.millisecond)
+}
+
+fn check_config_status_with_timeout(admin_url string, token string, config_path string, timeout time.Duration) ConfigStatus {
 	mut request := http.Request{
 		url: admin_url.replace('/admin/ui/', '/admin/runtime/plan/replacement') + '?config=' + urllib.query_escape(config_path)
-		read_timeout: 600 * time.millisecond
-		write_timeout: 600 * time.millisecond
+		read_timeout: timeout
+		write_timeout: timeout
 		max_retries: 1
 		allow_redirect: false
 		disable_connection_reuse: true

@@ -20,6 +20,7 @@ fn set_workbench_tray(icon string) {
 	ui2.set_tray(ui2.TrayConfig{
 		icon: icon
 		tooltip: 'vhttpd workbench'
+		primary_action: 'tray:open'
 		menu: workbench_tray_menu(!app.creating)
 	})
 }

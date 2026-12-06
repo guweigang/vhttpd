@@ -92,11 +92,15 @@ pub fn save_shared_relays(items []SharedRelay) ! {
 // Import creates an independent unbound agent. The existing project changeset
 // path owns validation, publication, source conflicts and effectiveness.
 pub fn shared_relay_toml(r SharedRelay, relay_id string, node_id string) !string {
+	return shared_relay_agent_toml(r, relay_id, node_id, false)
+}
+
+fn shared_relay_agent_toml(r SharedRelay, relay_id string, node_id string, autostart bool) !string {
 	r.validate()!
 	if !r.is_native() {return error('WebSocket 应用连接不能作为 vhttpd Relay 导入。')}
 	if relay_id != r.relay_id { return error('项目 Relay ID 必须与远端 Hub 一致。') }
 	if !relay_id.bytes().all(it.is_letter() || it.is_digit() || it in [`-`, `_`]) || relay_id == '' {
 		return error('Relay ID 无效。')
 	}
-	return '\n[relays.${relay_id}]\nmode = "agent"\ncarrier = "websocket"\nurl = ${json.encode(r.url)}\nnode_id = ${json.encode(node_id)}\ntoken = ${json.encode(r.token)}\nautostart = false\n'
+	return '\n[relays.${relay_id}]\nmode = "agent"\ncarrier = "websocket"\nurl = ${json.encode(r.url)}\nnode_id = ${json.encode(node_id)}\ntoken = ${json.encode(r.token)}\nautostart = ${autostart}\n'
 }

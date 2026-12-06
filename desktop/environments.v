@@ -103,6 +103,13 @@ fn (app &Workshop) environment_version_label() string {
 }
 
 fn (mut app Workshop) set_environment(id string) {
+	app.workspace_server_return_id = ''
+	app.remote_edit_return_id = ''
+	app.remote_instances_return_to_servers = false
+	app.component_variable_values.clear()
+	if app.component_deploy { app.remote_password = '' }
+	app.component_deploy = false
+	app.component_deploy_connection_open = false
 	app.show_component_install = false
 	app.environment_id = id
 	app.reset_workspace()
@@ -114,7 +121,12 @@ fn (mut app Workshop) set_environment(id string) {
 fn (mut app Workshop) select_remote_profile(p host.RemoteProfile) {
 	app.set_environment(profile_environment(p))
 	app.environment_runtime_selection[app.environment_id] = p.id
+	app.load_remote_profile_form(p)
+}
+
+fn (mut app Workshop) load_remote_profile_form(p host.RemoteProfile) {
 	app.remote_edit_connection = false
+	app.remote_edit_return_id = ''
 	app.remote_id = p.id
 	app.remote_server_id = p.server_id
 	app.remote_name = p.name

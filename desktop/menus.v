@@ -9,10 +9,14 @@ fn menu_row(action string, title string, enabled bool, shortcut string) ui2.Menu
 	return ui2.MenuItem{id: 'menu:' + action, title: title, enabled: enabled, shortcut: shortcut}
 }
 
-fn (app &Workshop) can_new_or_import() bool {
-	return if app.environment_id != '' { !app.server_busy && !app.remote_snapshot.busy } else {
-		!app.new_project && !app.runtime_busy && app.snapshot.pid == 0 && app.snapshot.phase !in [.starting, .stopping]
+fn (app &Workshop) can_open_new_project() bool {
+	return !app.creating && if app.environment_id != '' { !app.server_busy && !app.remote_snapshot.busy } else {
+		!app.runtime_busy && app.snapshot.pid == 0 && app.snapshot.phase !in [.starting, .stopping]
 	}
+}
+
+fn (app &Workshop) can_import_project() bool {
+	return !app.new_project && app.can_open_new_project()
 }
 
 fn (app &Workshop) local_command_enabled(action string) bool {
@@ -90,8 +94,8 @@ fn (app &Workshop) workbench_menus(root ui2.Element) []ui2.Menu {
 	can_remote := available && !app.server_busy && !app.remote_snapshot.busy && selected != ''
 	can_view := available && !app.new_project && selected != ''
 	mut file_items := [
-		menu_row('new', '新建运行环境…', available && app.can_new_or_import(), 'cmd+n'),
-		menu_row('import', if local { '导入运行配置…' } else { '导入远端运行环境…' }, available && app.can_new_or_import(), 'cmd+o'),
+		menu_row('new', '新建运行环境…', available && app.can_open_new_project(), 'cmd+n'),
+		menu_row('import', if local { '导入运行配置…' } else { '导入远端运行环境…' }, available && app.can_import_project(), 'cmd+o'),
 		ui2.menu_separator(),
 		menu_row('folder', '打开工程目录', app.local_command_enabled('folder'), ''),
 		menu_row('deploy_open', '部署工程到远端…', app.local_command_enabled('deploy_open'), ''),
@@ -207,6 +211,8 @@ fn (mut app Workshop) menu_workspace_page(action string) {
 fn handle_workbench_menu(event string) bool {
 	if !event.starts_with('menu:') { return false }
 	mut app := unsafe { workshop }
+	if (app.component_deploy_connection_active() || app.remote_connection_edit_active() || app.server_monitor_open())
+		&& !event.starts_with('menu:edit_') && event != 'menu:quit' { return true }
 	menus := app.workbench_menus(build_window())
 	mut allowed := false
 	for menu in menus { if item := menu_find(menu.items, event) { allowed = item.enabled; break } }

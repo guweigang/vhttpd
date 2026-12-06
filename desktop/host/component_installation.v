@@ -1,6 +1,7 @@
 module host
 
 import app_bundle
+import app_variables
 import crypto.sha256
 import encoding.base64
 import os
@@ -34,9 +35,12 @@ pub fn (mut m Manager) preview_component_target(source Project, component string
  m.preview_component_mode(source,component,installation_id,[])!
 }
 
+pub const component_target_missing = '目标运行环境的配置文件不存在。请导入移动后的配置，或新建运行环境后再安装。'
+
 pub fn (mut m Manager) preview_component_mode(source Project, component string, installation_id string, adopt_engines []string) ! {
 	m.component_preview = ApplicationDeploymentPreview{}
 	m.pending_component = none
+	if !os.is_file(m.project.config_path) { return error(component_target_missing) }
 	if m.phase in [.starting, .stopping] { return error('请等待运行环境操作完成。') }
 	id := new_remote_id()!
 	p := if adopt_engines.len > 0 {app_bundle.collect_component_adoption(source.workdir,source.config_path,id,component,adopt_engines)!} else if installation_id == '' { app_bundle.collect_component(source.workdir, source.config_path, id, component)! } else { app_bundle.collect_component_update(source.workdir, source.config_path, id, component,installation_id)! }
@@ -74,11 +78,19 @@ pub fn (mut m Manager) preview_component_mode(source Project, component string, 
 			size:   base64.decode(file.data).len
 		}
 	}
+	installation := app_bundle.payload_installation(composed)!
+	missing_variables := if installation.app_id == '' { []string{} } else {
+		app_variables.missing_requirements(m.project.config_path, app_bundle.ApplicationIdentity{
+			app_id: installation.app_id, installation_id: installation.id
+		}, app_bundle.component_manifest(p)!)!
+	}
 	m.pending_component = PendingComponent{ adopt_engines:adopt_engines.clone(), installation_id:installation_id, source: source, component: component, fingerprint: p.fingerprint, payload: composed, before: before }
 	m.component_preview = ApplicationDeploymentPreview{
 		id:          id
+		installation: installation
 		config_path: m.project.config_path
 		files:       views
+		missing_variables: missing_variables
 		preserved:   [
 			'environment',
 			'resources',
@@ -156,18 +168,20 @@ fn component_write(path string, bytes []u8, mode int) ! {
 	}
 }
 
-pub fn (mut m Manager) install_component(preview string, binary string) ! {
+pub fn (mut m Manager) install_component(preview string, binary string, inputs ...map[string]string) ! {
+	values := if inputs.len > 0 { inputs[0] } else { map[string]string{} }
+	if !os.is_file(m.project.config_path) { return error(component_target_missing) }
 	if isnil(m.process) {
 		info := inspect_project(m.project)!
 		mut guard := net.listen_tcp(.ip, '${url_host(info.admin_host)}:${info.admin_port}') or { return error('该运行环境的管理端口正在使用，不能作为停止环境安装。请先通过拥有它的进程管理入口处理。') }
 		defer { guard.close() or {} }
-		m.apply_component(preview, binary)!
+		m.apply_component(preview, binary, values)!
 		return
 	}
-	m.apply_component(preview, binary)!
+	m.apply_component(preview, binary, values)!
 }
 
-fn (mut m Manager) apply_component(preview string, binary string) ! {
+fn (mut m Manager) apply_component(preview string, binary string, values map[string]string) ! {
 	p := m.pending_component or { return error('请先预览应用安装。') }
 	if preview != m.component_preview.id || m.component_preview.config_path != m.project.config_path {
 		return error('安装目标已变化，请重新预览。')
@@ -185,6 +199,10 @@ fn (mut m Manager) apply_component(preview string, binary string) ! {
 	os.mkdir(lock_dir, mode: 0o700) or { return error('另一运行环境操作正在进行，请稍后重试。') }
 	defer { os.rmdir(lock_dir) or {} }
 	component_verify_before(p.before)!
+	provision := app_variables.prepare_deployment(m.project.config_path, app_bundle.payload_installation(composed)!,
+		app_bundle.component_manifest(current)!, preview, m.component_preview.missing_variables, values) or {
+		return error(component_variable_hint(err.msg()))
+	}
 	was_running := !isnil(m.process)
 	project := m.project
 	if was_running { m.installation_stop()! }
@@ -202,7 +220,10 @@ fn (mut m Manager) apply_component(preview string, binary string) ! {
 		m.component_preview = ApplicationDeploymentPreview{}
 	}
 	mut failure := ''
+	provision.apply() or { failure = component_variable_hint(err.msg()) }
+	provision_applied := failure == ''
 	for i, file in p.payload.files {
+		if failure != '' { break }
 		before := p.before[i]
 		component_verify_before([before]) or {
 			failure = err.msg()
@@ -234,6 +255,8 @@ fn (mut m Manager) apply_component(preview string, binary string) ! {
 	installed = failure == ''
 	if !installed {
 		if !isnil(m.process) { m.installation_stop()! }
+		mut variables_restored := true
+		if provision_applied { provision.rollback() or { variables_restored = false } }
 		changed.reverse_in_place()
 		for i in changed {
 			before := p.before[i]
@@ -260,6 +283,7 @@ fn (mut m Manager) apply_component(preview string, binary string) ! {
 			m.start(project, binary)!
 			m.installation_ready()!
 		}
+		if !variables_restored { return error('已恢复原应用，应用变量恢复失败。') }
 		return error('安装失败，原配置与应用已恢复：' + failure)
 	}
 	record := app_bundle.read_installation(os.dir(project.config_path),p.component) or { app_bundle.Installation{} }

@@ -61,6 +61,13 @@ fn test_binding_persists_only_confirmed_deployments_and_never_matches_names() ! 
  assert targets[0].key() == b.installation_id+'/alpha'
 	assert targets[0].binding.installation_id == b.installation_id
 	assert targets[0].local_engine == 'alpha'
+ validate_takeover_application_selection(environment.config_path,TakeoverSelection{application_id:b.app_id,installation_id:b.installation_id,component:b.component,local_engine_id:'alpha'})!
+ for wrong in [TakeoverSelection{application_id:b.app_id,installation_id:b.installation_id,component:b.component,local_engine_id:'other'},TakeoverSelection{application_id:b.app_id,installation_id:'wrong-copy',component:b.component,local_engine_id:'alpha'}] {
+  mut rejected_scope := false
+  validate_takeover_application_selection(environment.config_path,wrong) or {rejected_scope=true}
+  assert rejected_scope
+ }
+
 	// A source whose name matches but UUID differs cannot acquire this target.
 	other_env := create_project(CreateProjectOptions{name:'other-env',parent_dir:root,template:'environment'})!
  manager.select_project(other_env)!

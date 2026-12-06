@@ -38,6 +38,8 @@ fn configure_workbench_fonts() ! {
 }
 
 fn workbench_font_layout(element ui2.Element) ui2.Element {
+	// ui2 measures the plot labels with its own typography when placing them.
+	if server_metrics_plot(element.id) { return element }
 	mut children := []ui2.Element{cap: element.children.len}
 	for child in element.children { children << workbench_font_layout(child) }
 	mut family := if element.text_style.font_family in ['Menlo', 'Consolas', 'monospace', 'mono',

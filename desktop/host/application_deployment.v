@@ -1,6 +1,8 @@
 module host
 
 import app_bundle
+import app_meta
+import app_variables
 import crypto.sha256
 import encoding.base64
 import json2 as json
@@ -23,7 +25,11 @@ fn (mut s ServerSession) discard_deployment() ! {
 	s.state = ServerSnapshot{ ...s.state, deployment_preview: ApplicationDeploymentPreview{}, mcp_release_preview: McpReleasePreview{} }
 }
 
-fn (mut s ServerSession) prepare_application(command ServerCommand) ! {
+fn (mut s ServerSession) prepare_application(input ServerCommand) ! {
+	mut command := input
+	if command.resolve_target_installation && command.server.id != s.server.id {
+		return error('部署目标发生变化，请重新预览。')
+	}
 	s.inspect()!
 	if s.state.upgrades.any(!it.finished()) || s.state.deployments.any(!it.finished()) {
 		return error('远端正在升级或部署，请等待操作完成。')
@@ -41,9 +47,13 @@ fn (mut s ServerSession) prepare_application(command ServerCommand) ! {
 	}
 	if command.component_id != '' {
 		version := s.shell(shell_quote(runtime.path + '/vhttpd') + ' --workbench-component-version', 8000) or { return error('请先升级目标运行包，以支持独立应用安装。') }
-		if version.trim_space() !in ['1','2','3'] { return error('独立应用安装协议不兼容。') }
-        if command.adopt_engines.len > 0 && version.trim_space() != '3' {return error('旧应用身份迁移需要新版运行包，请先升级运行环境。')}
-        if (command.target_installation_id != '' || os.exists(os.join_path(command.local_project.workdir,'app.json'))) && version.trim_space() !in ['2','3'] { return error('应用身份与更新部署需要新版运行包，请先升级目标运行环境。') }
+		if version.trim_space() !in ['1','2','3','4'] { return error('独立应用安装协议不兼容。') }
+        if command.adopt_engines.len > 0 && version.trim_space() !in ['3','4'] {return error('旧应用身份迁移需要新版运行包，请先升级运行环境。')}
+        if (command.target_installation_id != '' || os.exists(os.join_path(command.local_project.workdir,'app.json'))) && version.trim_space() !in ['2','3','4'] { return error('应用身份与更新部署需要新版运行包，请先升级目标运行环境。') }
+		manifest := app_meta.read(command.local_project.workdir) or { app_meta.Manifest{} }
+		if manifest.variables.len > 0 && version.trim_space() != '4' {
+			return error('目标运行包需要升级后才能部署声明了变量的应用。')
+		}
 	}
 	s.discard_deployment()!
 	mut manager := &RemoteManager{}
@@ -58,6 +68,15 @@ fn (mut s ServerSession) prepare_application(command ServerCommand) ! {
 	instance := json.decode[RemoteInstance](manager.request(.get, '/admin/workbench/instance', '')!.body)!
 	if !instance.ready || !instance.manual_restart || instance.disk_revision == '' || instance.disk_revision != instance.effective_revision {
 		return error('请先让目标实例业务就绪、配置全部生效，再部署应用。')
+	}
+	if command.resolve_target_installation {
+		meta := app_meta.read(command.local_project.workdir)!
+		if meta.id != command.deployment_source_app_id { return error('application_binding_mismatch') }
+		response := manager.request(.get, '/admin/apps', '')!
+		if response.status_code != 200 { return error('无法读取目标运行环境的应用列表。') }
+		inventory := json.decode[ApplicationsResponse](response.body)!
+		installation_id := target_deployment_installation(inventory.apps, command.component_id, meta.id)!
+		command = ServerCommand{...command, target_installation_id: installation_id}
 	}
 	id := new_remote_id()!
 	dir := os.join_path(os.dir(p.config_path), '.desktop-deployments', id)
@@ -140,10 +159,16 @@ fn (mut s ServerSession) deploy_application(command ServerCommand) ! {
 			return error('stale_release_plan: prepare again')
 		}
 	}
+	app_variables.validate_deployment_input(s.state.deployment_preview.missing_variables, command.deployment_variables) or {
+		return error(component_variable_hint(err.msg()))
+	}
 	runtime := select_remote_runtime(s.state.runtimes, r.runtime_id)!
 	dir := os.join_path(os.dir(r.config_path), '.desktop-deployments', r.id)
 	status := ApplicationDeploymentStatus{ id: r.id, config_path: r.config_path, phase: 'validating' }
-	script := 'set -eu\numask 077\nstatus=' + shell_quote(base64.encode_str(json.encode(status))) + '\nproject=' + shell_quote(os.dir(r.config_path)) + '\nid=' + shell_quote(r.id) + '\ndir=' + shell_quote(dir) + '\nrequest=' + shell_quote(base64.encode_str(json.encode(r))) + '\nbinary=' + shell_quote(runtime.path + '/vhttpd') + '\n' + $embed_file('remote_scripts/deploy.sh').to_string()
+	script := 'set -eu\numask 077\nstatus=' + shell_quote(base64.encode_str(json.encode(status))) + '\nproject=' + shell_quote(os.dir(r.config_path)) + '\nid=' + shell_quote(r.id) + '\ndir=' + shell_quote(dir) + '\nrequest=' + shell_quote(base64.encode_str(json.encode(r))) + '\nbinary=' + shell_quote(runtime.path + '/vhttpd') + '\n' + (if command.deployment_variables.len == 0 { '' } else { 'variables=' + shell_quote(base64.encode_str(json.encode(command.deployment_variables))) + '\n' }) + $embed_file('remote_scripts/deploy.sh').to_string()
+	if script.len > 16000 && command.deployment_variables.len > 0 {
+		return error(component_variable_hint('application_variables_required'))
+	}
 	installation := s.state.deployment_preview.installation
  if installation.id != '' {
   profiles := s.state.projects.filter(it.config_path == r.config_path)
@@ -201,6 +226,7 @@ pub fn application_deployment_title(status ApplicationDeploymentStatus) string {
 }
 
 pub fn application_deployment_hint(reason string) string {
+	if reason.starts_with('application_variables_') { return component_variable_hint(reason) }
 	return match reason {
 		'' { '' }
 		'project_root_required' {
@@ -249,4 +275,30 @@ fn deployment_payload_target(project Project, id string, component string, insta
   return app_bundle.collect_component_update(project.workdir,project.config_path,id,component,installation_id)!
  }
  return deployment_payload(project,id,component)
+}
+
+
+pub fn component_variable_hint(reason string) string {
+	return match reason {
+		'application_variables_required' { '请填写全部必填变量，变量内容合计不得超过 8 KB。' }
+		'application_variables_target_changed' { '目标应用的变量配置已变化，请重新生成部署预览。' }
+		'application_variables_rollback_failed' { '部署失败，无法恢复应用变量。' }
+		else { '无法保存目标应用变量，请检查运行目录权限。' }
+	}
+}
+
+
+fn target_deployment_installation(apps []RuntimeApplication, component string, app_id string) !string {
+	mut installation_id := ''
+	for target in apps {
+		if target.identity.component != component { continue }
+		if target.identity.app_id != app_id || target.identity.installation_id == '' || target.identity_error != '' {
+			return error('目标环境已有其他应用占用这个安装目录，请选择另一个目录。')
+		}
+		if installation_id != '' && installation_id != target.identity.installation_id {
+			return error('application_binding_ambiguous')
+		}
+		installation_id = target.identity.installation_id
+	}
+	return installation_id
 }

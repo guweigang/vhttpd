@@ -43,7 +43,7 @@ fn test_relay_overview_exposes_takeover_before_local_start() ! {
  mut app := Workshop{projects:[host.Project{name:'bodytest'}],workspace_page:.relay}
  root := ui2.screen(workbench_colors.paper,runtime_workspace_view(mut app,488,740))
  ui2.validate_element_tree(root)!
- assert menu_button_enabled(root,'takeover_open')
+ assert menu_button_enabled(root,'workspace_go_applications')
 }
 
 fn test_catalog_results_remain_scoped_to_connection_and_location() ! {

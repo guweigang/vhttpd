@@ -58,7 +58,7 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 			y += 40
 		}
 	} else {
-		rows << button('runtime_create_back', '← 返回版本切换', 0, y, 160, false, !busy)
+		rows << back_button('runtime_create_back', '返回版本切换', 0, y, 160, !busy)
 		y += 54
 	}
 	rows << label('server_runtime_list_heading', if app.runtime_create_open {
@@ -68,7 +68,7 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 	}, 0, y, width - 80, 15, workbench_colors.ink)
 	rows << button('server_refresh', '刷新', width - 72, y - 6, 72, false, !busy)
 	y += 34
-	mut packages := []ui2.Element{}
+	mut packages := []ui2.ListItem{}
 	current_id := if !app.runtime_create_open && selected.len == 1 {
 		selected[0].runtime_id
 	} else {
@@ -76,8 +76,7 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 	}
 	mut runtimes := state.runtimes.filter(it.id == current_id)
 	runtimes << state.runtimes.filter(it.id != current_id)
-	for i, runtime in runtimes {
-		chosen := app.selected_server_runtime() == runtime.id
+	for runtime in runtimes {
 		current := !app.runtime_create_open && selected.len == 1 && selected[0].runtime_id == runtime.id
 		users := state.projects.filter(it.runtime_id == runtime.id).map(it.name)
 		meta := if current {
@@ -87,41 +86,28 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 		} else {
 			ui_text('尚无运行环境使用')
 		}
-		packages << ui2.view('runtime_package_row_' + runtime.id, ui2.rect(0, f64(i) * 72, width - 12, 64), ui2.BoxStyle{
-			bg:           if chosen {
-				workbench_colors.soft_accent
-			} else {
-				workbench_colors.sidebar
-			}
-			radius:       6
-			border_color: workbench_colors.accent
-			border_left:  if chosen { 3.0 } else { 0.0 }
-		}, [
-			label('runtime_package_name_' + runtime.id, (if chosen { '已选择 · ' } else { '' }) + runtime.label(), 12, 8, width - 38, 13, workbench_colors.ink),
-			label('runtime_users_' + runtime.id, meta, 12, 35, width - 38, 11, workbench_colors.muted),
-			ui2.Element{
-				...ui2.button('server_runtime_choice_' + runtime.id, '', ui2.rect(0, 0, width - 12, 64), ui2.BoxStyle{ transparent: true }, ui2.TextStyle{})
-				enabled:             !busy
-				accessibility_label: runtime.label() + ' · ' + meta + if chosen {
-					ui_text(' · 已选择')
-				} else {
-					ui_text(' · 点击选择')
-				}
-			},
-		])
-	}
-	list_height := if packages.len == 0 {
-		48.0
-	} else if packages.len < 4 {
-		f64(packages.len) * 72
-	} else {
-		228.0
+		packages << ui2.ListItem{
+			id: 'server_runtime_choice_' + runtime.id
+			title: runtime.label()
+			description: meta
+			enabled: !busy
+		}
 	}
 	if packages.len == 0 {
-		packages << label('runtime_empty_library', '尚未安装运行包，请先下载或从本地安装。', 12, 14, width - 24, 12, workbench_colors.muted)
+		rows << label('runtime_empty_library', '尚未安装运行包，请先下载或从本地安装。', 12, y + 14, width - 24, 12, workbench_colors.muted)
+		y += 68
+	} else {
+		height := workbench_item_list_height(packages, 228)
+		if list := workbench_item_list('workbench_list_installed_packages', ui_text('运行包'),
+			ui2.rect(0, y, width, height), packages, 'server_runtime_choice_' + app.selected_server_runtime()) {
+			rows << list
+			y += height + 20
+		}
 	}
-	rows << ui2.scroll('runtime_package_library', ui2.rect(0, y, width, list_height), workbench_colors.paper, packages)
-	y += list_height + 20
+ removable := state.runtimes.any(it.id == app.selected_server_runtime() && it.id != 'legacy') && !state.projects.any(it.runtime_id == app.selected_server_runtime())
+ rows << button('remove_remote_runtime_'+app.selected_server_runtime(),'移除所选未使用版本…',0,y,width,false,removable && !busy && !app.removal_busy())
+ y += 54
+
 	if app.runtime_create_open {
 		rows << runtime_create_form(app, width, y)
 		y = elements_height(rows)
@@ -162,12 +148,8 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 		}
 		history := state.upgrades.filter(it.finished() && it.config_path == selected[0].config_path)
 		if history.len > 0 {
-			rows << button('runtime_history_toggle', (if app.runtime_history_open {
-				'收起'
-			} else {
-				'查看'
-			}) + '历史切换记录（${history.len}）', 0, y, width, false, true)
-			y += 48
+			mut records := []ui2.Element{}
+			mut record_y := 10.0
 			if app.runtime_history_open {
 				for upgrade in history {
 					result := if upgrade.phase == 'completed' {
@@ -177,11 +159,24 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 					} else {
 						'该次切换未完成'
 					}
-					rows << ui2.label('upgrade_status_' + upgrade.id, '历史记录 · ' + selected[0].name + ' · ' + ui_text(result) + '\n' + app.runtime_label(upgrade.previous_id) + ' → ' + app.runtime_label(upgrade.target_id), ui2.rect(0, y, width, 72), ui2.TextStyle{ size: 12, color: workbench_colors.muted, lines: 3 })
-					y += 82
-					rows << ui2.label('upgrade_log_' + upgrade.id, '该次操作日志：' + upgrade.config_path.all_before_last('/') + '/.desktop-upgrades/' + upgrade.id + '/runtime.log', ui2.rect(0, y, width, 56), ui2.TextStyle{ size: 11, color: workbench_colors.muted, lines: 3 })
-					y += 68
+					records << ui2.label('upgrade_status_' + upgrade.id, '历史记录 · ' + selected[0].name + ' · ' + ui_text(result) + '\n' + app.runtime_label(upgrade.previous_id) + ' → ' + app.runtime_label(upgrade.target_id), ui2.rect(0, record_y, width, 72), ui2.TextStyle{ size: 12, color: workbench_colors.muted, lines: 3 })
+					record_y += 82
+					records << ui2.label('upgrade_log_' + upgrade.id, '该次操作日志：' + upgrade.config_path.all_before_last('/') + '/.desktop-upgrades/' + upgrade.id + '/runtime.log', ui2.rect(0, record_y, width, 56), ui2.TextStyle{ size: 11, color: workbench_colors.muted, lines: 3 })
+					record_y += 68
 				}
+			}
+			height := ui2.component_metrics(.medium).height + if app.runtime_history_open { record_y } else { 0.0 }
+			if disclosure := ui2.collapsible(ui2.CollapsibleConfig{
+				id: 'runtime_history'
+				frame: ui2.rect(0, y, width, height)
+				title: ui_text('历史切换记录（${history.len}）')
+				open: app.runtime_history_open
+				action_id: 'runtime_history_toggle'
+				children: records
+				theme: workbench_component_theme
+			}) {
+				rows << disclosure
+				y += height + 16
 			}
 		}
 	}
@@ -199,7 +194,22 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 		}, result.message, ui2.rect(0, y, width, 104), if result.error { 'warning' } else { 'info' })
 		y += 120
 	} else if busy {
-		rows << label('runtime_operation_busy', '正在处理当前请求，请稍候…', 0, y, width, 12, workbench_colors.muted)
+		installing := app.server_busy && app.runtime_operation_sequence == app.server_sequence
+			&& app.runtime_operation_server == state.server_id && app.runtime_operation_install
+		if installing {
+			text := if app.runtime_selected_tag != '' {
+				'正在下载并校验远端运行包…'
+			} else {
+				'正在准备并校验远端运行包…'
+			}
+			if spinner := workbench_loading('runtime_remote_loading', text,
+				ui2.rect(0, y + 4, 20, 20), workbench_colors.paper) {
+				rows << spinner
+			}
+			rows << label('runtime_operation_busy', text, 28, y, width - 28, 12, workbench_colors.muted)
+		} else {
+			rows << label('runtime_operation_busy', '正在处理当前请求，请稍候…', 0, y, width, 12, workbench_colors.muted)
+		}
 		y += 40
 	}
 	if !app.runtime_create_open {
@@ -217,11 +227,21 @@ fn runtime_create_form(app &Workshop, width f64, top f64) []ui2.Element {
 	y += 38
 	rows << input('server_instance_name', app.server_instance_name, '运行环境名称', 0, y, width, editable)
 	y += 51
-	rows << choice_button('server_template_environment', '仅基础环境（推荐）', 0, y, width, app.server_template == 2, editable)
-	y += 44
-	rows << choice_button('server_template_http', 'HTTP 入门', 0, y, (width - 12) / 2, app.server_template == 0, editable)
-	rows << choice_button('server_template_api', 'JSON API', (width + 12) / 2, y, (width - 12) / 2, app.server_template == 1, editable)
-	y += 53
+	if templates := workbench_radio_group(ui2.RadioGroupConfig{
+		id: 'server_template_choices'
+		frame: ui2.rect(4, y, width - 8, 84)
+		options: [
+			ui2.RadioOption{value: '2', label: ui_text('仅基础环境（推荐）')},
+			ui2.RadioOption{value: '0', label: ui_text('HTTP 入门')},
+			ui2.RadioOption{value: '1', label: 'JSON API'},
+		]
+		selected: app.server_template.str()
+		enabled: editable
+		accessibility_label: ui_text('选择初始化方式')
+	}, ['server_template_environment', 'server_template_http', 'server_template_api']) {
+		rows << templates
+	}
+	y += 97
 	rows << label('server_ports_label', '业务监听端口 / Admin 端口（均通过 SSH 访问）', 0, y, width, 12, workbench_colors.muted)
 	rows << input('server_web_port', app.server_web_port, '19881', 0, y + 24, 150, editable && app.server_template != 2)
 	rows << input('server_admin_port', app.server_admin_port, '2018', 166, y + 24, 150, editable)

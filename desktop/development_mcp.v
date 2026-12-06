@@ -303,7 +303,7 @@ fn development_mcp_view(app &Workshop, width f64) []ui2.Element {
 	}
 	mut rows := [
 		label('mcp_heading', '模型开发 · MCP', 0, 34, width - 130, 24, workbench_colors.ink),
-		button('mcp_back', '返回工作台', width - 130, 34, 130, false, true),
+		back_button('mcp_back', '返回工作台', width - 130, 34, 130, true),
 		label('mcp_description', 'MCP 仅支持本机应用开发，暂不支持远端运行环境。', 0, 82, width, 13, workbench_colors.ink),
 		label('mcp_scope', if app.environment_id != '' {
 			'请在左侧切换到本机，再选择应用开启 MCP。'

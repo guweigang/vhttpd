@@ -164,6 +164,7 @@ pub:
 }
 
 pub enum RemoteAction {
+	attach_shared_relay
 	connect
 	confirm_host_key
 	disconnect
@@ -175,6 +176,8 @@ pub enum RemoteAction {
 
 pub struct RemoteCommand {
 pub:
+	shared_relay SharedRelay
+	attach_reply chan SharedRelayAttachResult = chan SharedRelayAttachResult{cap:1}
 	// Owned session socket; never persisted with the instance.
 	control_path string
 	sequence u64
@@ -486,7 +489,7 @@ fn (mut m RemoteManager) tick() {
 		m.snapshot = RemoteSnapshot{ ...m.snapshot, connected: false, busy: false, restarting: false, message: '远端未提供项目配置来源，请使用 --config、VHTTPD_CONFIG 或 TOML 位置参数启动。' }
 		return
 	}
-	mut status := check_config_status(m.proxy.target + '/admin/ui/', m.profile.token, instance.config_path)
+	mut status := check_config_status_with_timeout(m.proxy.target + '/admin/ui/', m.profile.token, instance.config_path, remote_admin_timeout)
 	if !instance.ready && status.state == .effective {
 		status = ConfigStatus{...status, state: .pending, pending: true, message: '业务尚未就绪，尚未确认整个项目生效。'}
 	}
@@ -511,7 +514,9 @@ fn (mut m RemoteManager) tick() {
 		config_status: status
 		message:       if !instance.ready {
 			'管理连接正常，业务启动尚未就绪，请检查远端日志。'
-		} else if instance.disk_revision == '' || status.state == .unavailable {
+		} else if status.state == .unavailable {
+			'生效检查未成功，请检查管理连接；稍后自动重试，远端进程未被停止。'
+		} else if instance.disk_revision == '' {
 			'项目配置读取或校验失败，请在 Admin UI 检查配置来源。'
 		} else if instance.disk_revision != instance.effective_revision || status.state == .pending {
 			'配置已发布，待远端重启后生效。'
@@ -529,6 +534,19 @@ fn remote_supervise(worker RemoteWorker) {
 			command := <-worker.commands {
 				sequence = command.sequence
 				match command.action {
+					.attach_shared_relay {
+						if !manager.snapshot.connected || manager.snapshot.busy || manager.profile.id != command.profile.id || manager.snapshot.instance.config_path != command.profile.config_path {
+							command.attach_reply <- SharedRelayAttachResult{error:'请先连接所选运行环境。'}
+						} else {
+							added := attach_shared_relay_admin(manager, command.profile.config_path, command.shared_relay) or {
+								command.attach_reply <- SharedRelayAttachResult{error:err.msg()}
+								continue
+							}
+							manager.next_probe = 0
+							manager.workspace_next_probe = 0
+							command.attach_reply <- SharedRelayAttachResult{added:added}
+						}
+					}
 					.connect {
 						manager.connect_with_session(command.profile, command.password, command.control_path) or {
 							manager.disconnect()

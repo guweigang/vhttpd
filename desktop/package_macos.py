@@ -65,6 +65,7 @@ def archive(app, output):
 
 
 def package(root, app):
+    shutil.copytree(root / 'desktop/assets/ssh-terminal', app / 'Contents/Resources/ssh-terminal')
     package_fonts(app / 'Contents/Resources/fonts')
     decoder = build_font_decoder(app / 'Contents/Resources/vhttpd-fontdecode')
     runtime = app / 'Contents/Resources/runtime'

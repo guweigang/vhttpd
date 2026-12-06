@@ -23,11 +23,18 @@ def main():
     parser.add_argument('--host-test', type=Path, required=True)
     parser.add_argument('--sshd-tools', required=True)
     parser.add_argument('--component-install', action='store_true')
+    parser.add_argument('--auto-takeover', action='store_true', help='Verify automatic Relay setup, reuse and rollback')
+    parser.add_argument('--local-runtime', type=Path, help='Native host runtime for local takeover acceptance')
+    parser.add_argument('--removal', action='store_true', help='Include app uninstall and runtime removal acceptance')
     parser.add_argument('--application-deploy', action='store_true')
     parser.add_argument('--upgrade-runtime')
     parser.add_argument('--failing-runtime')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
+    if args.removal or args.auto_takeover:
+        args.component_install = True
+    if args.auto_takeover and not args.local_runtime:
+        parser.error('--auto-takeover requires --local-runtime')
 
     def vm(*cmd, data=None):
         return subprocess.check_output(['orb', '-m', 'ubuntu', *map(str, cmd)],
@@ -35,6 +42,20 @@ def main():
 
     def py(code, *params, data=None):
         return vm('python3', '-c', code, *params, data=data)
+
+    def read_vm_file(path):
+        # Bound each Orb stdout transfer and verify it; large single responses
+        # may be truncated without making the remote command fail.
+        info = json.loads(py('from pathlib import Path;import hashlib,json,sys;'
+                             'p=Path(sys.argv[1]);print(json.dumps([p.stat().st_size,hashlib.sha256(p.read_bytes()).hexdigest()]))', path))
+        blocks = []
+        for offset in range(0, info[0], 128 * 1024):
+            encoded = py('import base64,sys;f=open(sys.argv[1],"rb");f.seek(int(sys.argv[2]));'
+                         'print(base64.b64encode(f.read(131072)).decode())', path, offset).strip()
+            blocks.append(base64.b64decode(encoded, validate=True))
+        result = b''.join(blocks)
+        assert len(result) == info[0] and hashlib.sha256(result).hexdigest() == info[1], 'Orb artifact transfer incomplete'
+        return result
 
     root = py('import tempfile; print(tempfile.mkdtemp(prefix=".vhttpd-deploy-",dir="/home/guweigang"))').strip()
     sshd = None
@@ -88,20 +109,20 @@ bash "$3/scripts/bundle_runtime_libs.sh" "$1/package/vhttpd-linux-arm64/vhttpd" 
 tar -czf "$1/vhttpd-linux-arm64.tar.gz" -C "$1/package" vhttpd-linux-arm64
 ''', 'fixture', root, args.runtime, repo)
             archive = local/'vhttpd-linux-arm64.tar.gz'
-            archive.write_bytes(base64.b64decode(py('from pathlib import Path;import base64,sys;print(base64.b64encode(Path(sys.argv[1]).read_bytes()).decode())',root+'/'+archive.name)))
+            archive.write_bytes(read_vm_file(root+'/'+archive.name))
             subprocess.run(['/usr/bin/tar','-tzf',str(archive)],stdout=subprocess.DEVNULL,check=True)
             (local/(archive.name+'.sha256')).write_text(hashlib.sha256(archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
             # A distinct package with the same binary models separate development builds.
             second_dir = local/'second';second_dir.mkdir()
             second_archive = second_dir/archive.name
             vm('/bin/sh', '-c', 'if [ -n "$2" ]; then cp "$2" "$1/package/vhttpd-linux-arm64/vhttpd"; bash "$3/scripts/bundle_runtime_libs.sh" "$1/package/vhttpd-linux-arm64/vhttpd" "$1/package/vhttpd-linux-arm64/runtime/libs"; fi; printf fixture-second-build > "$1/package/vhttpd-linux-arm64/.fixture-build"; tar -czf "$1/second.tar.gz" -C "$1/package" vhttpd-linux-arm64', 'fixture', root, args.upgrade_runtime or '', repo)
-            second_archive.write_bytes(base64.b64decode(py('from pathlib import Path;import base64,sys;print(base64.b64encode(Path(sys.argv[1]).read_bytes()).decode())',root+'/second.tar.gz')))
+            second_archive.write_bytes(read_vm_file(root+'/second.tar.gz'))
             (second_dir/(archive.name+'.sha256')).write_text(hashlib.sha256(second_archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
             failure_archive = None
             if args.failing_runtime:
                 failure_dir=local/'failure';failure_dir.mkdir();failure_archive=failure_dir/archive.name
                 vm('/bin/sh','-c','cp "$2" "$1/package/vhttpd-linux-arm64/vhttpd"; tar -czf "$1/failure.tar.gz" -C "$1/package" vhttpd-linux-arm64','fixture',root,args.failing_runtime)
-                failure_archive.write_bytes(base64.b64decode(py('from pathlib import Path;import base64,sys;print(base64.b64encode(Path(sys.argv[1]).read_bytes()).decode())',root+'/failure.tar.gz')))
+                failure_archive.write_bytes(read_vm_file(root+'/failure.tar.gz'))
                 (failure_dir/(archive.name+'.sha256')).write_text(hashlib.sha256(failure_archive.read_bytes()).hexdigest()+'  '+archive.name+'\n')
             for candidate in [second_archive] + ([failure_archive] if failure_archive else []):
                 subprocess.run(['/usr/bin/tar','-tzf',str(candidate)],stdout=subprocess.DEVNULL,check=True)
@@ -125,7 +146,7 @@ tar -czf "$1/vhttpd-linux-arm64.tar.gz" -C "$1/package" vhttpd-linux-arm64
                     args.sshd_tools+'/usr/sbin/sshd','-D','-e','-f',root+'/sshd_config'],stdout=log,stderr=log)
                 time.sleep(1)
                 assert sshd.poll() is None, (local/'sshd.log').read_text()
-                env = dict(os.environ, VHTTPD_SERVER_TEST_COMPONENT='1' if args.component_install else '', VHTTPD_SERVER_TEST_DEPLOY='1' if args.application_deploy else '', VHTTPD_SERVER_TEST_SSH=str(local/'ssh'), VHTTPD_SERVER_TEST_SCP=str(local/'scp'),
+                env = dict(os.environ, VHTTPD_SERVER_TEST_AUTO_TAKEOVER='1' if args.auto_takeover else os.getenv('VHTTPD_SERVER_TEST_AUTO_TAKEOVER',''), VHTTPD_SERVER_TEST_LOCAL_RUNTIME=str(args.local_runtime.resolve()) if args.local_runtime else os.getenv('VHTTPD_SERVER_TEST_LOCAL_RUNTIME',''), VHTTPD_SERVER_TEST_REMOVAL='1' if args.removal else os.getenv('VHTTPD_SERVER_TEST_REMOVAL', ''), VHTTPD_SERVER_TEST_COMPONENT='1' if args.component_install else '', VHTTPD_SERVER_TEST_DEPLOY='1' if args.application_deploy else '', VHTTPD_SERVER_TEST_SSH=str(local/'ssh'), VHTTPD_SERVER_TEST_SCP=str(local/'scp'),
                            VHTTPD_SERVER_TEST_PACKAGE=str(archive), VHTTPD_SERVER_TEST_SECOND_PACKAGE=str(second_archive), VHTTPD_SERVER_TEST_UPGRADE='1' if args.upgrade_runtime else '', VHTTPD_SERVER_TEST_FAILURE_PACKAGE=str(failure_archive) if failure_archive else '', VHTTPD_SERVER_TEST_WEB=str(web), VHTTPD_SERVER_TEST_ADMIN=str(admin),
                            VHTTPD_SERVER_TEST_KNOWN_HOSTS=str(local/'known_hosts'), VHTTPD_SERVER_TEST_CHANGED_HOST=str(local/'changed_hosts'),
                            VHTTPD_DESKTOP_DATA_DIR=str(local/'registry'))
@@ -141,6 +162,10 @@ tar -czf "$1/vhttpd-linux-arm64.tar.gz" -C "$1/package" vhttpd-linux-arm64
                                       'terminal project discovery', 'running process CLI token override', 'immutable multiversion packages', 'idempotent installation', 'explicit instance runtime binding', 'legacy runtime discovery', 'install preserves running boot']}
                 if args.component_install:
                     result['coverage'] = ['Desktop SSH session', 'runtime install initializes empty environment', 'admin-only readiness', 'independent component install', 'two apps one process', 'environment credentials and data preserved', 'stale preview refusal', 'detached install', 'startup failure rollback', 'retry after rollback']
+                if args.auto_takeover:
+                    result['coverage'] += ['private SSH Relay setup', 'whole-project config publish/restart/effectiveness', 'identity-bound takeover start/stop', 'existing connection reuse without restart', 'remote setup compensation', 'failed local restart rollback', 'cross include preservation']
+                if args.removal or os.getenv('VHTTPD_SERVER_TEST_REMOVAL') == '1':
+                    result['coverage'] += ['app uninstall identity guard', 'nested include detach', 'whole-project uninstall publish/restart/effectiveness', 'other apps/source/data preserved', 'bound runtime removal blocked', 'unused runtime archived']
                 if args.application_deploy:
                     result['coverage'] += ['local source and binary/static assets', 'cross-include app deployment', 'remote ports/auth/env/data preservation', 'stale preview refusal', 'SSH-disconnected deployment completion', 'warmup failure whole-app automatic rollback', 'fixed source retry and managed-file deletion']
                 if args.upgrade_runtime:

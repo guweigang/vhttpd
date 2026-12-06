@@ -1,8 +1,14 @@
 module host
 
 import time
+import os
 
 pub enum Action {
+	attach_shared_relay
+ takeover_auto_start
+ uninstall_application
+ remove_environment
+ remove_runtime
 	preview_component
 	install_component
 	select_project
@@ -28,6 +34,10 @@ pub enum Action {
 
 pub struct Command {
 pub:
+	deployment_variables map[string]string
+	attach_reply chan SharedRelayAttachResult = chan SharedRelayAttachResult{cap:1}
+ auto_takeover AutoTakeoverTarget
+ registry string
 	component_id string
  target_installation_id string
  adopt_engines []string
@@ -47,6 +57,7 @@ pub:
 
 pub struct Worker {
 pub:
+ takeover_progress chan string = chan string{cap:1}
 	ordinary_relay chan OrdinaryLocalRequest = chan OrdinaryLocalRequest{cap: 4}
 	mcp_takeover chan McpTakeoverRequest = chan McpTakeoverRequest{cap: 4}
 	development chan DevelopmentCall = chan DevelopmentCall{cap: 8}
@@ -86,12 +97,36 @@ fn supervise(w Worker) {
 			command := <-w.commands {
 				sequence = command.sequence
 				match command.action {
+					.attach_shared_relay {
+						notice = ''
+						added := manager.attach_shared_relay(command.project, command.shared_relay) or {
+							command.attach_reply <- SharedRelayAttachResult{error:err.msg()}
+							continue
+						}
+						command.attach_reply <- SharedRelayAttachResult{added:added}
+					}
+                    .takeover_auto_start {
+                        notice = ''
+                        manager.auto_takeover_start(command,w.takeover_progress) or {notice=err.msg()}
+                    }
+                    .uninstall_application, .remove_environment, .remove_runtime {
+                        notice = ''
+                        target := manager.project.config_path
+                        match command.action {
+                         .uninstall_application {manager.uninstall_application(command.component_id, command.target_installation_id, command.binary) or {notice=err.msg()}}
+                         .remove_environment {manager.remove_environment(command.registry, command.project.config_path) or {notice=err.msg()}}
+                         .remove_runtime {manager.remove_runtime(command.version_id, os.executable(), '') or {notice=err.msg()}}
+                         else {}
+                        }
+                        component_result = OperationResult{sequence:command.sequence,action:command.action.str(),target:target,error:notice != '',message:if notice != '' {notice} else {manager.message}}
+                    }
+
                     .preview_component, .install_component {
                         notice = ''
                         if command.action == .preview_component {
                             manager.preview_component_mode(command.component_source,command.component_id,command.target_installation_id,command.adopt_engines) or { notice = application_identity_hint(err.msg()) }
                         } else {
-                            manager.install_component(command.version_id, command.binary) or { notice = err.msg() }
+                            manager.install_component(command.version_id, command.binary, command.deployment_variables) or { notice = err.msg() }
                         }
                         component_result = OperationResult{sequence:command.sequence, action:if command.action == .preview_component {'preview'} else {'install'}, target:manager.project.config_path, preview_id:manager.component_preview.id, error:notice != '', message:if notice != '' {notice} else {manager.message}}
                     }

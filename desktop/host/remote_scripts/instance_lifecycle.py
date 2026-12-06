@@ -7,6 +7,20 @@ import select
 import signal
 import socket
 import sys
+import time
+
+
+def public_error_code(error):
+    if isinstance(error, ValueError) and str(error) in {
+        'invalid_instance_name', 'unsafe_instances_root', 'instance_already_exists',
+        'invalid_port', 'unsafe_managed_instance', 'managed_instance_identity_changed',
+        'unsafe_runtime_binary', 'foreign_process_in_instance', 'multiple_instance_processes',
+        'instance_operation_locked', 'process_changed_since_preflight',
+        'safe_stop_requires_linux_pidfd', 'graceful_stop_pending_check_instance_status',
+        'unsafe_archive_root',
+    }:
+        return str(error)
+    return 'instance_probe_failed'
 
 
 def run(req):
@@ -65,14 +79,19 @@ def run(req):
         raise ValueError('multiple_instance_processes')
     fingerprint = hashlib.sha256(json.dumps(processes).encode()).hexdigest()
     result = {'state': 'running' if processes else 'stopped', 'fingerprint': fingerprint}
-    if req['action'] != 'stop':
+    if req['action'] not in ('stop', 'archive'):
         return result
     lock = project / '.desktop-runtime-lock'
-    lock.mkdir(mode=0o700)
     try:
-        if req['fingerprint'] != fingerprint:
+        lock.mkdir(mode=0o700)
+    except FileExistsError:
+        raise ValueError('instance_operation_locked') from None
+    try:
+        if req['action'] == 'stop' and req['fingerprint'] != fingerprint:
             raise ValueError('process_changed_since_preflight')
         if not processes:
+            if req['action'] == 'archive':
+                return archive_instance(project, root, req)
             return result
         if not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'):
             raise ValueError('safe_stop_requires_linux_pidfd')
@@ -90,9 +109,25 @@ def run(req):
                 raise ValueError('graceful_stop_pending_check_instance_status')
         finally:
             os.close(fd)
+        if req['action'] == 'archive':
+            return archive_instance(project, root, req)
         return {'state': 'stopped', 'fingerprint': ''}
     finally:
-        lock.rmdir()
+        # The lock moves with an archived instance.
+        if lock.exists():
+            lock.rmdir()
+
+
+def archive_instance(project, root, req):
+    destination = root.parent / 'removed-environments'
+    if destination.is_symlink():
+        raise ValueError('unsafe_archive_root')
+    destination.mkdir(mode=0o700, exist_ok=True)
+    target = destination / (req['name'] + '-' + req['id'] + '-' + str(time.time_ns()))
+    # Same filesystem rename: preserve every include, secret, application and log.
+    project.rename(target)
+    (target / '.desktop-runtime-lock').rmdir()
+    return {'state': 'archived', 'archive': str(target)}
 
 
 if __name__ == '__main__':
@@ -100,6 +135,7 @@ if __name__ == '__main__':
         print(json.dumps(run(json.load(sys.stdin))))
     except Exception as error:
         # Never reflect config, paths, credentials or arbitrary exception details.
-        code = str(error) if isinstance(error, ValueError) else 'instance_probe_failed'
+        code = public_error_code(error)
         print(json.dumps({'error': code}))
+        print('VHTTPD_ERROR:' + code, file=sys.stderr)
         sys.exit(1)

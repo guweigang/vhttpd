@@ -82,7 +82,9 @@ fn test_package_selection_only_changes_the_preview_until_confirmed() {
 	assert text.contains('当前：vhttpd 0.1.0 · build-old')
 	assert text.contains('目标：vhttpd 0.1.0 · build-new')
 	assert text.contains('全部应用将短暂停机')
-	app.runtime_history_open = true
+	assert menu_button_enabled(root, 'runtime_history_toggle')
+	assert !text.contains('历史记录 · bodytest')
+	app.handle_server_event('runtime_history_toggle')
 	history := runtime_element_text(ui2.screen(workbench_colors.paper, runtime_remote_view(app, 488)))
 	assert history.contains('历史记录 · bodytest')
 	assert !history.contains('历史记录 · other')
@@ -107,8 +109,8 @@ fn test_current_package_is_visible_first_and_creation_feedback_does_not_overlap(
 	mut app := runtime_flow_fixture()
 	app.server_snapshot = host.ServerSnapshot{ ...app.server_snapshot, runtimes: app.server_snapshot.runtimes.reverse() }
 	root := ui2.screen(workbench_colors.paper, runtime_remote_view(app, 488))
-	library := runtime_element(root, 'runtime_package_library') or { panic('missing package library') }
-	assert library.children[0].id == 'runtime_package_row_old'
+	library := runtime_element(root, 'workbench_list_installed_packages') or { panic('missing package library') }
+	assert all_focus_targets(library)[0].action == 'server_runtime_choice_old'
 	app.runtime_create_open = true
 	app.runtime_form_error = '端口请填写数字'
 	create := ui2.screen(workbench_colors.paper, runtime_remote_view(app, 488))

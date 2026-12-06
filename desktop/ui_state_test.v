@@ -1,6 +1,7 @@
 module main
 
 import host
+import app_variables
 import os
 import json2 as json
 import time
@@ -46,7 +47,12 @@ fn test_runtime_version_picker_requires_explicit_compatible_selection() ! {
 	assert !app.can_install_selected_runtime()
 	app.handle_runtime_catalog_event('runtime_release_0')
 	assert app.can_install_selected_runtime()
-	for width in [320.0, 510.0] { ui2.validate_element_tree(ui2.screen(workbench_colors.paper, runtime_downloads_view(app, width)))! }
+	for width in [320.0, 510.0] {
+		root := ui2.screen(workbench_colors.paper, runtime_downloads_view(app, width))
+		ui2.validate_element_tree(root)!
+		releases := focus_targets(root).filter(it.id.starts_with('runtime_release_'))
+		assert releases.map(it.action) == ['runtime_release_0'] && releases[0].selected
+	}
 	app.snapshot = host.Snapshot{pid: 123, phase: .running}
 	assert !app.can_install_selected_runtime()
 	app.snapshot = host.Snapshot{}
@@ -80,6 +86,85 @@ fn test_keyboard_focus_order_skips_unavailable_controls_and_reverses() ! {
 	assert root.children[1].children[0].submit_id == 'form_submit'
 }
 
+fn test_shared_button_feedback_changes_only_the_background_of_enabled_buttons() {
+	id := 'button_feedback_fixture'
+	target := '${id}_container'
+	mut feedback := ButtonFeedback{pending: id}
+	defer { ui2.clear_animation(target) }
+	background := workbench_colors.primary_background
+	foreground := workbench_colors.primary_foreground
+	feedback.paint(id, background, foreground, false)
+	feedback.finish_frame()
+	assert ui2.animation_info(target).status == .idle
+	assert feedback.pending == '' && feedback.active == ''
+	feedback.pending = id
+	feedback.paint(id, background, foreground, true)
+	feedback.finish_frame()
+	animation := ui2.animation_info(target)
+	assert animation.status == .running
+	assert animation.animated_properties == ['background']
+	assert animation.duration == 0.16
+	assert button_feedback_tint(background, foreground) != background
+	assert button_feedback_progress(0.0) == 0.0
+	assert button_feedback_progress(0.2) == 1.0
+	assert button_feedback_progress(1.0) == 0.0
+	// A button that disappears or becomes disabled should release its tint.
+	feedback.paint(id, background, foreground, false)
+	feedback.finish_frame()
+	assert feedback.active == ''
+	assert ui2.animation_info(target).status == .idle
+}
+
+fn test_runtime_loading_states_keep_the_cancel_button_in_keyboard_order() ! {
+	mut app := Workshop{}
+	for stage in ['正在下载 v0.9.1…', '正在校验 SHA256…'] {
+		app.runtime_busy = true
+		app.runtime_message = stage
+		rows := runtime_local_view(app, 320)
+		notice := rows.filter(it.id == 'runtime_notice')[0]
+		spinner := notice.children.filter(it.id == 'runtime_notice_loading')[0]
+		assert spinner.accessibility_role == 'progressbar'
+		assert spinner.accessibility_label == ui_text(stage)
+		assert notice.children[0].frame.x + notice.children[0].frame.width < spinner.frame.x
+		root := ui2.screen(workbench_colors.paper, rows)
+		ui2.validate_element_tree(root)!
+		assert focus_targets(root).map(it.id) == ['runtime_cancel']
+	}
+	app.runtime_busy = false
+	rows := runtime_local_view(app, 320)
+	assert !rows.filter(it.id == 'runtime_notice')[0].children.any(it.accessibility_role == 'progressbar')
+	assert !rows.any(it.id == 'runtime_cancel')
+	app.runtime_catalog_busy = true
+	catalog := ui2.screen(workbench_colors.paper, runtime_downloads_view(app, 320))
+	ui2.validate_element_tree(catalog)!
+	assert focus_targets(catalog).map(it.id) == ['runtime_catalog_cancel']
+}
+
+fn test_runtime_catalog_header_has_a_breadcrumb_and_one_right_aligned_back_button() ! {
+	for width in [488.0, 708.0] {
+		mut app := Workshop{show_runtime: true, show_runtime_downloads: true, runtime_catalog_busy: true}
+		rows := runtime_settings_view(&app, width)
+		root := ui2.screen(workbench_colors.paper, rows)
+		ui2.validate_element_tree(root)!
+		trail := rows.filter(it.id == 'runtime_catalog_breadcrumb')[0]
+		back := rows.filter(it.id == 'runtime_catalog_close_container')[0]
+		assert trail.accessibility_role == 'navigation'
+		assert trail.frame.y == back.frame.y
+		assert trail.frame.width < back.frame.x
+		assert back.frame.x + back.frame.width == width
+		assert trail.children.last().accessibility_value == 'current'
+		focus := focus_targets(root)
+		assert focus[0].action == 'runtime_catalog_close'
+		assert focus[1].id == 'runtime_catalog_close'
+		assert focus.last().id == 'runtime_catalog_cancel'
+		assert !focus.any(it.id == 'runtime_close')
+		assert app.handle_runtime_catalog_event(focus[0].action)
+		assert app.show_runtime && !app.show_runtime_downloads
+		parent := focus_targets(ui2.screen(workbench_colors.paper, runtime_settings_view(&app, width)))
+		assert parent.any(it.id == 'runtime_close')
+	}
+}
+
 fn test_desktop_details_fit_compact_windows() ! {
 	mut app := unsafe { workshop }
 	app.environment_id = ''
@@ -98,6 +183,69 @@ fn test_desktop_details_fit_compact_windows() ! {
 	}
 }
 
+fn test_ssh_terminal_entry_requires_the_selected_connected_host() {
+	server := host.RemoteServer{id: 'ab'.repeat(12), name: 'Terminal QA', ssh_host: 'fixture'}
+	mut app := Workshop{remote_servers: [server]}
+	app.load_server_form(server)
+	assert !server_detail_view(&app, 320).any(it.id == 'server_terminal_open_container')
+	app.server_snapshot = host.ServerSnapshot{server: server, server_id: server.id, connected: true, control_path: '/tmp/control', platform: 'linux-arm64'}
+	rows := server_detail_view(&app, 320)
+	$if macos {
+		root := ui2.screen(workbench_colors.paper, rows)
+		assert menu_button_enabled(root, 'server_terminal_open')
+		terminal := rows.filter(it.id == 'server_terminal_open_container')[0]
+		title := rows.filter(it.id == 'server_detail_title')[0]
+		notice := rows.filter(it.id == 'server_state')[0]
+		assert terminal.frame.y == title.frame.y
+		assert terminal.frame.x > title.frame.x + title.frame.width
+		status := rows.filter(it.id == 'server_metrics_open_container')[0]
+		assert terminal.frame.x + terminal.frame.width < status.frame.x
+		assert status.frame.x + status.frame.width == 320
+		assert terminal.frame.y + terminal.frame.height <= notice.frame.y
+	} $else {
+		assert !rows.any(it.id == 'server_terminal_open_container')
+	}
+	assert !server_detail_view(&app, 320, true).any(it.id == 'server_terminal_open_container')
+	app.remote_host = 'changed'
+	assert !server_detail_view(&app, 320).any(it.id == 'server_terminal_open_container')
+}
+
+fn test_server_form_swaps_connection_actions_and_places_runtime_shortcut_last() ! {
+	server := host.RemoteServer{id: 'ab'.repeat(12), name: 'Fixture', ssh_host: 'fixture'}
+	mut app := Workshop{remote_servers: [server]}
+	app.load_server_form(server)
+	for width in [320.0, 512.0] {
+		app.server_snapshot = host.ServerSnapshot{server_id: server.id}
+		offline := server_detail_view(&app, width)
+		connect := failure_test_element(offline, 'server_connect_container')!
+		assert !offline.any(it.id in ['server_disconnect_container', 'server_runtime_container'])
+		assert connect.frame.y == failure_test_element(offline, 'server_save_container')!.frame.y
+
+		app.server_snapshot = host.ServerSnapshot{server_id: server.id, busy: true}
+		connecting := server_detail_view(&app, width)
+		assert failure_test_element(connecting, 'server_disconnect_caption')!.text == '取消连接'
+		assert !connecting.any(it.id in ['server_connect_container', 'server_runtime_container'])
+
+		app.server_snapshot = host.ServerSnapshot{server: server, server_id: server.id, connected: true}
+		online := server_detail_view(&app, width)
+		root := ui2.screen(workbench_colors.paper, online)
+		ui2.validate_element_tree(root)!
+		assert !online.any(it.id == 'server_connect_container')
+		assert failure_test_element(online, 'server_disconnect_caption')!.text == '断开连接'
+		assert failure_test_element(online, 'server_disconnect_container')!.frame == connect.frame
+		assert online.last().id == 'server_runtime_container'
+		assert menu_button_enabled(root, 'server_runtime')
+		assert focus_targets(root).last().id == 'server_runtime'
+
+		app.remote_host = 'unsaved.example'
+		dirty := ui2.screen(workbench_colors.paper, server_detail_view(&app, width))
+		assert menu_button_enabled(dirty, 'server_disconnect')
+		assert !menu_button_enabled(dirty, 'server_runtime')
+		assert !dirty.children.any(it.id == 'server_connect_container')
+		app.load_server_form(server)
+	}
+}
+
 fn test_leaving_new_project_does_not_disable_future_navigation() {
 	mut app := unsafe { workshop }
 	app.environment_id = ''
@@ -112,6 +260,34 @@ fn test_leaving_new_project_does_not_disable_future_navigation() {
 	app.new_project = true
 	workbench_physical_key(ui2.KeyEvent{code: .escape})
 	assert !app.new_project
+}
+
+fn test_sidebar_new_keeps_its_primary_color_and_preserves_an_open_draft() ! {
+	mut app := unsafe { workshop }
+	saved := *app
+	defer {
+		app.button_feedback.clear_active()
+		unsafe { *app = saved }
+	}
+	unsafe { *app = Workshop{} }
+	handle_workbench_input('new')
+	assert app.new_project
+	root := build_window()
+	new_button := failure_test_element(root.children, 'new_container')!
+	assert new_button.box.bg == workbench_colors.primary_background
+	assert new_button.children.last().enabled
+	assert !failure_test_element(root.children, 'import')!.enabled
+	app.new_name = 'keep-my-draft'
+	app.new_parent = '/tmp'
+	app.new_template = 1
+	handle_workbench_input('new')
+	assert app.new_name == 'keep-my-draft' && app.new_parent == '/tmp' && app.new_template == 1
+	app.creating = true
+	assert !failure_test_element(build_window().children, 'new')!.enabled
+	app.creating = false
+	handle_event('new_cancel')
+	assert !app.new_project
+	assert failure_test_element(build_window().children, 'import')!.enabled
 }
 
 fn test_remote_server_and_runtime_target_states() ! {
@@ -635,6 +811,97 @@ fn failure_test_element(elements []ui2.Element, id string) !ui2.Element {
 	return error('missing failure-state element: ' + id)
 }
 
+fn test_workspace_overview_keeps_feedback_with_lifecycle_actions_and_groups_application_details() ! {
+	previous_language := workbench_language
+	defer { workbench_language = previous_language }
+	data := host.RuntimeWorkspace{known: true, checked_at: '18:56:04'}
+	for language in ['zh-CN', 'en'] {
+		workbench_language = language
+		for remote in [false, true] {
+			for width in [370.0, 708.0] {
+				for message in ['', 'Lifecycle status details', '连接正常，整个项目配置已生效。'] {
+					if !remote && message == '连接正常，整个项目配置已生效。' { continue }
+					app := Workshop{notice: message, remote_snapshot: host.RemoteSnapshot{message: message}}
+					rows := workspace_environment_details(&app, data, width, 382, remote)
+					root := workbench_text_layout(localize_element(workbench_font_layout(ui2.screen(workbench_colors.paper, rows))))
+					ui2.validate_element_tree(root)!
+					hint := failure_test_element(root.children, 'workspace_lifecycle_hint')!
+					card := failure_test_element(root.children, 'workspace_environment_details')!
+					process := failure_test_element(card.children, 'workspace_process')!
+					count := failure_test_element(card.children, 'workspace_app_count')!
+					action := failure_test_element(card.children, 'workspace_go_applications_container')!
+					divider := failure_test_element(root.children, 'workspace_removal_divider')!
+					remove := failure_test_element(root.children, 'workspace_remove_environment_container')!
+					assert hint.frame.y + hint.frame.height < card.frame.y
+					assert process.frame.y + process.frame.height <= count.frame.y
+					assert action.frame.x + action.frame.width < card.frame.width
+					assert action.frame.y + action.frame.height < card.frame.height
+					if width == 370 {
+						assert action.frame.y >= count.frame.y + count.frame.height
+					} else {
+						assert count.frame.x + count.frame.width < action.frame.x
+					}
+					assert card.frame.y + card.frame.height < divider.frame.y
+					assert divider.frame.y < remove.frame.y
+					assert root.children.any(it.id == 'workspace_message') == (message == 'Lifecycle status details')
+					if message == 'Lifecycle status details' {
+						detail := failure_test_element(root.children, 'workspace_message')!
+						assert detail.frame.y >= hint.frame.y + hint.frame.height
+						assert detail.frame.y + detail.frame.height < card.frame.y
+					}
+				}
+			}
+		}
+	}
+}
+
+fn test_registered_remote_instance_groups_actions_and_keeps_removal_below_the_config() ! {
+	server := host.RemoteServer{id: 'ab'.repeat(12), name: 'Fixture', ssh_host: 'fixture', auth_method: 'password'}
+	root_dir := '/remote/.local/share/vhttpd-workbench'
+	profile := host.RemoteProfile{id: 'cd'.repeat(12), server_id: server.id, name: 'bodytest',
+		config_path: root_dir + '/instances/bodytest/vhttpd.toml', runtime_id: 'fixture-runtime'}
+	mut app := Workshop{remote_servers: [server], remote_profiles: [profile]}
+	app.select_remote_profile(profile)
+	for width in [360.0, 708.0] {
+		for connected in [false, true] {
+			app.server_snapshot = host.ServerSnapshot{server_id: server.id, server: server, root: root_dir,
+				connected: connected, control_path: if connected { '/tmp/fixture-control' } else { '' }}
+			root := ui2.screen(workbench_colors.paper, remote_instances_view(&app, width))
+			ui2.validate_element_tree(root)!
+			assert !root.children.any(it.id in ['remote_new_container', 'remote_create_project_container'])
+			connect_id := if connected { 'remote_open' } else { 'remote_connect' }
+			connect := failure_test_element(root.children, connect_id + '_container')!
+			start := failure_test_element(root.children, 'remote_start_container')!
+			edit := failure_test_element(root.children, 'remote_edit_container')!
+			path := failure_test_element(root.children, 'remote_existing_source')!
+			divider := failure_test_element(root.children, 'remote_existing_removal_divider')!
+			remove := failure_test_element(root.children, 'workspace_remove_environment_container')!
+			assert menu_button_enabled(root, connect_id)
+			assert menu_button_enabled(root, 'remote_start') == connected
+			assert menu_button_enabled(root, 'workspace_remove_environment') == connected
+			assert (if connected { start.frame.x } else { connect.frame.x }) == 0
+			assert root.children.any(it.id == 'remote_password') == !connected
+			assert path.text.replace('\n', '') == profile.config_path
+			for action in [connect, start, edit] {
+				assert action.frame.x + action.frame.width <= width
+				assert action.frame.y + action.frame.height < path.frame.y
+			}
+			if width == 708 {
+				assert start.frame.y == connect.frame.y && connect.frame.y == edit.frame.y
+			} else {
+				assert start.frame.y != edit.frame.y
+			}
+			assert path.frame.y + path.frame.height < divider.frame.y && divider.frame.y < remove.frame.y
+			assert app.handle_remote_event('remote_edit')
+			modal := remote_connection_edit_view(&app, ui2.rect(0, 0, width + 272, 660))!
+			mut content := remote_instances_view(&app, width)
+			content << modal
+			ui2.validate_element_tree(ui2.screen(workbench_colors.paper, content))!
+			assert app.handle_remote_event('remote_edit_cancel')
+		}
+	}
+}
+
 fn test_remote_failed_startup_has_persistent_failure_and_recovery_actions() ! {
 	mut app := &Workshop{}
 	profile := host.RemoteProfile{id: 'ab'.repeat(12), server_id: 'server', name: 'Test', ssh_host: 'fixture', token: 'not-rendered'}
@@ -648,8 +915,9 @@ fn test_remote_failed_startup_has_persistent_failure_and_recovery_actions() ! {
 			message: '执行器初始化失败。请修复配置、发布后重试。'}
 		rows := remote_instance_summary(app, 700, 0)
 		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, rows))!
-		assert failure_test_element(rows, 'remote_state_summary_title')!.text == '重启失败 · 需修复配置'
-		assert failure_test_element(rows, 'remote_state_summary')!.box.border_color == workbench_colors.danger
+		title := failure_test_element(rows, 'remote_state_summary_title')!
+		assert title.text == '重启失败 · 需修复配置'
+		assert title.text_style.color == workbench_colors.danger
 		assert failure_test_element(rows, 'remote_open_caption')!.text == '打开 Admin UI 修复配置'
 		assert failure_test_element(rows, 'remote_restart_caption')!.text == '修复后重试重启'
 		assert runtime_test_enabled(rows, 'remote_open')! && runtime_test_enabled(rows, 'remote_restart')!
@@ -786,19 +1054,369 @@ fn test_keyboard_reaches_navigation_selectors_and_readonly_content() {
 	assert targets[2].kind == .text_area && targets[2].scroll == 'form'
 }
 
-fn test_selection_arrows_stay_in_the_current_group_and_never_edit_fields() {
+fn test_selection_arrows_stay_in_the_current_group_and_never_edit_fields() ! {
+	tabs := workbench_text_layout(workbench_font_layout(workspace_tabs(.environment, 420)!))
+	assert tabs.frame.height == ui2.tab_bar_height(.pill, .medium)
+	tab_targets := all_focus_targets(tabs)
+	assert tab_targets.len == 5
+	assert tab_targets[0].selected
+	assert tab_targets.filter(it.selected).len == 1
+	assert tab_targets.last().frame.x + tab_targets.last().frame.width <= 420
+	environment := tab_targets[0].id
 	targets := all_focus_targets(ui2.screen(workbench_colors.paper, [
-		button('workspace_tab_environment', '总览', 0, 0, 90, false, true),
-		button('workspace_tab_applications', '应用', 100, 0, 90, false, true),
-		button('project_0', 'One', 0, 60, 90, false, true),
-		button('project_1', 'Two', 0, 100, 90, false, true),
-		input('name', '', '', 0, 140, 100, true),
+		tabs,
+		button('project_0', 'One', 0, 160, 90, false, true),
+		button('project_1', 'Two', 0, 200, 90, false, true),
+		input('name', '', '', 0, 240, 100, true),
 	]))
-	assert (next_selection_target(targets, 'workspace_tab_environment', .right) or { panic('missing tab') }).id == 'workspace_tab_applications'
+	assert (next_selection_target(targets, environment, .right) or { panic('missing tab') }).action == 'workspace_tab_applications'
 	assert (next_selection_target(targets, 'project_0', .down) or { panic('missing project') }).id == 'project_1'
 	assert (next_selection_target(targets, 'project_1', .down) or { panic('missing boundary') }).id == 'project_1'
 	assert next_selection_target(targets, 'name', .left) == none
-	assert next_selection_target(targets, 'workspace_tab_environment', .down) == none
+	assert next_selection_target(targets, environment, .down) == none
+}
+
+fn test_template_group_keeps_selection_keyboard_access_and_busy_guard() ! {
+	choices := new_template_choices(&Workshop{new_template: 2}, ui2.rect(0, 0, 480, 171))!
+	targets := all_focus_targets(choices)
+	assert targets.map(it.action) == ['new_template_0', 'new_template_1', 'new_template_2']
+	assert focus_targets(choices).map(it.action) == ['new_template_2']
+	assert (next_selection_target(targets, targets[2].id, .up) or { panic('missing template') }).action == 'new_template_1'
+	busy := new_template_choices(&Workshop{new_template: 2, creating: true}, choices.frame)!
+	assert all_focus_targets(busy).len == 0
+}
+
+fn test_new_project_uses_equal_step_gaps_and_separates_footer_buttons() ! {
+	for width in [488.0, 708.0] {
+		for creating in [false, true] {
+			rows := new_project_view(&Workshop{new_template: 2, creating: creating}, 0, width)
+			root := ui2.screen(workbench_colors.paper, rows)
+			ui2.validate_element_tree(root)!
+			group := rows.filter(it.id == 'new_template_group')[0]
+			step_two := rows.filter(it.id == 'new_name_label')[0]
+			step_three := rows.filter(it.id == 'new_parent_label')[0]
+			name := rows.filter(it.id == 'new_name')[0]
+			assert step_two.frame.y - group.frame.y - group.frame.height == step_three.frame.y - name.frame.y - name.frame.height
+			note := rows.filter(it.id == if creating { 'new_message' } else { 'new_keyboard_help' })[0]
+			cancel := rows.filter(it.id == 'new_cancel_container')[0]
+			submit := rows.filter(it.id == 'new_submit_container')[0]
+			assert submit.frame.y == cancel.frame.y
+			assert submit.frame.y - note.frame.y - note.frame.height >= 14
+		}
+	}
+}
+
+fn test_ssh_auth_choices_keep_existing_actions_and_one_keyboard_stop() ! {
+	for id in ['server_auth_choices', 'remote_auth_choices'] {
+		actions := if id == 'server_auth_choices' {
+			['server_key', 'server_password_mode']
+		} else {
+			['remote_auth_key', 'remote_auth_password']
+		}
+		frame := ui2.rect(0, 0, 320, 36)
+		group := ssh_auth_choices(id, frame, 'key', true, actions[0], actions[1])!
+		targets := all_focus_targets(group)
+		assert targets.map(it.action) == actions
+		assert focus_targets(group).map(it.action) == [actions[0]]
+		assert targets[0].frame.y == targets[1].frame.y
+		assert (next_selection_target(targets, targets[0].id, .right) or { return error('missing password choice') }).action == actions[1]
+		password := ssh_auth_choices(id, frame, 'password', true, actions[0], actions[1])!
+		assert focus_targets(password).map(it.action) == [actions[1]]
+		busy := ssh_auth_choices(id, frame, 'password', false, actions[0], actions[1])!
+		assert all_focus_targets(busy).len == 0
+	}
+}
+
+fn test_relay_protocol_radio_preserves_actions_and_busy_state() {
+	mut app := Workshop{shared_id: 'fixture', shared_protocol: 'websocket'}
+	root := ui2.screen(workbench_colors.paper, shared_relay_detail(&app, 320))
+	protocols := all_focus_targets(root).filter(it.id.starts_with('shared_protocol_choices:'))
+	assert protocols.map(it.action) == ['shared_protocol_native', 'shared_protocol_websocket']
+	assert protocols[1].selected
+	assert protocols[0].frame.y == protocols[1].frame.y
+	app.shared_testing = true
+	busy := ui2.screen(workbench_colors.paper, shared_relay_detail(&app, 320))
+	assert all_focus_targets(busy).all(!it.id.starts_with('shared_protocol_choices:'))
+}
+
+fn test_log_source_tabs_preserve_scope_and_request_filter() ! {
+	mut app := Workshop{}
+	local := all_focus_targets(workspace_log_source_tabs(&app, 420, false)!)
+	assert local.len == 4
+	assert local[0].selected
+	assert (next_selection_target(local, local[0].id, .right) or { panic('missing log source') }).action == 'workspace_source_relay'
+	app.workspace_log_source = 'stdout'
+	request := all_focus_targets(workspace_log_source_tabs(&app, 420, true)!)
+	assert request.map(it.action) == ['workspace_source_runtime', 'workspace_source_relay', 'workspace_source_stdout']
+	assert request.last().selected
+	app.environment_id = 'remote'
+	app.workspace_log_source = ''
+	remote := all_focus_targets(workspace_log_source_tabs(&app, 420, false)!)
+	assert remote.map(it.action) == ['workspace_source_runtime', 'workspace_source_relay', 'workspace_source_application']
+	app.workspace_log_application = 'app'
+	application := all_focus_targets(workspace_log_source_tabs(&app, 420, false)!)
+	assert application.len == 4
+	assert application.last().selected
+}
+
+fn test_runtime_channels_are_one_tab_stop_and_disabled_during_lookup() {
+	mut app := Workshop{runtime_catalog_channel: 'stable'}
+	root := ui2.screen(workbench_colors.paper, runtime_downloads_view(&app, 360))
+	assert all_focus_targets(root).any(it.action == 'runtime_catalog_load')
+	assert root.children.any(it.id == 'runtime_catalog_empty')
+	channels := all_focus_targets(root).filter(it.id.starts_with('runtime_channel_filter:'))
+	assert channels.map(it.action) == ['runtime_channel_all', 'runtime_channel_stable', 'runtime_channel_development']
+	assert focus_targets(root).filter(it.id.starts_with('runtime_channel_filter:')).map(it.action) == ['runtime_channel_stable']
+	app.runtime_catalog_busy = true
+	busy := ui2.screen(workbench_colors.paper, runtime_downloads_view(&app, 360))
+	assert busy.children.all(it.id != 'runtime_catalog_empty')
+	assert all_focus_targets(busy).all(!it.id.starts_with('runtime_channel_filter:'))
+}
+
+fn test_history_list_selection_does_not_compare_or_restore_until_action() ! {
+	mut app := unsafe { workshop }
+	saved := *app
+	defer { unsafe { *app = saved } }
+	unsafe {
+		*app = Workshop{
+			projects: [host.Project{name: 'fixture'}]
+			snapshot: host.Snapshot{phase: .running, config_status: host.ConfigStatus{state: .effective}, recovery_history: [
+				host.RecoveryVersionView{id: 'latest', number: 2, latest: true},
+				host.RecoveryVersionView{id: 'previous', number: 1, saved: true},
+			]}
+		}
+	}
+	app.open_version_history()
+	initial := ui2.screen(workbench_colors.paper, version_history_view(app, 488))
+	assert !menu_button_enabled(initial, 'history_restore_latest')
+	handle_event('history_select_previous')
+	assert app.history_after == 'previous' && app.sequence == 0 && !app.show_history_diff && !app.show_rollback
+	root := ui2.screen(workbench_colors.paper, version_history_view(app, 488))
+	ui2.validate_element_tree(root)!
+	assert focus_targets(root).filter(it.id.starts_with('history_select_')).map(it.action) == ['history_select_previous']
+	assert menu_button_enabled(root, 'history_restore_previous')
+	handle_event('history_restore_previous')
+	assert (<-app.worker.commands).action == .preview_rollback
+}
+
+fn test_field_comparison_keeps_redacted_changes_and_sources_in_both_panes() ! {
+	fields := [host.ConfigFieldDiff{
+		kind: 'Relay'
+		component: 'edge'
+		field: 'options.token'
+		before: '[已脱敏]'
+		after: '[已脱敏]'
+		change: '修改'
+		redacted: true
+		source_before: 'include/old-relay.toml'
+		source_after: 'include/new-relay.toml'
+	}]
+	for width in [488.0, 708.0] {
+		panes, end := config_field_comparison('fixture_fields', fields, 'Before', 'After', 30, width)
+		assert panes.len == 2
+		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, panes))!
+		left := panes[0].children.last().children[0]
+		right := panes[1].children.last().children[0]
+		assert left.readonly && right.readonly
+		assert left.text.contains('edge · token') && left.text.contains('[已脱敏]')
+		assert right.text.contains('edge · token') && right.text.contains('[已脱敏]')
+		assert left.text.contains('include/old-relay.toml') && right.text.contains('include/new-relay.toml')
+		if width < 620 {
+			assert panes[1].frame.y > panes[0].frame.y + panes[0].frame.height
+		} else {
+			assert panes[1].frame.x > panes[0].frame.x + panes[0].frame.width
+		}
+		assert end == panes.last().frame.y + panes.last().frame.height
+	}
+}
+
+fn test_variable_list_omits_secret_values_and_preserves_selection() ! {
+	mut app := Workshop{workspace_page: .variables, variable_editor: ApplicationVariableEditor{
+		name: 'TOKEN'
+		entries: [
+			app_variables.Entry{name: 'VISIBLE', value: 'normal', configured: true},
+			app_variables.Entry{name: 'TOKEN', value: 'private-fixture', secret: true, configured: true},
+		]
+	}}
+	root := ui2.screen(workbench_colors.paper, application_variables_view(&app, 488))
+	ui2.validate_element_tree(root)!
+	assert focus_targets(root).filter(it.id.starts_with('application_variable_pick_')).map(it.action) == ['application_variable_pick_TOKEN']
+	selector := root.children.filter(it.id == 'application_variable_selector')[0]
+	assert selector.box.bg == workbench_colors.sidebar
+	assert selector.box.radius == 8
+	assert !selector.children.any(it.id == 'application_variables_scroll_hint')
+	list := selector.children.filter(it.id == application_variables_list_id)[0]
+	token_rows := list.children[0].children.filter(it.children.any(it.id == 'application_variable_pick_TOKEN'))
+	assert token_rows.len == 1
+	token_row := token_rows[0]
+	assert token_row.children[0].text == 'TOKEN'
+	assert !token_row.children[1].text.contains('private-fixture')
+	assert !token_row.children.last().accessibility_label.contains('private-fixture')
+	assert focus_targets(root).any(it.id == 'application_variable_copy')
+	assert app.handle_application_variable_event('application_variable_pick_TOKEN')
+	assert app.variable_editor.value == '' && app.variable_editor.secret
+	for width in [488.0, 720.0] {
+		rows := application_variables_view(&app, width)
+		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, rows))!
+		assert rows.any(it.id == 'application_variables_subtitle')
+		assert rows.filter(it.id == 'application_variable_value')[0].text == ''
+	}
+}
+
+fn test_long_variable_list_has_a_taller_viewport_and_visible_scroll_hint() ! {
+	app := Workshop{ variable_editor: ApplicationVariableEditor{
+		entries: []app_variables.Entry{len: 13, init: app_variables.Entry{name: 'VAR_${index}'}}
+	} }
+	for width in [488.0, 720.0] {
+		rows := application_variables_view(&app, width)
+		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, rows))!
+		panel := rows.filter(it.id == 'application_variable_selector')[0]
+		heading := panel.children.filter(it.id == 'application_variables_list_title')[0]
+		hint := panel.children.filter(it.id == 'application_variables_scroll_hint')[0]
+		list := panel.children.filter(it.id == application_variables_list_id)[0]
+		assert heading.text.ends_with(' · 13')
+		assert hint.frame.y + hint.frame.height <= list.frame.y
+		assert list.frame.height >= 308
+		assert list.frame.y + list.frame.height < panel.frame.height
+		if width < 680 {
+			form := rows.filter(it.id == 'application_variable_editor_title')[0]
+			assert form.frame.y > panel.frame.y + panel.frame.height
+		}
+	}
+}
+
+fn test_sidebar_reveals_restored_and_appended_environments_without_resetting_manual_scroll() ! {
+	projects := []host.Project{len: 12, init: host.Project{name: 'Environment ${index}', config_path: '/fixture/${index}/vhttpd.toml'}}
+	mut app := Workshop{projects: projects, selected: 8}
+	frame := ui2.rect(0, 0, 218, 204)
+	config, identity, index, colors := app.sidebar_environment_list(frame)
+	assert config.state.selected == ['project_8']
+	mut reveal := SidebarEnvironmentReveal{}
+	offset := reveal.next_offset(config, identity, index) or { return error('restored selection was not revealed') }
+	assert offset > 0
+	assert reveal.next_offset(ui2.ListConfig{...config, offset: offset}, identity, index) == none
+	assert reveal.next_offset(config, identity, index) == none
+	resized := ui2.ListConfig{...config, offset: offset, frame: ui2.rect(0, 0, 218, 160)}
+	assert (reveal.next_offset(resized, identity, index) or { return error('resized viewport hid the selected row') }) > offset
+
+	tree := workbench_list_rows(ui2.list(config)!, config.id, colors, '')
+	targets := all_focus_targets(tree)
+	assert targets.len == projects.len
+	assert focus_targets(tree).map(it.action) == ['project_8']
+	assert (next_selection_target(targets, targets[8].id, .down) or { return error('missing next row') }).action == 'project_9'
+
+	app.projects << host.Project{name: 'Appended', config_path: '/fixture/appended.toml'}
+	app.selected = app.projects.len - 1
+	next, next_identity, next_index, _ := app.sidebar_environment_list(frame)
+	assert (reveal.next_offset(ui2.ListConfig{...next, offset: offset}, next_identity, next_index) or { return error('new selection was not revealed') }) > offset
+}
+
+fn test_sidebar_remote_list_preserves_current_host_filter_and_actions() ! {
+	app := Workshop{
+		environment_id: 'server-a'
+		remote_id: 'instance-b'
+		remote_profiles: [
+			host.RemoteProfile{id: 'instance-a', server_id: 'server-a', name: 'First'},
+			host.RemoteProfile{id: 'instance-b', server_id: 'server-a', name: 'Second'},
+			host.RemoteProfile{id: 'instance-c', server_id: 'server-b', name: 'Different server'},
+		]
+	}
+	config, identity, index, colors := app.sidebar_environment_list(ui2.rect(0, 0, 218, 204))
+	assert index == 1 && identity == 'server-a/instance-b'
+	assert config.items.map(it.title) == ['First', 'Second']
+	tree := workbench_list_rows(ui2.list(config)!, config.id, colors, '')
+	assert focus_targets(tree).map(it.action) == ['remote_select_instance-b']
+}
+
+fn test_server_and_runtime_host_lists_keep_selection_and_existing_actions() ! {
+	mut app := Workshop{
+		remote_id: 'second'
+		runtime_server_id: 'second'
+		remote_servers: [
+			host.RemoteServer{id: 'first', name: 'First'},
+			host.RemoteServer{id: 'second', name: 'Second'},
+		]
+	}
+	for width in [488.0, 708.0] {
+		servers := ui2.screen(workbench_colors.paper, remote_servers_view(&app, width))
+		ui2.validate_element_tree(servers)!
+		assert focus_targets(servers).filter(it.action.starts_with('server_select_')).map(it.action) == ['server_select_second']
+		runtimes := ui2.screen(workbench_colors.paper, runtime_settings_view(&app, width))
+		ui2.validate_element_tree(runtimes)!
+		assert all_focus_targets(runtimes).filter(it.action.starts_with('runtime_target_')).map(it.action) == ['runtime_target_', 'runtime_target_first', 'runtime_target_second']
+		assert focus_targets(runtimes).filter(it.action.starts_with('runtime_target_')).map(it.action) == ['runtime_target_second']
+	}
+	app.server_busy = true
+	busy := ui2.screen(workbench_colors.paper, remote_servers_view(&app, 488))
+	assert all_focus_targets(busy).all(!it.action.starts_with('server_select_'))
+}
+
+fn test_shared_status_components_keep_tone_and_accessible_text() ! {
+	previous_mode := workbench_appearance_mode
+	defer {
+		workbench_appearance_mode = previous_mode
+		apply_workbench_appearance()
+	}
+	for mode in [ui2.ComponentThemeMode.light, .dark] {
+		workbench_appearance_mode = mode
+		apply_workbench_appearance()
+		for tone in ['info', 'warning', 'danger', 'good'] {
+			alert := state_notice('fixture_notice', 'Status', 'Check the host name.',
+				ui2.rect(0, 0, 360, 80), tone)
+			assert alert.accessibility_role == 'alert'
+			assert alert.accessibility_label.contains('Check the host name.')
+			assert alert.children[1].text_style.color == workbench_colors.muted
+			background, color := state_colors(tone)
+			assert alert.box.bg != background
+			assert alert.box.border_color != color
+			assert alert.children[0].text_style.color == if tone == 'info' { workbench_colors.ink } else { color }
+		}
+		badge := relay_status_badge('fixture_badge', 'Connected', 'good', 0, 0, 108)
+		assert badge.accessibility_role == 'status' && badge.accessibility_label == 'Connected'
+		assert badge.box.bg == workbench_colors.good_background
+	}
+}
+
+fn test_relay_detail_tabs_follow_connection_scope_and_testing_state() {
+	mut app := Workshop{shared_id: 'fixture', shared_protocol: 'vhttpd', shared_detail_tab: 'history'}
+	for width in [320.0, 520.0] {
+		tabs := all_focus_targets(ui2.screen(workbench_colors.paper, shared_relay_detail(&app, width))).filter(it.id.starts_with('shared_detail_tabs:'))
+		assert tabs.map(it.action) == ['shared_detail_connection', 'shared_detail_history', 'shared_detail_binding']
+		assert tabs[1].selected
+		assert tabs.last().frame.x + tabs.last().frame.width <= width
+		assert (next_selection_target(tabs, tabs[1].id, .left) or { panic('missing Relay tab') }).action == 'shared_detail_connection'
+	}
+	app.shared_protocol = 'websocket'
+	app.shared_detail_tab = 'binding'
+	tabs := all_focus_targets(ui2.screen(workbench_colors.paper, shared_relay_detail(&app, 320))).filter(it.id.starts_with('shared_detail_tabs:'))
+	assert tabs.map(it.action) == ['shared_detail_connection', 'shared_detail_history']
+	assert tabs[0].selected
+	app.shared_testing = true
+	assert all_focus_targets(ui2.screen(workbench_colors.paper, shared_relay_detail(&app, 320))).all(!it.id.starts_with('shared_detail_tabs:'))
+}
+
+fn test_saved_relay_actions_follow_form_fields_in_layout_and_tab_order() ! {
+	relay := host.SharedRelay{id: 'fixture', protocol: 'vhttpd', name: 'Fixture',
+		url: 'wss://example.com/relay', relay_id: 'edge'}
+	mut app := Workshop{shared_relays: [relay], shared_id: relay.id, shared_protocol: relay.protocol,
+		shared_name: relay.name, shared_url: relay.url, shared_remote_id: relay.relay_id, shared_detail_tab: 'connection'}
+	for width in [280.0, 520.0] {
+		rows := shared_relay_detail(&app, width)
+		root := ui2.screen(workbench_colors.paper, rows)
+		ui2.validate_element_tree(root)!
+		hint := failure_test_element(rows, 'shared_auth_hint')!
+		for action in ['shared_save', 'shared_test', 'shared_delete'] {
+			control := failure_test_element(rows, action + '_container')!
+			assert control.frame.y > hint.frame.y + hint.frame.height
+			assert control.frame.x + control.frame.width <= width
+		}
+		focus := all_focus_targets(root).map(it.id)
+		assert focus[focus.len - 4..] == ['shared_token', 'shared_save', 'shared_test', 'shared_delete']
+	}
+	for tab in ['history', 'binding'] {
+		app.shared_detail_tab = tab
+		assert !shared_relay_detail(&app, 520).any(it.id in ['shared_save_container', 'shared_test_container', 'shared_delete_container'])
+	}
 }
 
 fn test_local_remote_overview_share_config_severity_and_never_confirm_disconnected_state() {
@@ -858,11 +1476,11 @@ fn test_arrowing_runtime_list_never_stops_the_running_process() {
 			projects: [host.Project{name: 'A', config_path: '/fixture/a.toml'}, host.Project{name: 'B', config_path: '/fixture/b.toml'}]
 			selected: 0
 			snapshot: host.Snapshot{phase: .running, pid: 123, project: '/fixture/a.toml'}
-			keyboard_navigation_focus: 'project_0'
+			keyboard_navigation_focus: ui2.list_row_action(sidebar_environments_id, 'project_0')
 		}
 	}
 	workbench_physical_key(ui2.KeyEvent{code: .down})
-	assert app.keyboard_navigation_focus == 'project_1'
+	assert app.keyboard_navigation_focus == ui2.list_row_action(sidebar_environments_id, 'project_1')
 	assert app.selected == 0 && app.snapshot.pid == 123 && app.snapshot.phase == .running
 	assert app.sequence == 0 && app.pending_project == -1
 	select {

@@ -58,11 +58,46 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 		return true
 	}
 	if !event.starts_with('remote_') { return false }
-	if event == 'remote_edit' && !app.remote_snapshot.busy { app.remote_edit_connection = true; return true }
-	if event == 'remote_close' {
-		app.show_remote = app.environment_id != ''
-		if app.environment_id != '' { app.remote_id = '' }
-		app.remote_password = ''
+	if event == 'remote_edit' && !app.remote_snapshot.busy {
+		app.remote_edit_return_id = app.remote_id
+		app.remote_edit_connection = true
+		app.environment_menu = app.environment_menu.closed()
+		app.remote_message = ''
+		return true
+	}
+	if event in ['remote_close', 'remote_edit_cancel'] {
+		if app.show_servers {
+			return_id := app.workspace_server_return_id
+			app.workspace_server_return_id = ''
+			for profile in app.remote_profiles {
+				if profile.id == return_id && profile_environment(profile) == app.environment_id {
+					app.load_remote_profile_form(profile)
+					return true
+				}
+			}
+			app.open_environment_projects(app.environment_id)
+			app.remote_password = ''
+			return true
+		}
+		if app.remote_edit_connection {
+			if app.remote_snapshot.busy { return true }
+			for profile in app.remote_profiles {
+				if profile.id == app.remote_edit_return_id {
+					app.load_remote_profile_form(profile)
+					return true
+				}
+			}
+			app.remote_edit_connection = false
+			app.remote_edit_return_id = ''
+			app.remote_id = ''
+			app.remote_server_id = ''
+			app.remote_password = ''
+			app.remote_message = ''
+		} else if app.remote_instances_return_to_servers {
+			app.handle_server_event('server_back')
+		} else if app.environment_id == '' {
+			app.show_remote = false
+		}
 		return true
 	}
 	if event == 'remote_disconnect' {
@@ -88,6 +123,7 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 	if app.remote_snapshot.busy { return true }
 	match event {
 		'remote_new' {
+			if !app.remote_edit_connection { app.remote_edit_return_id = app.remote_id }
 			app.remote_server_id = ''
 			app.remote_id = host.new_remote_id() or { return true }
 			app.remote_name = ''
@@ -150,7 +186,11 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 				return true
 			}
 			app.remote_profiles = saved
-			app.set_environment(profile_environment(profile))
+			if profile.id != app.remote_edit_return_id || app.environment_id != profile_environment(profile) {
+				app.set_environment(profile_environment(profile))
+			}
+			app.remote_edit_connection = false
+			app.remote_edit_return_id = ''
 			app.remote_message = '连接已保存。'
 			if event == 'remote_connect' {
 				app.remote_message = ''
@@ -168,6 +208,8 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 			app.remote_profiles = app.remote_profiles.filter(it.id != app.remote_id)
 			if app.remote_snapshot.profile_id == app.remote_id { app.send_remote(.disconnect) }
 			app.remote_id = ''
+			app.remote_edit_connection = false
+			app.remote_edit_return_id = ''
 			app.remote_password = ''
 			app.remote_message = '连接记录已移除。'
 		}
@@ -180,6 +222,7 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 			app.send_remote(.check)
 		}
 		'remote_restart' {
+            if app.removal_sequence > 0 {return true}
 			if app.remote_upgrade_running() || app.deployment_running() { app.remote_message = '远端正在升级或部署应用，请等待操作结果。'; return true }
 			if ui_confirm('重启远端 vhttpd', '将先校验全部配置，再重启远端 vhttpd 进程及其中全部应用。重启期间连接会短暂中断，随后自动检查所有 include 配置是否生效。') {
 				app.remote_message = ''
@@ -201,28 +244,45 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 }
 
 fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
+	modal_edit := app.remote_connection_edit_active()
+	can_go_back := (app.remote_edit_connection && !modal_edit) || app.remote_instances_return_to_servers
+	show_actions := app.remote_id == '' || app.environment_id == ''
 	mut rows := [
-		label('remote_heading', if app.environment_id == '' { '远端运行环境' } else { app.environment_name() + ' · 运行环境' }, 0, 28, width - 120, 26, workbench_colors.ink),
+		label('remote_heading', if app.environment_id == '' { '远端运行环境' } else { app.environment_name() + ' · 运行环境' }, 0, 28, width - if can_go_back { 168.0 } else { 0.0 }, 26, workbench_colors.ink),
 		label('remote_description', 'SSH 管理远端运行环境；停止后可启动，运行后可编辑配置、重启和检查生效。', 0, 68, width, 12, workbench_colors.muted),
-		button('remote_close', '运行环境概览', width - 100, 25, 100, false, true),
-		button(if app.environment_id == '' { 'server_back' } else { 'remote_new' }, if app.environment_id == '' { '服务器' } else { '导入已有实例' }, 145, 103, 130, false, !app.remote_snapshot.busy),
-		button(if app.environment_id == '' { 'remote_new' } else { 'remote_create_project' }, if app.environment_id == '' { '+ 添加实例' } else { '+ 新建运行环境' }, 0, 103, 130, true, !app.remote_snapshot.busy),
 	]
-	mut y := 153.0
-	for p in app.remote_profiles {
-		if app.environment_id != '' { continue }
-		rows << sidebar_button('remote_select_${p.id}', p.name + ' · ' + p.ssh_host + if p.id == app.remote_snapshot.profile_id {
-			if app.remote_snapshot.busy {
-				' · 正在处理'
-			} else if app.remote_snapshot.connected {
-				' · 已连接'
+	if can_go_back {
+		rows << back_button('remote_close', if !app.remote_edit_connection { '返回服务器' } else { '返回运行环境' }, width - 156, 25, 156, !app.remote_snapshot.busy)
+	}
+	mut y := 108.0
+	if show_actions {
+		rows << button(if app.environment_id == '' { 'remote_new' } else { 'remote_create_project' }, if app.environment_id == '' { '+ 添加实例' } else { '+ 新建运行环境' }, 0, 103, 130, true, !app.remote_snapshot.busy)
+		rows << button(if app.environment_id == '' { 'server_back' } else { 'remote_new' }, if app.environment_id == '' { '服务器' } else { '导入已有实例' }, 145, 103, 130, false, !app.remote_snapshot.busy)
+		y = 153
+	}
+	if app.environment_id == '' && app.remote_profiles.len > 0 {
+		mut instances := []ui2.ListItem{cap: app.remote_profiles.len}
+		for profile in app.remote_profiles {
+			state := if profile.id == app.remote_snapshot.profile_id && app.remote_snapshot.busy {
+				ui_text(' · 正在处理')
+			} else if profile.id == app.remote_snapshot.profile_id && app.remote_snapshot.connected {
+				ui_text(' · 已连接')
 			} else {
 				''
 			}
-		} else {
-			''
-		}, ui2.rect(0, y, width, 34), false, p.id == app.remote_id, !app.remote_snapshot.busy, .left)
-		y += 42
+			instances << ui2.ListItem{
+				id: 'remote_select_' + profile.id
+				title: profile.name
+				description: profile.ssh_host + state
+				enabled: !app.remote_snapshot.busy
+			}
+		}
+		height := workbench_item_list_height(instances, 220)
+		if list := workbench_item_list('workbench_list_remote_instances', ui_text('远端运行环境'),
+			ui2.rect(0, y, width, height), instances, 'remote_select_' + app.remote_id) {
+			rows << list
+			y += height + 12
+		}
 	}
 	if app.remote_id == '' {
 		rows << label('remote_empty', '从左侧选择 vhttpd 运行环境；新建项目会使用当前环境的运行包，导入可登记已运行的实例。', 0, y + 12, width, 14, workbench_colors.muted)
@@ -244,7 +304,7 @@ fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
 			return rows
 		} }
 	}
-	if app.remote_snapshot.connected && app.remote_snapshot.profile_id == app.remote_id && same_remote_connection(app.remote_form(), app.remote_connected_form) && !app.remote_edit_connection {
+	if app.remote_snapshot.connected && app.remote_snapshot.profile_id == app.remote_id && same_remote_connection(app.remote_form(), app.remote_connected_form) && (!app.remote_edit_connection || modal_edit) {
 		rows << remote_instance_summary(app, width, y)
 		return rows
 	}
@@ -263,67 +323,14 @@ fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
 			'当前指纹：${challenge.fingerprint}\n已保存的信任记录不会自动覆盖。\n请通过可信渠道核对服务器是否重装或更换密钥。', ui2.rect(0, y, width, 124), 'danger')
 		y += 140
 	}
-	if !app.remote_edit_connection && app.remote_form().config_path != '' && app.remote_form().runtime_id != '' {
-		rows << label('remote_existing_name', app.remote_name, 0, y, width, 22, workbench_colors.ink)
-		rows << state_notice('remote_existing_state', if app.remote_control_path() == '' { '服务器未连接' } else { '实例未连接' }, '先连接服务器，再点击启动运行环境。启动使用原配置和绑定的运行包，并检查残留 PID；运行中的实例不会重复启动。', ui2.rect(0, y + 42, width, 110), 'info')
-		rows << button('remote_start', '启动运行环境', 0, y + 170, 175, true, app.can_start_remote_project())
-		mut detail_y := y + 220
-		if app.remote_control_path() == '' {
-			if app.remote_auth == 'password' {
-				rows << ui2.Element{ ...input('remote_password', app.remote_password, 'SSH 登录密码（仅本次会话）', 0, detail_y, width, !app.remote_snapshot.busy && !app.server_busy), secure: true }
-				detail_y += 48
-			}
-			rows << button('remote_connect', '连接服务器', 0, detail_y, 175, false, !app.remote_snapshot.busy && !app.server_busy)
-		} else {
-			rows << button('remote_open', '连接运行中的实例', 0, detail_y, 175, false, !app.remote_snapshot.busy && !app.server_busy)
-		}
-		detail_y += 50
-		rows << button('remote_edit', '编辑连接…', 0, detail_y, 125, false, !app.remote_snapshot.busy && !app.server_busy)
-		rows << ui2.label('remote_existing_source', app.remote_form().config_path, ui2.rect(0, detail_y + 55, width, 60), ui2.TextStyle{size: 11, color: workbench_colors.muted, lines: 3})
-		message := if app.server_snapshot.error { app.server_snapshot.message } else if app.remote_message != '' { app.remote_message } else { app.remote_snapshot.message }
-		if message != '' { rows << ui2.label('remote_existing_message', message, ui2.rect(0, detail_y + 130, width, 90), ui2.TextStyle{size: 12, color: workbench_colors.ink, lines: 4}) }
+	if (!app.remote_edit_connection || modal_edit) && app.remote_form().config_path != '' && app.remote_form().runtime_id != '' {
+		rows << registered_remote_instance_view(app, width, y)
 		return rows
 	}
 	editable := !app.remote_snapshot.busy
-	half := (width - 16) / 2
-	rows << label('remote_name_label', '运行环境名称', 0, y, half, 12, workbench_colors.muted)
-	rows << label('remote_host_label', 'SSH 主机 / Host 别名', half + 16, y, half, 12, workbench_colors.muted)
-	rows << input('remote_name', app.remote_name, '例如：开发服务器', 0, y + 23, half, editable)
-	rows << input('remote_host', app.remote_host, '例如：dev-server', half + 16, y + 23, half, editable)
-	y += 72
-	rows << label('remote_user_label', 'SSH 用户（留空沿用 SSH 配置）', 0, y, half, 12, workbench_colors.muted)
-	rows << label('remote_port_label', 'SSH 端口（留空沿用 SSH 配置）', half + 16, y, half, 12, workbench_colors.muted)
-	rows << input('remote_user', app.remote_user, '默认用户', 0, y + 23, half, editable)
-	rows << input('remote_port', app.remote_port, '默认端口', half + 16, y + 23, half, editable)
-	y += 72
-	rows << label('remote_auth_label', 'SSH 认证方式', 0, y, width, 12, workbench_colors.muted)
-	rows << choice_button('remote_auth_key', '密钥 / SSH 配置', 0, y + 23, 170, app.remote_auth == 'key', editable)
-	rows << choice_button('remote_auth_password', '密码登录', 182, y + 23, 130, app.remote_auth == 'password', editable)
-	y += 72
-	if app.remote_auth == 'password' {
-		rows << ui2.Element{ ...input('remote_password', app.remote_password, 'SSH 登录密码（仅本次连接使用）', 0, y, width, editable), secure: true }
-		y += 43
-		rows << label('remote_password_hint', '密码不保存到磁盘；连接提交后清空，重新连接时需再次输入。', 0, y, width, 11, workbench_colors.muted)
-		y += 33
-	} else {
-	rows << button('remote_identity', if app.remote_identity == '' {
-		'选择私钥（可选）…'
-	} else {
-		'更换 SSH 私钥…'
-	}, 0, y, 155, false, editable)
-	rows << button('remote_identity_clear', '使用 SSH 配置', 167, y, 145, false, editable)
-	y += 43
-	rows << label('remote_identity_hint', if app.remote_identity == '' {
-		'使用系统 SSH 配置、密钥和 ssh-agent；首次连接可直接在工作台核对主机指纹。'
-	} else {
-		app.remote_identity
-	}, 0, y, width, 11, workbench_colors.muted)
-	y += 33
-	}
-	rows << label('remote_admin_label', '远端 Admin 端口（通过 SSH 访问远端 127.0.0.1）', 0, y, width, 12, workbench_colors.muted)
-	rows << input('remote_admin_port', app.remote_admin_port, '2018', 0, y + 23, 130, editable)
-	rows << ui2.Element{ ...input('remote_token', app.remote_token, '远端 Admin Token', 146, y + 23, width - 146, editable), secure: true }
-	y += 74
+	fields, form_bottom := remote_connection_fields(app, width, y, editable)
+	rows << fields
+	y = form_bottom
 	rows << button('remote_save', '保存', 0, y, 90, false, editable)
 	rows << button('remote_connect', '保存并连接', 102, y, 130, true, editable)
 	rows << button('remote_delete', '移除连接', width - 105, y, 105, false, editable)
@@ -366,6 +373,119 @@ fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
 	} else {
 		'发布后回到这里重启；断开连接或退出工作台不会停止远端运行环境。'
 	}, 0, y, width, 11, workbench_colors.muted)
+	return rows
+}
+
+const remote_connection_edit_modal_id = 'remote_connection_edit_modal'
+
+fn (app &Workshop) remote_connection_edit_active() bool {
+	return app.show_remote && !app.show_servers && app.remote_edit_connection
+		&& app.remote_id != '' && app.remote_edit_return_id == app.remote_id
+}
+
+fn remote_connection_edit_view(app &Workshop, bounds ui2.Rect) !ui2.Element {
+	width := connection_dialog_width(bounds) - 48
+	editable := !app.remote_snapshot.busy && !app.server_busy
+	fields, footer_y := remote_connection_fields(app, width, 0, editable)
+	mut form := fields.clone()
+	form << button('remote_save', '保存', 0, footer_y, 90, false, editable)
+	form << button('remote_connect', '保存并连接', 102, footer_y, 130, true, editable)
+	form << button('remote_delete', '移除连接', 0, footer_y + 46, 112, false, editable)
+	if app.remote_message != '' {
+		form << label('remote_edit_status', app.remote_message, 0, footer_y + 90, width, 12, workbench_colors.ink)
+	}
+	return connection_dialog(remote_connection_edit_modal_id, 'remote_edit_cancel', '编辑连接', bounds, form)
+}
+
+fn remote_connection_fields(app &Workshop, width f64, top f64, editable bool) ([]ui2.Element, f64) {
+	mut rows := []ui2.Element{}
+	mut y := top
+	half := (width - 16) / 2
+	rows << label('remote_name_label', '运行环境名称', 0, y, half, 12, workbench_colors.muted)
+	rows << label('remote_host_label', 'SSH 主机 / Host 别名', half + 16, y, half, 12, workbench_colors.muted)
+	rows << input('remote_name', app.remote_name, '例如：开发服务器', 0, y + 23, half, editable)
+	rows << input('remote_host', app.remote_host, '例如：dev-server', half + 16, y + 23, half, editable)
+	y += 72
+	rows << label('remote_user_label', 'SSH 用户（留空沿用 SSH 配置）', 0, y, half, 12, workbench_colors.muted)
+	rows << label('remote_port_label', 'SSH 端口（留空沿用 SSH 配置）', half + 16, y, half, 12, workbench_colors.muted)
+	rows << input('remote_user', app.remote_user, '默认用户', 0, y + 23, half, editable)
+	rows << input('remote_port', app.remote_port, '默认端口', half + 16, y + 23, half, editable)
+	y += 72
+	rows << label('remote_auth_label', 'SSH 认证方式', 0, y, width, 12, workbench_colors.muted)
+	if auth := ssh_auth_choices('remote_auth_choices', ui2.rect(4, y + 24, width - 8, 36),
+		app.remote_auth, editable, 'remote_auth_key', 'remote_auth_password') {
+		rows << auth
+	}
+	y += 72
+	if app.remote_auth == 'password' {
+		rows << ui2.Element{ ...input('remote_password', app.remote_password, 'SSH 登录密码（仅本次连接使用）', 0, y, width, editable), secure: true }
+		y += 43
+		rows << label('remote_password_hint', '密码不保存到磁盘；连接提交后清空，重新连接时需再次输入。', 0, y, width, 11, workbench_colors.muted)
+		y += 33
+	} else {
+		rows << button('remote_identity', if app.remote_identity == '' {
+			'选择私钥（可选）…'
+		} else {
+			'更换 SSH 私钥…'
+		}, 0, y, 155, false, editable)
+		rows << button('remote_identity_clear', '使用 SSH 配置', 167, y, 145, false, editable)
+		y += 43
+		rows << label('remote_identity_hint', if app.remote_identity == '' {
+			'使用系统 SSH 配置、密钥和 ssh-agent；首次连接可直接在工作台核对主机指纹。'
+		} else {
+			app.remote_identity
+		}, 0, y, width, 11, workbench_colors.muted)
+		y += 33
+	}
+	rows << label('remote_admin_label', '远端 Admin 端口（通过 SSH 访问远端 127.0.0.1）', 0, y, width, 12, workbench_colors.muted)
+	rows << input('remote_admin_port', app.remote_admin_port, '2018', 0, y + 23, 130, editable)
+	rows << ui2.Element{ ...input('remote_token', app.remote_token, '远端 Admin Token', 146, y + 23, width - 146, editable), secure: true }
+	y += 74
+	return rows, y
+}
+
+fn registered_remote_instance_view(app &Workshop, width f64, y f64) []ui2.Element {
+	server_connected := app.remote_control_path() != ''
+	modal_edit := app.remote_connection_edit_active()
+	editable := !modal_edit && !app.remote_snapshot.busy && !app.server_busy
+	mut rows := [
+		label('remote_existing_name', app.remote_name, 0, y, width, 22, workbench_colors.ink),
+		state_notice('remote_existing_state', if server_connected { '实例未连接' } else { '服务器未连接' },
+			if server_connected { '启动沿用当前配置和运行包。已运行的实例可直接连接。' } else { '连接服务器后，可启动或连接此运行环境。' },
+			ui2.rect(0, y + 42, width, 58), 'info'),
+	]
+	mut action_y := y + 114
+	if !server_connected && app.remote_auth == 'password' {
+		rows << ui2.Element{...input(if modal_edit { 'remote_background_password' } else { 'remote_password' }, if modal_edit { '' } else { app.remote_password }, 'SSH 登录密码（仅本次会话）', 0, action_y, width, editable), secure: true}
+		action_y += 46
+	}
+	start := button('remote_start', ui_text('启动运行环境'), 0, 0, 150, server_connected, app.can_start_remote_project())
+	connect := if server_connected {
+		button('remote_open', ui_text('连接运行中的实例'), 0, 0, 156, false, editable)
+	} else {
+		button(if modal_edit { 'remote_background_connect' } else { 'remote_connect' }, ui_text('连接服务器'), 0, 0, 128, true, editable)
+	}
+	edit := button('remote_edit', ui_text('编辑连接…'), 0, 0, 125, false, editable)
+	actions := if server_connected { [start, connect, edit] } else { [connect, edit, start] }
+	action_rows, actions_bottom := workspace_action_row(actions, width, 0, action_y)
+	rows << action_rows
+
+	mut details_y := actions_bottom + 12
+	message := if app.server_snapshot.error { app.server_snapshot.message } else if app.remote_message != '' { app.remote_message } else { app.remote_snapshot.message }
+	if message.trim_space() != '' {
+		detail := label('remote_existing_message', message, 0, details_y, width, 12, workbench_colors.ink)
+		rows << detail
+		details_y += detail.frame.height + 6
+	}
+	path := label('remote_existing_source', app.remote_form().config_path, 0, details_y, width, 11, workbench_colors.muted)
+	path_layout := workbench_wrap_label(path.text, workbench_font_layout(path).text_style, width - 2)
+	rows << ui2.label(path.id, path_layout.text, ui2.rect(0, details_y, width, path_layout.height),
+		ui2.TextStyle{...path.text_style, lines: path_layout.lines})
+	details_y += path_layout.height + 14
+	rows << ui2.view('remote_existing_removal_divider', ui2.rect(0, details_y, width, 1),
+		ui2.BoxStyle{bg: workbench_colors.line}, [])
+	rows << button('workspace_remove_environment', '移除运行环境…', 0, details_y + 13, 180, false,
+		!app.removal_busy() && server_connected)
 	return rows
 }
 

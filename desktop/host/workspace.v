@@ -119,10 +119,17 @@ struct WorkspaceWebSockets {
 }
 
 fn workspace_get(base string, token string, path string) !string {
+	return workspace_get_with_timeout(base, token, path, 500 * time.millisecond)
+}
+
+// SSH loopback forwards still incur the remote network round trip.
+const remote_admin_timeout = 5 * time.second
+
+fn workspace_get_with_timeout(base string, token string, path string, timeout time.Duration) !string {
 	mut request := http.Request{
 		url:                      base.trim_right('/') + path
-		read_timeout:             500 * time.millisecond
-		write_timeout:            300 * time.millisecond
+		read_timeout:             timeout
+		write_timeout:            timeout
 		max_retries:              1
 		allow_redirect:           false
 		disable_connection_reuse: true
@@ -137,7 +144,11 @@ fn workspace_get(base string, token string, path string) !string {
 }
 
 fn fetch_workspace(base string, token string, relay RelayLiveStatus, include_relay bool) RuntimeWorkspace {
-	body := workspace_get(base, token, '/admin/apps') or { return RuntimeWorkspace{ error: '无法读取运行环境中的应用；请检查连接和运行包版本。' } }
+	return fetch_workspace_with_timeout(base, token, relay, include_relay, 500 * time.millisecond)
+}
+
+fn fetch_workspace_with_timeout(base string, token string, relay RelayLiveStatus, include_relay bool, timeout time.Duration) RuntimeWorkspace {
+	body := workspace_get_with_timeout(base, token, '/admin/apps', timeout) or { return RuntimeWorkspace{ error: '应用列表读取失败；请检查管理连接和认证，连接恢复后会自动重试。' } }
 	data := json.decode[ApplicationsResponse](body) or { return RuntimeWorkspace{ error: '应用列表响应无法解析。' } }
 	mut configured_relays := []ApplicationItem{}
 	for group in data.apps {
@@ -155,7 +166,7 @@ fn fetch_workspace(base string, token string, relay RelayLiveStatus, include_rel
 		}
 	}
 	mut events_error := ''
-	event_body := workspace_get(base, token, '/admin/events?limit=200') or {
+	event_body := workspace_get_with_timeout(base, token, '/admin/events?limit=200', timeout) or {
 		events_error = '运行事件读取失败。'
 		''
 	}
@@ -174,7 +185,7 @@ fn fetch_workspace(base string, token string, relay RelayLiveStatus, include_rel
 			continue
 		}
 		path := '/admin/logs?application='+urllib.query_escape(app.id)+'&limit=256'
-		log_body := workspace_get(base,token,path) or {
+		log_body := workspace_get_with_timeout(base,token,path, timeout) or {
 			logs_unsupported = err.msg().contains('(404)')
 			app_log_errors[app.id] = application_log_fetch_error(err.msg())
 			continue
@@ -193,7 +204,7 @@ fn fetch_workspace(base string, token string, relay RelayLiveStatus, include_rel
 	if events.len > 1000 { events = events[events.len - 1000..].clone() }
 	mut live := relay
 	if include_relay {
-		relay_body := workspace_get(base, token, '/admin/runtime/relay') or { '' }
+		relay_body := workspace_get_with_timeout(base, token, '/admin/runtime/relay', timeout) or { '' }
 		live = if relay_body == '' {
 			RelayLiveStatus{ error: 'Relay 状态读取失败。' }
 		} else {
@@ -208,7 +219,7 @@ fn fetch_workspace(base string, token string, relay RelayLiveStatus, include_rel
 	mut ws_error := ''
 	mut ws_state := WorkspaceWebSockets{}
 	if applications.any(it.listeners.any(it.protocol == 'websocket')) {
-		ws_body := workspace_get(base, token, '/admin/runtime/websocket-listeners') or { '' }
+		ws_body := workspace_get_with_timeout(base, token, '/admin/runtime/websocket-listeners', timeout) or { '' }
 		if ws_body == '' { ws_error = '跨监听器 WebSocket 统计不可用，连接数未确认；请检查连接或更新运行包。' } else {
 			if decoded := json.decode[WorkspaceWebSockets](ws_body) {if decoded.scope == 'process' {ws_state = decoded; ws_known = true} else {ws_error = 'WebSocket 统计范围未确认；未将旧接口的零值视为无连接。'}} else {ws_error = 'WebSocket 状态响应无法解析。'}
 		}
@@ -245,7 +256,7 @@ fn (mut m RemoteManager) poll_workspace() {
 	}
 	if time.ticks() < m.workspace_next_probe { return }
 	m.workspace_next_probe = time.ticks() + 3000
-	m.workspace = fetch_workspace(m.proxy.target, m.profile.token, RelayLiveStatus{}, true)
+	m.workspace = fetch_workspace_with_timeout(m.proxy.target, m.profile.token, RelayLiveStatus{}, true, remote_admin_timeout)
 }
 
 pub fn (app RuntimeApplication) owns_event(event RuntimeEvent) bool {

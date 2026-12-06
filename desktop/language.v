@@ -50,6 +50,9 @@ fn untranslated_ui_text(id string) bool {
 }
 
 fn localize_element(element ui2.Element) ui2.Element {
+	// Breadcrumb captions are localized by their callers. Project and host names are literal.
+	if element.accessibility_role == 'navigation' && element.id.ends_with('_breadcrumb') { return element }
+	if workbench_managed_list(element.id) { return element }
 	mut children := []ui2.Element{cap: element.children.len}
 	for child in element.children { children << localize_element(child) }
 	preserve := element.kind !in [.text_field, .text_area] && untranslated_ui_text(element.id)

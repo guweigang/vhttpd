@@ -35,6 +35,7 @@ fn test_application_events_use_exact_scope_not_substring_or_payload() {
 }
 
 struct WorkspaceFixture {
+	delay time.Duration
 	legacy bool
 	mixed bool
 }
@@ -44,7 +45,11 @@ fn (h WorkspaceFixture) handle(req http.Request) http.Response {
 		return http.Response{ status_code: 401, body: '{}' }
 	}
 	if h.legacy && (req.url.starts_with('/admin/runtime/websocket-listeners') || req.url.starts_with('/admin/logs')) {return http.Response{status_code:404,body:'{}'}}
+	if h.delay > 0 && req.url.all_before('?') in ['/admin/apps', '/admin/runtime/plan/replacement'] { time.sleep(h.delay) }
 	body := match req.url.all_before('?') {
+		'/admin/runtime/plan/replacement' {
+			'{"config_path":"/remote/vhttpd.toml","allowed":true,"strategy":"lightweight","actions":[]}'
+		}
 		'/admin/apps' {
 			'{"apps":[{"id":"database","relays":[{"id":"bodytest_database","kind":"hub"}]},{"id":"admin","listeners":[{"id":"admin","control":true}]},{"id":"bodytest","label":"Bodytest","listeners":[{"id":"web","port":19887}],"pipelines":[{"id":"bodytest.http","ingress":"listener:web","engine":"engine:bodytest"}]},{"id":"paseo","label":"Paseo","listeners":[{"id":"paseo","protocol":"websocket","port":19901}],"pipelines":[{"id":"paseo.relay","ingress":"listener:paseo","engine":"engine:paseo"}]}]}'
 		}
@@ -145,4 +150,20 @@ fn test_workspace_rejects_a_log_batch_with_another_application_identity() ! {
  status := fetch_workspace('http://127.0.0.1:${port}','workspace-fixture',RelayLiveStatus{},true)
  assert 'bodytest' !in status.application_logs
  assert status.application_logs_errors['bodytest'].contains('归属校验失败')
+}
+
+// A healthy SSH destination can take longer than the local 500/600 ms budgets.
+fn test_remote_workspace_and_effectiveness_survive_network_latency() ! {
+ mut listener := net.listen_tcp(.ip, '127.0.0.1:0')!
+ port := listener.addr()!.port()!
+ mut server := &http.Server{listener:listener, handler:WorkspaceFixture{delay:850 * time.millisecond}, show_startup_message:false, accept_timeout:50 * time.millisecond}
+ spawn server.listen_and_serve()
+ defer {server.stop()}
+ url := 'http://127.0.0.1:${port}'
+ workspace := fetch_workspace_with_timeout(url, 'workspace-fixture', RelayLiveStatus{}, true, remote_admin_timeout)
+ assert workspace.known, workspace.error
+ assert workspace.applications.map(it.id) == ['bodytest', 'paseo']
+ assert check_config_status_with_timeout(url + '/admin/ui/', 'workspace-fixture', '/remote/vhttpd.toml', remote_admin_timeout).state == .effective
+ assert check_config_status_with_timeout(url + '/admin/ui/', 'wrong-credential', '/remote/vhttpd.toml', remote_admin_timeout).state == .unavailable
+ assert !fetch_workspace_with_timeout(url, 'wrong-credential', RelayLiveStatus{}, true, remote_admin_timeout).known
 }

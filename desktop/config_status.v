@@ -53,9 +53,9 @@ fn config_diff_view(app &Workshop, width f64) []ui2.Element {
 	project := app.projects[app.selected]
 	status := app.config_statuses[project.config_path] or { host.ConfigStatus{} }
 	mut rows := [
-		label('diff_breadcrumb', project.name + ui_text(' / 配置差异'), 0, 25, width, 12, workbench_colors.muted),
+		workbench_child_breadcrumb('diff_breadcrumb', ui2.rect(0, 25, width, 32), project.name, 'config_diff_close', ui_text('配置差异')),
 		label('diff_title', if app.snapshot.phase != .running { ui_text('已生效版本 · 恢复与差异') } else if status.state == .unavailable { ui_text('配置检查失败 · 差异详情') } else if status.pending { ui_text('待生效配置 · 差异详情') } else { ui_text('配置已生效 · 差异详情') }, 0, 65, width, 24, workbench_colors.ink),
-		button('config_diff_close', ui_text('返回工作台'), 0, 108, 104, false, true),
+		back_button('config_diff_close', ui_text('返回工作台'), 0, 108, 104, true),
 		button('check_config', ui_text('重新检查'), 116, 108, 94, false, app.snapshot.phase == .running),
 		button('restart', ui_text('重启并检查'), 222, 108, 112, true, app.snapshot.phase == .running),
 		button('history_open', ui_text('版本历史'), 346, 108, 112, false, app.snapshot.phase in [.running, .stopped, .failed] && status.recovery_available),
@@ -72,21 +72,21 @@ fn config_diff_view(app &Workshop, width f64) []ui2.Element {
 	if status.pending {
 		rows << label('diff_fields_title', ui_text('Relay / Pipeline 字段变化'), 0, y, width, 16, workbench_colors.ink)
 		y += 35
-		mut field_lines := []string{}
-		for field in status.fields {
-			name := if field.kind == 'Relay' && field.field.starts_with('options.') { field.field.all_after('options.') } else if field.kind == 'Relay' && field.field == 'ingress' { 'listener' } else { field.field }
-			field_lines << ['${ui_text(field.kind)} ${field.component} · ${name} · ${ui_text(field.change)}' + if field.redacted { ui_text('（敏感值已脱敏）') } else { '' }, ui_text('修改前：') + field.before, ui_text('修改后：') + field.after, ui_text('来源：') + if field.source_after != '' { field.source_after } else { field.source_before }, '']
-		}
+		panes, end := config_field_comparison('pending_config_fields', status.fields, ui_text('修改前：'), ui_text('修改后：'), y, width)
+		rows << panes
+		y = end + if panes.len > 0 { 16.0 } else { 0.0 }
+		mut notes := []string{}
 		for pipeline in status.pipelines {
 			if !status.fields.any(it.kind == 'Pipeline' && it.component == pipeline) {
-				field_lines << ui_text('Pipeline ${pipeline}：自身字段未变，受关联组件变更影响。')
+				notes << ui_text('Pipeline ${pipeline}：自身字段未变，受关联组件变更影响。')
 			}
 		}
-		if field_lines.len == 0 { field_lines << ui_text('Relay / Pipeline 字段未变，差异来自其他组件。') }
-		height := f64(if field_lines.len * 15 + 20 > 300 { 300 } else { field_lines.len * 15 + 20 })
-		field_body := ui2.text_area('diff_field_values', field_lines.join('\n'), ui2.rect(0, y, width, height), ui2.BoxStyle{bg: workbench_colors.sidebar, radius: 6}, ui2.TextStyle{size: 11, color: workbench_colors.ink, font_family: workbench_detail_font()})
-		rows << ui2.Element{...field_body, readonly: true}
-		y += height + 24
+		if status.fields.len == 0 && notes.len == 0 { notes << ui_text('Relay / Pipeline 字段未变，差异来自其他组件。') }
+		if notes.len > 0 {
+			height := f64(if notes.len > 8 { 144 } else { notes.len * 16 + 16 })
+			rows << workspace_text('diff_field_notes', notes.join('\n'), y, width, height)
+			y += height + 24
+		}
 	}
 	if status.pending && status.files.len == 0 {
 		rows << label('diff_no_files', ui_text('文件文本未变；差异可能来自环境引用或运行计划变化。'), 0, y, width, 12, workbench_colors.muted)

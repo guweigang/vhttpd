@@ -28,7 +28,6 @@ struct RelayArgs {
 	installation_id string
 	rollback_from string
 	target_runtime_id string
-	auth_app_id string
 	account string
 	lease_id string
 	topic string
@@ -118,7 +117,7 @@ fn management_tool_specs() []ToolSpec {
 		ToolSpec{ name: 'runtime_upgrade_apply', description: 'Apply a runtime upgrade plan after Workbench confirmation. The entire environment restarts. Poll operation_get until finished.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
 		ToolSpec{ name: 'runtime_upgrade_rollback', description: 'Apply a rollback plan prepared with rollback_from after Workbench confirmation. Poll operation_get until finished.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
 		ToolSpec{ name: 'takeover_status', description: 'Read Relay takeover state for the bound application and registered target. Returns installation_id, traffic owner, and current lease if active.', properties: revision + ',"target_id":{"type":"string"},"installation_id":{"type":"string"}', required: '"binding_revision","target_id"', read_only: true },
-		ToolSpec{ name: 'takeover_prepare', description: 'Preflight the configured local Relay receiver for one authenticated application/account. Use takeover_status to discover the installation ID. The local runtime must already be running.', properties: revision + ',"target_id":{"type":"string"},"installation_id":{"type":"string"},"auth_app_id":{"type":"string"},"account":{"type":"string"}', required: '"binding_revision","target_id","installation_id","auth_app_id","account"' },
+		ToolSpec{ name: 'takeover_prepare', description: 'Preflight the configured local Relay receiver for one account. The bound application supplies open_app_id. The local runtime must already be running.', properties: revision + ',"target_id":{"type":"string"},"installation_id":{"type":"string"},"account":{"type":"string"}', required: '"binding_revision","target_id","installation_id","account"' },
 		ToolSpec{ name: 'takeover_start', description: 'After Workbench confirmation, route the prepared account to the local receiver for up to 15 minutes. Returns the lease_id to release.', properties: revision + ',"target_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","target_id","plan_id"' },
 		ToolSpec{ name: 'takeover_release', description: 'Release the exact MCP lease for this target. Returns remote ownership after verifying release. Check takeover_status and verify traffic at the original application URL.', properties: revision + ',"target_id":{"type":"string"},"lease_id":{"type":"string"}', required: '"binding_revision","target_id","lease_id"' },
 		ToolSpec{ name: 'relay_create_prepare', description: 'Preview a publication using the shared Relay or remote environment selected in Workbench. Use relay_status to discover its target ID.', properties: revision + ',"target_id":{"type":"string"},"mode":{"type":"string","enum":["read_only","edit"]}', required: '"binding_revision","target_id","mode"' },

@@ -11,5 +11,12 @@ printf %s "$id" > "$project/.desktop-deploy-current.tmp"
 mv "$project/.desktop-deploy-current.tmp" "$project/.desktop-deploy-current"
 # Persist a readable initial status before Desktop starts polling.
 printf %s "$status" | base64 -d > "$dir/status.json"
-nohup "$binary" --workbench-deploy-helper "$dir/request.json" > "$dir/runtime.log" 2>&1 < /dev/null &
+if [ -n "${variables:-}" ]; then
+    nohup "$binary" --workbench-deploy-helper "$dir/request.json" --variables-stdin > "$dir/runtime.log" 2>&1 <<VHTTPD_DEPLOY_INPUT &
+$variables
+VHTTPD_DEPLOY_INPUT
+    unset variables
+else
+    nohup "$binary" --workbench-deploy-helper "$dir/request.json" > "$dir/runtime.log" 2>&1 < /dev/null &
+fi
 launched=1

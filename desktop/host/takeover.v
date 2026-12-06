@@ -15,7 +15,7 @@ pub:
  component string
  local_engine_id string
  relay_id string
-	app_id   string
+	open_app_id string
 	accounts []string
 }
 
@@ -28,7 +28,7 @@ pub:
 	known           bool
 	active          bool
 	lease_id        string
-	app_id          string
+	open_app_id string @[json: 'app_id']
 	accounts        []string
 	expires_ms      i64
 	checked_at      string
@@ -39,9 +39,16 @@ pub fn (mut m Manager) control_takeover(action string, selection TakeoverSelecti
 	if action !in ['start', 'stop', 'status'] || selection.relay_id == '' {
 		return error('请选择项目中已配置的 Relay 连接。')
 	}
-	if action == 'start' && (selection.app_id == '' || selection.accounts.len != 1 || selection.accounts[0] == '' || selection.accounts[0].len > 128) {
-		return error('请填写应用标识和一个需要接管的账号标识。')
+	if action == 'start' && (selection.open_app_id == '' || selection.accounts.len != 1 || selection.accounts[0] == '' || selection.accounts[0].len > 128) {
+		return error('绑定应用须配置 open_app_id，并指定一个接管账号。')
 	}
+    if action == 'start' {
+        validate_takeover_application_selection(m.project.config_path, selection)!
+        if m.takeover_status.active {return error('已有应用正在接管，请先结束当前接管。')}
+    }
+    if action == 'stop' && selection.application_id != '' && (m.takeover_status.application_id != selection.application_id || m.takeover_status.installation_id != selection.installation_id) {
+        return error('当前租约不属于所选应用安装，未发送结束请求。')
+    }
 	// Stop always uses the last confirmed lease identity, never a wildcard.
 	if action == 'stop' && (!m.takeover_status.known || !m.takeover_status.active || m.takeover_selection.relay_id != selection.relay_id) {
 		return error('请先检查接管状态，再结束当前接管。')
@@ -54,7 +61,9 @@ pub fn (mut m Manager) control_takeover(action string, selection TakeoverSelecti
         'action':   json.Any(action)
 		'relay_id': json.Any(selection.relay_id)
 		'route':    json.Any('debug/control')
-		'app_id':   json.Any(selection.app_id)
+		// The runtime Relay protocol calls this field app_id. It carries
+		// the authenticated external namespace, not the installation UUID.
+		'app_id':   json.Any(selection.open_app_id)
 		'accounts': json.Any(selection.accounts.map(json.Any(it)))
 		'lease_id': json.Any(m.takeover_status.lease_id)
 		'ttl_ms':   json.Any(900000)
@@ -148,7 +157,8 @@ fn takeover_receiver_for_engine(path string, relay_id string, selected_engine st
 
 pub fn (mut m Manager) prepare_takeover_receiver(selection TakeoverSelection) ! {
 	if m.phase != .running || m.token == '' { return error('请先启动所选本地项目。') }
-    if m.takeover_status.active {return error('请先结束本地接管，再调整接收入口。')}
+    if m.takeover_status.active || m.takeover_status.local_in_flight > 0 {return error('请先结束本地接管并等待收尾，再调整接收入口。')}
+    validate_takeover_application_selection(m.project.config_path, selection)!
 	bundle := takeover_receiver_for_engine(m.project.config_path,selection.relay_id,selection.local_engine_id)!
 	path := m.prepare_config_changeset_login(bundle, 'relay-takeover-')!
 	open_local(path)!
@@ -169,4 +179,17 @@ pub fn project_takeover_relay(path string) string {
 		if descriptor.mode == 'agent' { agents << id }
 	}
 	return if agents.len == 1 { agents[0] } else { '' }
+}
+
+fn validate_takeover_application_selection(path string, selection TakeoverSelection) ! {
+ // Preserve the existing legacy protocol for API callers. The application UI
+ // always supplies both identities and never falls back to a different app.
+ if selection.application_id == '' && selection.installation_id == '' {return}
+ if selection.application_id == '' || selection.installation_id == '' || selection.local_engine_id == '' {return error('应用接管身份不完整，请重新选择远端安装。')}
+ targets := takeover_application_targets(path)!
+ matches := targets.filter(it.binding.app_id == selection.application_id && it.binding.installation_id == selection.installation_id && it.binding.component == selection.component && it.local_engine == selection.local_engine_id)
+ if matches.len != 1 {return error('应用或安装身份已变化，请重新关联后再接管。')}
+ if selection.open_app_id != '' && selection.open_app_id != matches[0].open_app_id {
+  return error('绑定应用的 open_app_id 已变化，请重新打开接管。')
+ }
 }

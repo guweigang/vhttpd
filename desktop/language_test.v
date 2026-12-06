@@ -108,9 +108,13 @@ fn test_configuration_preview_translates_wording_but_preserves_values_and_action
  mut app:=Workshop{projects:[host.Project{name:'运行环境',config_path:'/tmp/config.toml'}],snapshot:host.Snapshot{phase:.stopped,rollback_preview:host.RollbackPreview{id:'preview',message:'回滚预览已生成，尚未修改项目文件。',fields:[host.ConfigFieldDiff{kind:'Pipeline',component:'main',field:'label',before:'运行环境',after:'配置已生效',change:'修改'}]}}}
  rows:=config_rollback_view(&app,708)
  details:=rows.filter(it.id=='rollback_details')[0].text
- assert details.contains('Current: 运行环境')
- assert details.contains('Restore to: 配置已生效')
  assert details.contains('Rollback preview generated')
+ before := rows.filter(it.id=='rollback_config_fields_before')[0]
+ after := rows.filter(it.id=='rollback_config_fields_after')[0]
+ assert before.accessibility_label.trim_space() == 'Current:'
+ assert after.accessibility_label.trim_space() == 'Restore to:'
+ assert before.children.last().children[0].text.contains('\n运行环境')
+ assert after.children.last().children[0].text.contains('\n配置已生效')
  app.snapshot=host.Snapshot{phase:.stopped,message:'配置文件已恢复，整项目校验通过；启动后自动检查生效。'}
  root:=ui2.screen(workbench_colors.paper,config_rollback_view(&app,708))
  assert menu_button_enabled(root,'start')

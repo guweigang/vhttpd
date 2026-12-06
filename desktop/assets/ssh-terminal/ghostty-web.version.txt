@@ -1,0 +1,4 @@
+ghostty-web 0.4.0
+Source: https://registry.npmjs.org/ghostty-web/-/ghostty-web-0.4.0.tgz
+Integrity: sha512-0puDBik2qapbD/QQBW9o5ZHfXnZBqZWx/ctBiVtKZ6ZLds4NYb+wZuw1cRLXZk9zYovIQ908z3rvFhexAvc5Hg==
+ghostty-web.js is package/dist/ghostty-web.umd.cjs and includes Ghostty as WebAssembly.

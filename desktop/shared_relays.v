@@ -17,7 +17,15 @@ fn (mut app Workshop) handle_shared_relay_event(event string) bool {
 		app.open_relay_catalog()
 		return true
 	}
+	if event.starts_with('shared_attach_') {
+		id := event.all_after('shared_attach_')
+		if id != '' && id in app.relay_picker_selection.selected {
+			app.attach_saved_relay(id)
+		}
+		return true
+	}
 	if event == 'shared_close' {
+		app.shared_picker = false
 		app.show_shared_relays = false
 		app.show_remote = app.environment_id != ''
 		app.workspace_page = .relay
@@ -188,7 +196,7 @@ fn shared_relays_view(app &Workshop, width f64) []ui2.Element {
 	mut rows := [
 		label('shared_title','已保存的 Relay 连接',0,26,width-148,24,workbench_colors.ink),
 		label('shared_intro',ui_text('测试发起主机：') + app.shared_probe_host() + ui_text(' · 主机内共享，修改不会自动更新运行环境配置'),0,64,width,12,workbench_colors.muted),
-		button('shared_close','返回 Relay',width-136,26,136,false,true),
+		back_button('shared_close','返回 Relay',width-136,26,136,true),
 		label('shared_connection_count','已保存连接 · '+items.len.str(),0,104,width-140,14,workbench_colors.ink),
 		button('shared_new','+ 新建连接',width-120,104,120,true,!app.shared_testing),
 	]
@@ -224,32 +232,48 @@ fn shared_relay_detail(app &Workshop, width f64) []ui2.Element {
 	mut rows := [
 		label('shared_detail_title',if app.shared_name.trim_space() != '' {app.shared_name} else {ui_text('新建连接')},0,0,width-88,18,workbench_colors.ink),
 		relay_status_badge('shared_saved_badge',if app.shared_saved() {'已保存'} else {'未保存'},'info',width-80,0,80),
-		button('shared_save','保存',0,42,84,!app.shared_saved(),!app.shared_testing && !app.shared_catalog_pending && app.catalog_ready()),
-		button('shared_test',if app.shared_testing {'测试中…'} else {'测试连接'},96,42,108,false,app.shared_probe_available()),
-		button('shared_delete','移除…',width-72,42,72,false,!app.shared_testing && !app.shared_catalog_pending && app.shared_saved()),
 	]
-	tabs := if binding {['connection','history','binding']} else {['connection','history']}
-	tab_width := (width-f64(tabs.len-1)*8)/f64(tabs.len)
-	for i,tab in tabs {
+	mut tabs := []ui2.TabBarItem{}
+	for tab in if binding {['connection','history','binding']} else {['connection','history']} {
 		title := match tab {'history' {'测试记录'} 'binding' {'项目绑定'} else {'连接设置'}}
-		rows << choice_button('shared_detail_'+tab,title,f64(i)*(tab_width+8),94,tab_width,section==tab,!app.shared_testing)
+		tabs << ui2.TabBarItem{
+			id: tab
+			label: ui_text(title)
+			action_id: 'shared_detail_' + tab
+			enabled: !app.shared_testing
+		}
+	}
+	if bar := workbench_pill_tabs('shared_detail_tabs', ui_text('连接设置'), tabs, section, width, 42) {
+		rows << bar
 	}
 	if section == 'history' {
-		rows << state_notice('shared_notice',if app.shared_testing {'正在测试'} else {'最近操作'},if app.shared_message != '' {app.shared_message} else {'尚未测试连接。'},ui2.rect(0,146,width,104),'info')
+		rows << state_notice('shared_notice',if app.shared_testing {'正在测试'} else {'最近操作'},if app.shared_message != '' {app.shared_message} else {'尚未测试连接。'},ui2.rect(0,94,width,104),'info')
 		logs := app.shared_probe_logs.filter(it.starts_with(app.environment_id+':'+app.shared_id+' · ')).join('\n')
-		rows << label('shared_probe_title','本次会话的测试记录',0,272,width,13,workbench_colors.ink)
-		rows << workspace_text('shared_probe_history',if logs != '' {logs} else {ui_text('暂无测试记录。点击上方“测试连接”进行探测。')},306,width,190)
-		rows << ui2.label('shared_probe_scope',app.shared_probe_description(),ui2.rect(0,514,width,66),ui2.TextStyle{size:11,color:workbench_colors.muted,lines:3})
+		rows << label('shared_probe_title','本次会话的测试记录',0,220,width,13,workbench_colors.ink)
+		rows << workspace_text('shared_probe_history',if logs != '' {logs} else {ui_text('暂无测试记录。可在连接设置中测试连接。')},254,width,190)
+		rows << ui2.label('shared_probe_scope',app.shared_probe_description(),ui2.rect(0,462,width,66),ui2.TextStyle{size:11,color:workbench_colors.muted,lines:3})
 		return rows
 	}
-	if section == 'binding' {rows << shared_binding_view(app,width,146);return rows}
-	rows << choice_button('shared_protocol_native','原生 Relay',0,146,(width-8)/2,native,!app.shared_testing)
-	rows << choice_button('shared_protocol_websocket','WebSocket',(width+8)/2,146,(width-8)/2,!native,!app.shared_testing)
-	rows << label('shared_name_label','连接名称',0,192,width,11,workbench_colors.muted)
-	rows << input('shared_name',app.shared_name,'例如：生产 Hub',0,214,width,!app.shared_testing)
-	rows << label('shared_url_label','地址 · ws:// 或 wss://',0,266,width,11,workbench_colors.muted)
-	rows << input('shared_url',app.shared_url,'wss://example.com/relay',0,288,width,!app.shared_testing)
-	mut y := 340.0
+	if section == 'binding' {rows << shared_binding_view(app,width,94);return rows}
+	if protocol := workbench_radio_group(ui2.RadioGroupConfig{
+		id: 'shared_protocol_choices'
+		frame: ui2.rect(4,94,width-8,36)
+		options: [
+			ui2.RadioOption{value: 'vhttpd', label: ui_text('原生 Relay')},
+			ui2.RadioOption{value: 'websocket', label: 'WebSocket'},
+		]
+		selected: if native { 'vhttpd' } else { 'websocket' }
+		orientation: .horizontal
+		enabled: !app.shared_testing
+		accessibility_label: ui_text('连接协议')
+	}, ['shared_protocol_native', 'shared_protocol_websocket']) {
+		rows << protocol
+	}
+	rows << label('shared_name_label','连接名称',0,140,width,11,workbench_colors.muted)
+	rows << input('shared_name',app.shared_name,'例如：生产 Hub',0,162,width,!app.shared_testing)
+	rows << label('shared_url_label','地址 · ws:// 或 wss://',0,214,width,11,workbench_colors.muted)
+	rows << input('shared_url',app.shared_url,'wss://example.com/relay',0,236,width,!app.shared_testing)
+	mut y := 288.0
 	if native {
 		rows << label('shared_remote_label','远端 Relay ID',0,y,width,11,workbench_colors.muted)
 		rows << input('shared_remote_id',app.shared_remote_id,'与远端 Hub 保持一致',0,y+22,width,!app.shared_testing)
@@ -258,7 +282,27 @@ fn shared_relay_detail(app &Workshop, width f64) []ui2.Element {
 	rows << label('shared_token_label',if native {'Relay Token · 可选'} else {'HTTP Bearer Token · 可选'},0,y,width,11,workbench_colors.muted)
 	rows << ui2.Element{...input('shared_token',app.shared_token,'保存在当前私有连接库',0,y+22,width,!app.shared_testing),secure:true}
 	rows << ui2.label('shared_auth_hint',if native {'验证 WebSocket 握手及 Relay 认证。'} else {'仅验证 WebSocket 握手；应用登录与权限需另行验证。'},ui2.rect(0,y+70,width,44),ui2.TextStyle{size:11,color:workbench_colors.muted,lines:2})
-	rows << ui2.label('shared_notice',if app.shared_testing {ui_text('正在测试 · ') + app.shared_test_host} else if app.environment_id != '' && !app.shared_probe_available() {app.shared_probe_description()} else if app.shared_message != '' {app.shared_message} else {app.shared_probe_description()},ui2.rect(0,y+122,width,70),ui2.TextStyle{size:12,color:workbench_colors.ink,lines:4})
+	can_edit := !app.shared_testing && !app.shared_catalog_pending
+	saved := app.shared_saved()
+	actions := [
+		button('shared_save', ui_text('保存'), 0, 0, 84, !saved, can_edit && app.catalog_ready()),
+		button('shared_test', ui_text(if app.shared_testing { '测试中…' } else { '测试连接' }), 0, 0, 108, false, app.shared_probe_available()),
+		button('shared_delete', ui_text('移除…'), 0, 0, 72, false, can_edit && saved),
+	]
+	mut footer, footer_bottom := workspace_action_row(actions, width, 0, y + 122)
+	remove := footer.last()
+	if remove.frame.y == footer[0].frame.y {
+		footer[footer.len - 1] = workbench_action_frame(remove, ui2.rect(width - remove.frame.width, remove.frame.y, remove.frame.width, remove.frame.height))
+	}
+	rows << footer
+	message := if app.shared_testing {
+		ui_text('正在测试 · ') + app.shared_test_host
+	} else if app.shared_message == '' || (app.environment_id != '' && !app.shared_probe_available()) {
+		app.shared_probe_description()
+	} else {
+		app.shared_message
+	}
+	rows << label('shared_notice', message, 0, footer_bottom + 14, width, 12, workbench_colors.ink)
 	return rows
 }
 

@@ -16,10 +16,10 @@ fn (mut app Workshop) inspect_current_project() {
 fn project_details_view(app &Workshop, width f64) []ui2.Element {
 	project := app.projects[app.selected]
 	mut elements := [
-		label('details_breadcrumb', ui_text('运行环境  /  ${project.name}'), 0, 25, width, 12, workbench_colors.muted),
+		workbench_child_breadcrumb('details_breadcrumb', ui2.rect(0, 25, width, 32), project.name, 'details_close', ui_text('配置组成')),
 		label('details_title', ui_text('配置组成'), 0, 73, width, 25, workbench_colors.ink),
 		label('details_intro', ui_text('以下来自磁盘配置；连接、重连与通道状态请查看 Admin UI → Relay。'), 0, 111, width, 12, workbench_colors.muted),
-		button('details_close', ui_text('返回工作台'), 0, 157, 100, false, true),
+		back_button('details_close', ui_text('返回工作台'), 0, 157, 100, true),
 		button('details_refresh', ui_text('重新读取'), 112, 157, 90, false, true),
 		button('edit_config', ui_text('打开配置'), 214, 157, 90, false, true),
 		button('edit_source', ui_text('打开源码'), 316, 157, 90, false, app.details.entry != ''),

@@ -16,6 +16,7 @@ fn (app &Workshop) catalog_items() []host.SharedRelay {
 }
 
 fn (mut app Workshop) open_relay_catalog() {
+	app.shared_picker = false
 	if app.shared_scope != app.environment_id {
 		app.shared_id = ''
 		app.shared_token = ''

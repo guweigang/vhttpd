@@ -1,5 +1,6 @@
 module host
 
+import app_variables
 import crypto.rand
 import crypto.sha256
 import encoding.base64
@@ -59,9 +60,17 @@ pub fn save_remote_servers(items []RemoteServer) ! {
 	os.mv(temp, path)!
 }
 
-pub enum ServerAction { relay_probe mcp_ordinary_relay mcp_package mcp_lifecycle mcp_inspect mcp_shared_config mcp_runtime_upgrade mcp_release mcp_hub relay_logs relay_load relay_save relay_delete connect trust disconnect inspect install create start upgrade prepare_deploy deploy discard_deploy shutdown }
+pub enum ServerAction { metrics application_variables takeover_auto  uninstall_application remove_environment remove_runtime relay_probe mcp_ordinary_relay mcp_package mcp_lifecycle mcp_inspect mcp_shared_config mcp_runtime_upgrade mcp_release mcp_hub relay_logs relay_load relay_save relay_delete connect trust disconnect inspect install create start upgrade prepare_deploy deploy discard_deploy shutdown }
 pub struct ServerCommand {
 pub:
+	metrics_session string
+	metrics_reply chan ServerMetricsReply
+	resolve_target_installation bool
+	deployment_source_app_id string
+	deployment_variables map[string]string
+	application_variables ApplicationVariableRequest
+	application_variable_copy_reply chan ApplicationVariableCopyResult
+ takeover_auto AutoTakeoverRemoteRequest
 	mcp_ordinary_relay McpOrdinaryRelayRequest
 	mcp_package McpPackageRequest
 	mcp_lifecycle McpLifecycleRequest
@@ -113,6 +122,7 @@ fn remote_runtime_id_valid(id string) bool {
 
 pub struct ServerSnapshot {
 pub:
+	application_variables ApplicationVariableResult
 	mcp_relay_previews []McpRelayPreview
 	mcp_relay_preview McpRelayPreview
 	mcp_relay_operations []McpRelayOperation
@@ -171,6 +181,8 @@ pub fn new_server_worker() ServerWorker {
 @[heap]
 struct ServerSession {
 mut:
+ takeover_plans map[string]AutoTakeoverRemotePlan
+ takeover_forwards map[string]&RemoteManager
 	ssh_executable string = ssh_tool('ssh')
 	scp_executable string = ssh_tool('scp')
 	server RemoteServer
@@ -207,6 +219,9 @@ mut:
 }
 
 fn (mut s ServerSession) close() {
+ for key in s.takeover_forwards.keys() { mut forward := s.takeover_forwards[key] or { continue }; close_takeover_transport(mut forward) }
+ s.takeover_forwards.clear()
+ s.takeover_plans.clear()
 	if s.pending_deployment.id!='' && s.state.connected { s.discard_deployment() or {} }
 	s.pending_deployment=runtime_upgrade.DeploymentRequest{}
 	s.deployment_fingerprint=''
@@ -399,7 +414,7 @@ fn (mut s ServerSession) create(command ServerCommand) ! {
 	template := project_templates().filter(it.id == command.template)[0]
 	if template.id == 'environment' {
 		version := s.shell(shell_quote(runtime.path + '/vhttpd') + ' --workbench-component-version', 8000) or {return error('基础环境需要支持独立应用的新运行包，请先升级。')}
-		if version.trim_space() !in ['1','2','3'] {return error('基础环境需要支持独立应用的新运行包，请先升级。')}
+		if version.trim_space() !in ['1','2','3','4'] {return error('基础环境需要支持独立应用的新运行包，请先升级。')}
 	}
 	mut profiles := load_remote_profiles()!
 	previous := profiles.filter(it.server_id == s.server.id && it.name == command.name)
@@ -539,6 +554,18 @@ fn server_supervise(w ServerWorker) {
 					select { w.snapshots <- s.state {} else {} }
 					continue
 				}
+				if command.action == .takeover_auto {
+                    result := s.auto_takeover_remote(command.takeover_auto) or {
+                        command.takeover_auto.reply <- AutoTakeoverRemoteReply{error:true,message:err.msg()}
+                        continue
+                    }
+                    command.takeover_auto.reply <- result
+                    continue
+                }
+				if command.action == .metrics {
+					command.metrics_reply <- s.sample_server_metrics(command)
+					continue
+				}
 				if command.action == .relay_probe {
 					result := s.probe_relay_draft(command) or { RelayProbeResult{stage: 'SSH', message: '远端测试未完成，请检查 SSH 连接、Python 3 和服务器状态后重试。'} }
 					command.relay_probe_reply <- result
@@ -547,13 +574,46 @@ fn server_supervise(w ServerWorker) {
 				sequence = command.sequence
 				s.state = ServerSnapshot{...s.state, sequence: command.sequence}
 				if command.action == .start { s.state = ServerSnapshot{ ...s.state, created: RemoteProfile{} } }
-				if command.action in [.relay_load, .relay_save, .relay_delete, .install, .create, .start, .upgrade, .inspect, .prepare_deploy, .deploy, .discard_deploy] {
+				if command.action in [.relay_load, .relay_save, .relay_delete, .install, .create, .start, .upgrade, .inspect, .prepare_deploy, .deploy, .discard_deploy, .uninstall_application, .remove_environment, .remove_runtime] {
 					s.state = ServerSnapshot{...s.state, busy: true}
 					select { w.snapshots <- s.state {} else {} }
 				}
 				mut failure := ''
 				match command.action {
-					.relay_probe, .mcp_ordinary_relay, .mcp_package, .mcp_lifecycle, .mcp_inspect, .mcp_hub, .mcp_release, .mcp_runtime_upgrade, .mcp_shared_config {}
+                    .uninstall_application, .remove_environment, .remove_runtime {
+                        if command.server.id != s.server.id { failure='目标主机已变化，请重新选择。' } else {
+                         match command.action {
+                          .uninstall_application {s.uninstall_application(command) or {failure=err.msg()}}
+                          .remove_environment {s.remove_environment(command) or {failure=err.msg()}}
+                          .remove_runtime {s.remove_runtime(command) or {failure=err.msg()}}
+                          else {}
+                         }
+                        }
+                        s.state = ServerSnapshot{...s.state,component_result:OperationResult{sequence:sequence,action:command.action.str(),target:command.project_id,error:failure != '',message:if failure != '' {failure} else {s.state.message}}}
+                    }
+
+					.application_variables {
+						if command.application_variables.change.action == 'copy' {
+							mut copy_error := ''
+							value := s.copy_remote_application_variable(command) or {
+								copy_error = err.msg()
+								''
+							}
+							// The one-shot reply stays out of retained server snapshots.
+							command.application_variable_copy_reply <- ApplicationVariableCopyResult{
+								value: value, error: copy_error
+							}
+						} else {
+							view := s.edit_remote_application_variables(command) or {
+								failure = err.msg()
+								app_variables.View{}
+							}
+							s.state = ServerSnapshot{...s.state, application_variables: ApplicationVariableResult{
+								sequence: sequence, view: view, error: failure
+							}}
+						}
+					}
+					.metrics, .takeover_auto, .relay_probe, .mcp_ordinary_relay, .mcp_package, .mcp_lifecycle, .mcp_inspect, .mcp_hub, .mcp_release, .mcp_runtime_upgrade, .mcp_shared_config {}
 					.relay_logs {s.read_relay_logs(command) or {s.state = ServerSnapshot{...s.state, relay_logs_error:'远端进程日志暂时不可用。'}}}
 					.relay_load, .relay_save, .relay_delete {s.relay_catalog_operation(command) or {failure = err.msg()}}
 					.connect { s.connect(command.server, command.password) or { s.close(); failure = err.msg() } }
@@ -635,7 +695,7 @@ fn (mut s ServerSession) initialize_environment() ! {
     if s.state.projects.len != 0 || s.state.runtimes.len == 0 { return }
     runtime := s.state.runtimes[0]
     version := s.shell(shell_quote(runtime.path + '/vhttpd') + ' --workbench-component-version', 8000)!
-    if version.trim_space() !in ['1','2','3'] { return error('运行包已安装；初始化基础环境需要支持独立应用的新运行包。') }
+    if version.trim_space() !in ['1','2','3','4'] { return error('运行包已安装；初始化基础环境需要支持独立应用的新运行包。') }
     port := s.shell("python3 -c 'import socket; s=socket.socket(); s.bind((\"127.0.0.1\",0)); print(s.getsockname()[1])'", 5000)!.trim_space().int()
     s.create(ServerCommand{name: 'default', template: 'environment', admin_port: port, runtime_id: runtime.id})!
 }

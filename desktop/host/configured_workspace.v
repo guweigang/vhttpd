@@ -52,7 +52,11 @@ fn configured_workspace(path string) RuntimeWorkspace {
 			applications << application_with_bindings(app, groups)
 		}
 	}
+	mut relays := []ApplicationItem{}
+	for id, relay in plan.relays { relays << ApplicationItem{id:id,kind:relay.mode} }
+	relays.sort(a.id < b.id)
 	return RuntimeWorkspace{
+		relays: relays
 		inventory_known:    true
 		from_configuration: true
 		checked_at:         time.now().hhmmss()

@@ -83,22 +83,40 @@ fn (mut app Workshop) handle_deployment_event(event string) bool {
 fn application_deployment_view(app &Workshop, width f64) []ui2.Element {
 	mut rows := [
 		label('deploy_title', '部署工程到运行环境', 0, 30, width - 120, 24, workbench_colors.ink),
-		button('deploy_close', '返回运行环境', width - 110, 29, 110, false, !app.server_busy),
+		back_button('deploy_close', '返回运行环境', width - 110, 29, 110, !app.server_busy),
 		label('deploy_help', '当前按整个工程部署，包含其中全部应用；不是单个应用的独立发布。', 0, 72, width, 12, workbench_colors.muted),
 	]
 	mut y := 115.0
 	enabled := !app.server_busy && !app.server_snapshot.busy && !app.deployment_running()
 	rows << label('deploy_source_title', '源工程 · 源码、静态资源与 include', 0, y, width, 14, workbench_colors.ink)
 	y += 34
-	for i, p in app.projects {
-		rows << sidebar_button('deploy_local_${i}', p.name, ui2.rect(0, y, width, 34), false, i == app.deployment_local, enabled, .left)
-		y += 42
+	if app.projects.len > 0 {
+		mut items := []ui2.ListItem{cap: app.projects.len}
+		for i, project in app.projects {
+			items << ui2.ListItem{id: 'deploy_local_${i}', title: project.name, enabled: enabled}
+		}
+		height := workbench_item_list_height(items, 220)
+		if list := workbench_item_list('workbench_list_deploy_sources', ui_text('源工程 · 源码、静态资源与 include'),
+			ui2.rect(0, y, width, height), items, 'deploy_local_${app.deployment_local}') {
+			rows << list
+			y += height + 8
+		}
 	}
 	rows << label('deploy_target_title', '目标运行环境 · 共用 vhttpd 进程', 0, y + 8, width, 14, workbench_colors.ink)
 	y += 46
-	for p in app.remote_profiles {
-		rows << sidebar_button('deploy_target_${p.id}', p.name + ' · ' + p.ssh_host, ui2.rect(0, y, width, 34), false, p.id == app.deployment_remote, enabled, .left)
-		y += 42
+	if app.remote_profiles.len > 0 {
+		items := app.remote_profiles.map(ui2.ListItem{
+			id: 'deploy_target_' + it.id
+			title: it.name
+			description: it.ssh_host
+			enabled: enabled
+		})
+		height := workbench_item_list_height(items, 220)
+		if list := workbench_item_list('workbench_list_deploy_targets', ui_text('目标运行环境 · 共用 vhttpd 进程'),
+			ui2.rect(0, y, width, height), items, 'deploy_target_' + app.deployment_remote) {
+			rows << list
+			y += height + 8
+		}
 	}
 	targets := app.remote_profiles.filter(it.id == app.deployment_remote)
 	connected := targets.len == 1 && app.server_snapshot.connected && app.server_snapshot.server_id == targets[0].server_id

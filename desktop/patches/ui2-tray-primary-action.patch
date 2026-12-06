@@ -1,0 +1,104 @@
+--- a/ui/menu.v
++++ b/ui/menu.v
+@@ -48,6 +48,8 @@
+ 	// id is emitted when the icon is clicked and `menu` is empty. A tray icon
+ 	// with a menu opens that menu instead.
+ 	id string
++	// With a primary action, a left click emits it and a right click opens the menu.
++	primary_action string
+ 	// title is the text drawn beside the icon; on its own it is enough to make
+ 	// the item visible, so an icon-less tray is still usable.
+ 	title string
+--- a/ui/menu_darwin.v
++++ b/ui/menu_darwin.v
+@@ -30,6 +30,7 @@
+ mut:
+ 	handler     macos.Id
+ 	status_item macos.Id
++	status_popup macos.Id
+ 	// bar_ids and tray_ids map an NSMenuItem — or the status item's button — to
+ 	// the id it emits. The menu owns the item, so the pointer identifies it for
+ 	// as long as it can be chosen.
+@@ -135,8 +136,15 @@
+ 		// hold it, or it leaves the menu bar as soon as the pool drains.
+ 		st.status_item = macos.retain(item)
+ 	}
++	if st.status_popup != unsafe { nil } {
++		macos.release(st.status_popup)
++		st.status_popup = macos.Id(unsafe { nil })
++	}
+ 	mut ids := map[u64]string{}
+-	if cfg.menu.len > 0 {
++	if cfg.menu.len > 0 && cfg.primary_action != '' {
++		macos.msg_void1(st.status_item, 'setMenu:', macos.Id(unsafe { nil }))
++		st.status_popup = macos_build_menu(cfg.title, cfg.menu, mut ids)
++	} else if cfg.menu.len > 0 {
+ 		menu := macos_build_menu(cfg.title, cfg.menu, mut ids)
+ 		macos.msg_void1(st.status_item, 'setMenu:', menu)
+ 		macos.release(menu)
+@@ -148,12 +156,15 @@
+ 		macos.msg_void1(status_button, 'setTitle:', macos.nsstring(cfg.title))
+ 		macos.msg_void1(status_button, 'setToolTip:', macos.nsstring(cfg.tooltip))
+ 		macos.msg_void1(status_button, 'setImage:', macos_status_image(cfg.icon))
+-		// A status item with a menu opens it on either mouse button, so the
+-		// button's own action is only wired up for the menu-less case.
+-		if cfg.menu.len == 0 && cfg.id.len > 0 {
++		action := if cfg.primary_action != '' { cfg.primary_action } else if cfg.menu.len == 0 { cfg.id } else { '' }
++		// NSEventTypeLeftMouseUp = 2, RightMouseUp = 4. The menu-less
++		// button handles left-click and the split action also handles right-click.
++		mask := if cfg.primary_action != '' && cfg.menu.len > 0 { u64(1 << 2) | u64(1 << 4) } else { u64(1 << 2) }
++		macos.msg_void_u64(status_button, 'sendActionOn:', mask)
++		if action != '' {
+ 			macos.msg_void1(status_button, 'setTarget:', macos_menu_handler())
+ 			macos.msg_void1(status_button, 'setAction:', macos.sel('handleMenuItem:'))
+-			ids[u64(voidptr(status_button))] = cfg.id
++			ids[u64(voidptr(status_button))] = action
+ 		} else {
+ 			macos.msg_void1(status_button, 'setTarget:', macos.Id(unsafe { nil }))
+ 			macos.msg_void1(status_button, 'setAction:', macos.Id(unsafe { nil }))
+@@ -173,6 +184,10 @@
+ 	}
+ 	macos.release(st.status_item)
+ 	st.status_item = macos.Id(unsafe { nil })
++	if st.status_popup != unsafe { nil } {
++		macos.release(st.status_popup)
++		st.status_popup = macos.Id(unsafe { nil })
++	}
+ 	st.tray_ids = map[u64]string{}
+ }
+ 
+@@ -316,5 +331,21 @@
+ fn ui2_menu_item_chosen(_self voidptr, _cmd voidptr, sender voidptr) {
+ 	st := macos_menu_state()
+ 	pointer := u64(sender)
++	if st.status_popup != unsafe { nil } && st.status_item != unsafe { nil }
++		&& sender == voidptr(macos.msg_id(st.status_item, 'button')) {
++		event := macos.msg_id(macos_shared_application(), 'currentEvent')
++		if event != unsafe { nil } {
++			event_type := macos.msg_u64(event, 'type')
++			modifiers := macos.msg_u64(event, 'modifierFlags')
++			if event_type in [u64(3), 4] || (event_type in [u64(1), 2] && modifiers & ns_event_modifier_control != 0) {
++				item := macos.retain(st.status_item)
++				menu := macos.retain(st.status_popup)
++				macos.msg_void1(item, 'popUpStatusItemMenu:', menu)
++				macos.release(menu)
++				macos.release(item)
++				return
++			}
++		}
++	}
+ 	emit_menu_event(st.bar_ids[pointer] or { st.tray_ids[pointer] or { '' } })
+ }
+--- a/windows/menu_windows.v
++++ b/windows/menu_windows.v
+@@ -175,6 +175,10 @@
+ fn windows_handle_tray_message(mouse_message u32) {
+ 	cfg := tray()
+ 	if mouse_message !in [win_wm_lbutton_up, win_wm_rbutton_up, win_wm_contextmenu] {
++		return
++	}
++	if cfg.primary_action != '' && mouse_message == win_wm_lbutton_up {
++		emit_menu_event(cfg.primary_action)
+ 		return
+ 	}
+ 	if cfg.menu.len == 0 {

@@ -107,7 +107,8 @@ fn workbench_layout_overlay(child ui2.Element, parent ui2.Element) bool {
 // rows, while side-by-side controls remain aligned. Every build starts from
 // source geometry, so switching languages never accumulates offsets.
 fn workbench_text_layout(source ui2.Element) ui2.Element {
-	if source.hidden {return source}
+	// The list's reveal offsets use ui2's fixed row geometry.
+	if source.hidden || workbench_managed_list(source.id) || server_metrics_plot(source.id) {return source}
 	element := workbench_button_rows(source)
 	mut children:=[]ui2.Element{cap:element.children.len}
 	mut order:=[]int{}

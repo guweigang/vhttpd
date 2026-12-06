@@ -4,6 +4,9 @@ import json2 as json
 import encoding.base64
 import net.http
 import net
+import app_meta
+import app_bundle
+import crypto.sha256
 import os
 import time
 
@@ -578,6 +581,11 @@ fn component_test_source(root string, id string, port int) !Project {
 	os.mkdir(dir)!
 	os.write_file(dir + '/component.toml', '[listeners.${id}]\nprotocol="http"\nhost="127.0.0.1"\nport=${port}\n[engines.${id}]\nkind="vjsx"\nentry="main.mjs"\nruntime_profile="script"\nthread_count=1\n[adapters.${id}]\nkind="http-handler"\nengine="engine:${id}"\n[[pipelines]]\nid="${id}"\ningress="listener:${id}"\negress="adapter:${id}"\n'.replace('\\n', '\n'))!
 	os.write_file(dir + '/main.mjs', 'export default c => c.json({app:"${id}"},200)')!
+	if os.getenv('VHTTPD_SERVER_TEST_REMOVAL') == '1' || os.getenv('VHTTPD_SERVER_TEST_AUTO_TAKEOVER') == '1' {
+        os.write_file(dir+'/routes.toml',os.read_file(dir+'/component.toml')!)!
+        os.write_file(dir+'/component.toml','include=["routes.toml"]\n')!
+        app_meta.initialize(dir,id,'component.toml')!
+    }
 	return project_from_file(dir + '/component.toml', dir)
 }
 
@@ -627,6 +635,15 @@ fn test_independent_component_installation_over_desktop_ssh() ! {
 	second := s.shell('python3 -c \'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])\'', 5000)!.trim_space().int()
 	for i, id in ['alpha', 'beta'] {
 		source := component_test_source(source_root, id, [first, second][i])!
+		alpha_entry := 'let baseUrl; export function app_startup(runtime) { baseUrl = runtime.getVar("API_BASE_URL"); if (!baseUrl) throw new Error("required variable"); } export default ctx => ctx.json({app:"alpha", baseUrl});'
+		if i == 0 {
+			meta := app_meta.initialize(source.workdir, id, 'component.toml')!
+			os.write_file(source.workdir + '/app.json', json.encode(app_meta.Manifest{
+				...meta
+				variables: {'API_BASE_URL': app_meta.Variable{required: true}}
+			}))!
+			os.write_file(source.workdir + '/main.mjs', alpha_entry)!
+		}
 		command := ServerCommand{ project_id: p.id, local_project: source, component_id: id }
 		s.prepare_application(command)!
 		assert s.state.deployment_preview.files.all(it.action in ['add', 'replace', 'unchanged'])
@@ -636,32 +653,168 @@ fn test_independent_component_installation_over_desktop_ssh() ! {
 			mut stale := false
 			s.deploy_application(ServerCommand{ deployment_id: s.state.deployment_preview.id }) or { stale = true }
 			assert stale
-			os.write_file(source.workdir + '/main.mjs', 'export default c => c.json({app:"${id}"},200)')!
+			os.write_file(source.workdir + '/main.mjs', alpha_entry)!
 			s.prepare_application(command)!
+			assert s.state.deployment_preview.missing_variables == ['API_BASE_URL']
+			mut missing_refused := false
+			s.deploy_application(ServerCommand{ deployment_id: s.state.deployment_preview.id }) or { missing_refused = true }
+			assert missing_refused
 		}
-		s.deploy_application(ServerCommand{ deployment_id: s.state.deployment_preview.id })!
+		s.deploy_application(ServerCommand{
+			deployment_id: s.state.deployment_preview.id
+			deployment_variables: if i == 0 { {'API_BASE_URL': 'https://production.example'} } else { map[string]string{} }
+		})!
 		result := component_wait_deployment(mut s)!
 		assert result.phase == 'completed', result.error
 	}
 	broken := component_test_source(source_root, 'broken', os.getenv('VHTTPD_SERVER_TEST_ADMIN').int())!
 	os.write_file(broken.workdir + '/main.mjs', 'throw new Error("fixture-warmup-failure"); export default c => c.json({ok:true},200);')!
+	meta := app_meta.initialize(broken.workdir, 'broken', 'component.toml')!
+	os.write_file(broken.workdir + '/app.json', json.encode(app_meta.Manifest{
+		...meta
+		variables: {'TOKEN': app_meta.Variable{required: true, secret: true}}
+	}))!
 	command := ServerCommand{ project_id: p.id, local_project: broken, component_id: 'broken' }
 	s.prepare_application(command)!
-	s.deploy_application(ServerCommand{ deployment_id: s.state.deployment_preview.id })!
+	preview := s.state.deployment_preview
+	assert preview.missing_variables == ['TOKEN']
+	s.deploy_application(ServerCommand{deployment_id: preview.id, deployment_variables: {'TOKEN': 'fixture-failed-token'}})!
 	outcome := component_wait_deployment(mut s)!
 	assert outcome.phase == 'rolled_back', outcome.error
+	store_root := os.join_path(os.dir(p.config_path), '.runtime', app_bundle.private_variables_dir,
+		sha256.hexhash(os.file_name(p.config_path))[..16], 'apps')
+	rolled_back_store := os.join_path(store_root, preview.installation.id + '.json')
+	staged := os.join_path(os.dir(p.config_path), '.desktop-deployments', preview.id, 'variables.json')
+	assert s.shell('test ! -e ' + shell_quote(staged)
+		+ ' && ! grep -q TOKEN ' + shell_quote(rolled_back_store) + ' && printf cleared', 5000)! == 'cleared'
 	// A rollback removes its empty app directory, allowing a clean retry.
 	os.write_file(broken.workdir + '/main.mjs', 'export default c => c.json({app:"fixed"},200)')!
 	s.prepare_application(command)!
-	s.deploy_application(ServerCommand{ deployment_id: s.state.deployment_preview.id })!
+	s.deploy_application(ServerCommand{
+		deployment_id: s.state.deployment_preview.id
+		deployment_variables: {'TOKEN': 'fixture-retry'}
+	})!
 	assert component_wait_deployment(mut s)!.phase == 'completed'
 	for i, port in [first, second] {
 		body := s.shell('python3 -c \'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:${port}/").read().decode())\'', 5000)!
 		assert body.contains(['alpha', 'beta'][i])
+		if i == 0 { assert body.contains('https://production.example') }
 	}
 	assert s.shell('test "$(cat ' + shell_quote(os.dir(p.config_path) + '/credentials.json') + ')" = fixture-private && test "$(cat ' + shell_quote(os.dir(p.config_path) + '/persistent.sqlite') + ')" = fixture-data && printf preserved', 5000)! == 'preserved'
 	manager.next_probe = 0
 	manager.tick()
 	server_wait_instance(mut manager)!
 	assert manager.snapshot.instance.ready
+ if os.getenv('VHTTPD_SERVER_TEST_AUTO_TAKEOVER') == '1' { server_auto_takeover_acceptance(mut s,p,source_root)! }
+ if os.getenv('VHTTPD_SERVER_TEST_REMOVAL') == '1' {
+  raw := manager.request(.get,'/admin/apps','')!
+  inventory := json.decode[ApplicationsResponse](raw.body)!
+  beta := inventory.apps.filter(it.id == 'beta')[0]
+  assert beta.identity.installation_id != ''
+  s.shell('printf KEEP > '+shell_quote(os.dir(p.config_path)+'/apps/beta/customer-data'),5000)!
+  mut protected := false
+  s.remove_runtime(ServerCommand{runtime_id:p.runtime_id}) or {protected=true}
+  assert protected
+  s.uninstall_application(ServerCommand{project_id:p.id,name:'beta',target_installation_id:beta.identity.installation_id})!
+  updated := json.decode[ApplicationsResponse](manager.request(.get,'/admin/apps','')!.body)!
+  assert !updated.apps.any(it.id == 'beta')
+  assert updated.apps.any(it.id == 'alpha')
+  assert s.shell('cat '+shell_quote(os.dir(p.config_path)+'/apps/beta/customer-data'),5000)! == 'KEEP'
+  assert s.shell('test -f '+shell_quote(os.dir(p.config_path)+'/apps/beta/main.mjs')+' && printf preserved',5000)! == 'preserved'
+  old_ids := s.state.runtimes.map(it.id)
+  s.install(os.getenv('VHTTPD_SERVER_TEST_SECOND_PACKAGE'))!
+  unused := s.state.runtimes.filter(it.id !in old_ids)
+  assert unused.len == 1
+  s.remove_runtime(ServerCommand{runtime_id:unused[0].id})!
+  assert !s.state.runtimes.any(it.id == unused[0].id)
+  assert s.state.runtimes.any(it.id == p.runtime_id)
+  println('PASS SSH app uninstall: nested includes, whole-project publication/restart/effectiveness, other apps/data preserved; bound runtime protected; unused runtime archived')
+ }
+
+}
+
+fn server_auto_takeover_acceptance(mut s ServerSession, profile RemoteProfile, sources string) ! {
+ mut remote := &RemoteManager{ssh_executable:s.ssh_executable}
+ remote.connect_with_session(profile,'',s.session_reference())!
+ defer {close_takeover_transport(mut remote)}
+ server_wait_instance(mut remote)!
+ inventory := json.decode[ApplicationsResponse](shared_config_request(remote,.get,'/admin/apps','')!)!
+ alpha := inventory.apps.filter(it.id == 'alpha')[0]
+ binding := ApplicationBinding{app_id:alpha.identity.app_id,installation_id:alpha.identity.installation_id,component:'alpha',server_id:s.server.id,config_path:profile.config_path,environment_id:profile.id,phase:'installed'}
+ target := AutoTakeoverTarget{server:s.server,binding:binding}
+ before := shared_config_instance(remote)!
+ mut prepared := s.auto_takeover_remote(AutoTakeoverRemoteRequest{action:'prepare',target:target})!
+ assert prepared.relay.token != '' && prepared.relay.url.starts_with('ws://127.0.0.1:')
+ mut first := shared_config_instance(remote)!
+ assert first.ready && first.disk_revision == first.effective_revision && first.boot_id != before.boot_id
+ // A failure on the other endpoint must compensate the FIRST remote setup,
+ // restoring its original whole-project revision, not just a single include.
+ s.auto_takeover_remote(AutoTakeoverRemoteRequest{action:'restore',id:prepared.id,target:target})!
+ restored := shared_config_instance(remote)!
+ assert restored.ready && restored.disk_revision == before.disk_revision && restored.effective_revision == before.effective_revision
+ prepared = s.auto_takeover_remote(AutoTakeoverRemoteRequest{action:'prepare',target:target})!
+ first = shared_config_instance(remote)!
+ // Local instance is isolated and uses the same application UUID as the
+ // installed remote app; its business and Admin ports remain local.
+ local := create_project(CreateProjectOptions{name:'auto-local',parent_dir:sources,template:'environment'})!
+ mut local_manager := new_manager()
+ local_manager.select_project(local)!
+ defer {local_manager.shutdown()}
+ mut available := net.listen_tcp(.ip,'127.0.0.1:0')!
+ local_port := available.addr()!.port()!
+ available.close()!
+ route_path := sources+'/alpha/routes.toml'
+ mut lines := os.read_file(route_path)!.split('\n')
+ for i,line in lines {if line.starts_with('port=') {lines[i]='port='+local_port.str()}}
+ os.write_file(route_path,lines.join('\n'))!
+ source := project_from_file(sources+'/alpha/component.toml',sources+'/alpha')!
+ os.write_file(source.workdir+'/takeover.json','{"open_app_id":"fixture"}')!
+ local_manager.preview_component(source,'alpha')!
+ local_manager.install_component(local_manager.component_preview.id,'')!
+ binary := os.getenv('VHTTPD_SERVER_TEST_LOCAL_RUNTIME')
+ local_manager.start(local,binary)!
+ local_manager.installation_ready()!
+ local_manager.auto_takeover_local(prepared.relay,'alpha',binary)!
+ local_manager.refresh_config_status()
+ assert local_manager.config_status.state == .effective
+ selection := TakeoverSelection{relay_id:prepared.relay.relay_id,application_id:binding.app_id,installation_id:binding.installation_id,component:'alpha',local_engine_id:'alpha',open_app_id:'fixture',accounts:['fixture-account']}
+ until := time.ticks()+15000
+ for time.ticks()<until {
+  local_manager.control_takeover('status',selection) or {time.sleep(250*time.millisecond);continue}
+  break
+ }
+ assert local_manager.takeover_status.known
+ // Exercise the actual identity-bound start/stop control exchange over SSH.
+ // validate_takeover_application_selection also requires a local association.
+ record_application_binding(ApplicationBinding{...binding,source:source,engines:['alpha']})!
+ local_manager.control_takeover('start',selection)!
+ assert local_manager.takeover_status.active && local_manager.takeover_status.binding_protocol == 2
+ local_manager.control_takeover('stop',selection)!
+ assert !local_manager.takeover_status.active
+ s.auto_takeover_remote(AutoTakeoverRemoteRequest{action:'commit',id:prepared.id,target:target})!
+ reused := s.auto_takeover_remote(AutoTakeoverRemoteRequest{action:'prepare',target:target})!
+ assert reused.relay == prepared.relay
+ assert shared_config_instance(remote)!.boot_id == first.boot_id
+ local_before := local_manager.process.pid
+ local_manager.auto_takeover_local(reused.relay,'alpha',binary)!
+ assert local_manager.process.pid == local_before
+ // Force one local restart failure, then allow the restored configuration to
+ // start. Verify every include is restored and the old project is effective.
+ workspace := shared_config_workspace(remote,profile.config_path)!
+ assert workspace.files.any(it.source.path.ends_with('/routes.toml'))
+ original := config_revisions(local.config_path)!
+ wrapper := sources+'/fail-once.sh'
+ flag := sources+'/failed-once'
+ os.write_file(wrapper,'#!/bin/sh\nif [ ! -f '+shell_quote(flag)+' ]; then touch '+shell_quote(flag)+'; exit 42; fi\nexec '+shell_quote(binary)+' "$@"\n')!
+ os.chmod(wrapper,0o700)!
+ mut refused := false
+ local_manager.auto_takeover_local(SharedRelay{...reused.relay,url:reused.relay.url.replace('/desktop-takeover','/intentionally-changed')},'alpha',wrapper) or {
+  assert err.msg().contains('已恢复原配置'),err.msg()
+  refused=true
+ }
+ assert refused && config_revisions(local.config_path)! == original
+ assert local_manager.installation_ready_now()!
+ s.auto_takeover_remote(AutoTakeoverRemoteRequest{action:'restore',id:reused.id,target:target})!
+ assert shared_config_instance(remote)!.boot_id == first.boot_id
+ println('PASS automatic takeover: private SSH hub, whole-project publish/restart, include preservation, identity-bound start/stop, no-restart reuse, failed local restart restored')
 }

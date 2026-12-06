@@ -9,7 +9,6 @@ pub:
 	action          string
 	target          RemoteProfile
 	installation_id string
-	auth_app_id     string
 	account         string
 	plan_id         string
 	lease_id        string
@@ -28,7 +27,7 @@ pub:
 	component                     string
 	relay_id                      string
 	local_engine_id               string
-	auth_app_id                   string
+	open_app_id                   string
 	account                       string
 	expires_at                    i64
 	ttl_seconds                   int
@@ -112,7 +111,7 @@ fn (m &Manager) resolve_mcp_takeover(req McpTakeoverRequest, bound DevelopmentSe
 		component:       target.binding.component
 		local_engine_id: target.local_engine
 		relay_id:        relay_id
-		app_id:          req.auth_app_id
+		open_app_id:     target.open_app_id
 		accounts:        if req.account == '' { []string{} } else { [req.account] }
 	}
 }
@@ -140,8 +139,8 @@ fn (mut m Manager) mcp_takeover(req McpTakeoverRequest) !string {
 	if req.action in ['status', 'prepare'] {
 		sel := m.resolve_mcp_takeover(req, bound)!
 		if req.action == 'status' { return json.encode(m.mcp_takeover_status(req, sel)!) }
-		if req.auth_app_id == '' || req.account == '' || req.auth_app_id.len > 128 || req.account.len > 128 {
-			return error('auth_app_id and account are required (1–128 bytes)')
+		if sel.open_app_id == '' || req.account == '' || sel.open_app_id.len > 128 || req.account.len > 128 {
+			return error('account and a bound open_app_id are required (1–128 bytes)')
 		}
 		if check_config_status(m.info.admin_url, m.token, m.project.config_path).state != .effective {
 			return error('takeover_local_config_not_effective')
@@ -160,7 +159,7 @@ fn (mut m Manager) mcp_takeover(req McpTakeoverRequest) !string {
 			component:                     sel.component
 			relay_id:                      sel.relay_id
 			local_engine_id:               sel.local_engine_id
-			auth_app_id:                   req.auth_app_id
+			open_app_id:                   sel.open_app_id
 			account:                       req.account
 			expires_at:                    time.now().unix() + 300
 			ttl_seconds:                   900
@@ -200,7 +199,7 @@ fn (mut m Manager) mcp_takeover(req McpTakeoverRequest) !string {
 	status := m.mcp_takeover_status(req, sel)!
 	if status.state == 'local' {
 		if plan.lease_id == status.lease_id || (plan.attempted && plan.lease_id == ''
-			&& m.takeover_status.app_id == sel.app_id && m.takeover_status.accounts == sel.accounts) {
+			&& m.takeover_status.open_app_id == sel.open_app_id && m.takeover_status.accounts == sel.accounts) {
 			plan.lease_id = status.lease_id
 			m.mcp_takeover_plan = plan
 			return json.encode(status)
@@ -220,7 +219,7 @@ fn (mut m Manager) mcp_takeover(req McpTakeoverRequest) !string {
 	m.control_takeover('start', sel)!
 	live := m.takeover_status
 	if !live.active || live.lease_id == '' || live.application_id != sel.application_id
-		|| live.installation_id != sel.installation_id || live.app_id != sel.app_id || live.accounts != sel.accounts {
+		|| live.installation_id != sel.installation_id || live.open_app_id != sel.open_app_id || live.accounts != sel.accounts {
 		return error('takeover_start_unconfirmed: retry the same plan to recover its lease')
 	}
 	plan.lease_id = live.lease_id
