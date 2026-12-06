@@ -91,9 +91,17 @@ fn resolve_runtime_download(platform string, tag string, job RuntimeJob) !Runtim
 
 fn download_runtime_files(choice RuntimeDownload, directory string, job RuntimeJob) !string {
 	job.stage('正在下载 ${choice.tag} · ${choice.platform}…')
-	archive := os.join_path(directory, choice.archive.name)
-	job.fetch(choice.archive.browser_download_url, archive, 268435456)!
-	job.fetch(choice.checksums.browser_download_url, archive + '.sha256', 1048576)!
-	checksum_for(os.read_file(archive + '.sha256')!, choice.archive.name)!
+	return job.download_release_archive(choice.archive, choice.checksums, directory)
+}
+
+fn (job RuntimeJob) download_release_archive(asset RuntimeReleaseAsset, checksums RuntimeReleaseAsset, directory string) !string {
+	if !official_asset_url(asset.browser_download_url) || !official_asset_url(checksums.browser_download_url)
+		|| asset.name in ['', '.', '..'] || os.file_name(asset.name) != asset.name || asset.name.contains_any('/\\:') {
+		return error('发布包或校验文件地址无效。')
+	}
+	archive := os.join_path(directory, asset.name)
+	job.fetch(asset.browser_download_url, archive, 268435456)!
+	job.fetch(checksums.browser_download_url, archive + '.sha256', 1048576)!
+	checksum_for(os.read_file(archive + '.sha256')!, asset.name)!
 	return archive
 }

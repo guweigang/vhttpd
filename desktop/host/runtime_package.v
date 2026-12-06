@@ -381,11 +381,24 @@ fn install_runtime_archive_mode(archive string, expected string, tag string, job
 	return publish_runtime_package(source, info.version, tag, select_package)
 }
 
+fn move_runtime_directory(source string, destination string) ! {
+	if os.exists(destination) || os.is_link(destination) {
+		return error('目标运行包目录已存在。')
+	}
+	$if windows {
+		windows_move_runtime_directory(source, destination)!
+	} $else {
+		os.rename(source, destination)!
+	}
+}
+
 fn publish_runtime_package(source string, version string, tag string, select_package bool) !string {
 	if tag != '' { write_project_contents(create_project_file(os.join_path(source, '.release-tag'))!, normalize_runtime_tag(tag)!)! }
 	root := os.join_path(workbench_data_dir(), 'runtimes')
 	final := os.join_path(root, 'vhttpd-' + version + '-' + rand.bytes(6)!.hex())
-	os.mv(source, final)!
+	move_runtime_directory(source, final) or {
+		return error('运行包已下载并校验，但未能移入版本库。' + err.msg())
+	}
 	installed := os.join_path(final, runtime_executable_name())
 	if select_package {
 		save_runtime_selection(installed) or {
