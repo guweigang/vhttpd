@@ -19,7 +19,7 @@ import threading
 import time
 import traceback
 
-from ws_client import provision_paseo_password, verify_paseo
+from ws_client import verify_paseo
 
 
 def save(path, value):
@@ -126,8 +126,6 @@ match.paths=["*"]
 egress="adapter:http"
 '''
     (root / 'vhttpd.toml').write_text(config)
-    password = (provision_paseo_password([str(args.binary)], root / 'vhttpd.toml', root / 'app.json')
-                if args.workload != 'http' else None)
     state = {'status': 'starting', 'started_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
              'duration_seconds': args.duration, 'build_info': info,
              'binary': str(args.binary), 'binary_sha256': hashlib.sha256(args.binary.read_bytes()).hexdigest(),
@@ -192,7 +190,7 @@ egress="adapter:http"
     def websocket_worker():
         while not stop.is_set():
             try:
-                verify_paseo('127.0.0.1', ws_port, password=password)
+                verify_paseo('127.0.0.1', ws_port)
                 with lock:
                     state['paseo_ok'] += 1
             except Exception as exc:
@@ -227,7 +225,7 @@ egress="adapter:http"
                         assert response.status == 200
                         response.read()
                     if args.workload != 'http':
-                        verify_paseo('127.0.0.1', ws_port, password=password)
+                        verify_paseo('127.0.0.1', ws_port)
                     break
                 except Exception:
                     if time.monotonic() >= deadline:

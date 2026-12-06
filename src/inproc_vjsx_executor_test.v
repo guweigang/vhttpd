@@ -1,8 +1,6 @@
 module main
 
 import executor as exec
-import app_bundle
-import app_variables
 import config as cfg_mod
 import upstream.transport
 import encoding.base64
@@ -3069,27 +3067,12 @@ export default app;
 	assert snapshot.connections[0].metadata['main_dispatch_failure_count'] == ''
 }
 
-fn paseo_test_variables() app_variables.Store {
-	config := os.join_path(os.temp_dir(), 'vhttpd-paseo-fixture-${os.getpid()}', 'vhttpd.toml')
-	store := app_variables.for_application(config, app_bundle.ApplicationIdentity{
-		app_id: '890ab68c-2426-469a-9c9f-0eada037b94f'
-	}) or { panic(err) }
-	store.apply(app_variables.Change{
-		action: 'set'
-		name:   'PASEO_RELAY_PASSWORD'
-		value:  'paseo-test-secret'
-		secret: true
-	}) or { panic(err) }
-	return store
-}
-
 fn test_inproc_vjsx_executor_repo_paseo_relay_skeleton_boots() {
 	// HTTP initializes this lane on the caller; WebSocket then reuses it on
 	// its worker thread. Keep both to cover QuickJS stack-anchor handoff.
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -3138,8 +3121,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_skeleton_boots() {
 			'v':        '2'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_control'
@@ -3163,8 +3145,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_skeleton_boots() {
 			'v':        '2'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_client'
@@ -3185,7 +3166,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_isolates_versions_by_server_id() {
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -3207,8 +3187,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_isolates_versions_by_server_id() {
 			'v':        '1'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_legacy_server'
@@ -3228,8 +3207,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_isolates_versions_by_server_id() {
 			'v':        '2'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_v2_control'
@@ -3246,7 +3224,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_isolates_versions_by_server_id() {
 			method: .get
 			url:    '/state'
 			host:   'relay.test'
-			header: http.new_header_from_map({.authorization: 'Bearer paseo-test-secret'})
 		}
 		remote_addr: '127.0.0.1'
 		trace_id:    'trace_version_isolation_state'
@@ -3262,7 +3239,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_buffers_and_flushes_client_frames(
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -3285,8 +3261,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_buffers_and_flushes_client_frames(
 			'v':        '2'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_control_buffer'
@@ -3307,8 +3282,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_buffers_and_flushes_client_frames(
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_client_buffer'
@@ -3353,7 +3327,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_buffers_and_flushes_client_frames(
 			method: .get
 			url:    '/state'
 			host:   'relay.test'
-			header: http.new_header_from_map({.authorization: 'Bearer paseo-test-secret'})
 		}
 		remote_addr: '127.0.0.1'
 		trace_id:    'trace_state_before_flush'
@@ -3372,8 +3345,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_buffers_and_flushes_client_frames(
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_server_data_buffer'
@@ -3391,7 +3363,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_buffers_and_flushes_client_frames(
 			method: .get
 			url:    '/state'
 			host:   'relay.test'
-			header: http.new_header_from_map({.authorization: 'Bearer paseo-test-secret'})
 		}
 		remote_addr: '127.0.0.1'
 		trace_id:    'trace_state_after_flush'
@@ -3405,7 +3376,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_nudges_control_when_server_data_do
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -3444,8 +3414,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_nudges_control_when_server_data_do
 			'v':        '2'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_control_nudge'
@@ -3466,8 +3435,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_nudges_control_when_server_data_do
 			'connectionId': 'conn_nudge_demo'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_client_nudge'
@@ -3496,7 +3464,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_disconnects_server_data_on_last_cl
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -3519,8 +3486,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_disconnects_server_data_on_last_cl
 			'v':        '2'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_control_disconnect'
@@ -3540,8 +3506,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_disconnects_server_data_on_last_cl
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_server_data_disconnect'
@@ -3561,8 +3526,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_disconnects_server_data_on_last_cl
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_client_disconnect'
@@ -3603,7 +3567,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_disconnects_clients_when_server_da
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -3627,8 +3590,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_disconnects_clients_when_server_da
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_server_data_server_close'
@@ -3648,8 +3610,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_disconnects_clients_when_server_da
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_client_server_close'
@@ -3688,7 +3649,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_preserves_binary_opcode_on_flush()
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -3711,8 +3671,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_preserves_binary_opcode_on_flush()
 			'v':        '2'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_control_binary'
@@ -3732,8 +3691,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_preserves_binary_opcode_on_flush()
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_client_binary'
@@ -3783,8 +3741,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_preserves_binary_opcode_on_flush()
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_server_data_binary'
@@ -3801,7 +3758,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_restores_draining_frames_when_serv
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -3824,8 +3780,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_restores_draining_frames_when_serv
 			'v':        '2'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_control_drain_restore'
@@ -3845,8 +3800,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_restores_draining_frames_when_serv
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_client_drain_restore'
@@ -3893,8 +3847,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_restores_draining_frames_when_serv
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_server_data_drain_restore'
@@ -3909,7 +3862,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_restores_draining_frames_when_serv
 			method: .get
 			url:    '/state'
 			host:   'relay.test'
-			header: http.new_header_from_map({.authorization: 'Bearer paseo-test-secret'})
 		}
 		remote_addr: '127.0.0.1'
 		trace_id:    'trace_state_before_drain_restore_close'
@@ -3946,7 +3898,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_restores_draining_frames_when_serv
 			method: .get
 			url:    '/state'
 			host:   'relay.test'
-			header: http.new_header_from_map({.authorization: 'Bearer paseo-test-secret'})
 		}
 		remote_addr: '127.0.0.1'
 		trace_id:    'trace_state_after_drain_restore_close'
@@ -3960,7 +3911,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_replaces_existing_control_socket()
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -3982,8 +3932,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_replaces_existing_control_socket()
 			'v':        '2'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_control_old'
@@ -4002,8 +3951,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_replaces_existing_control_socket()
 			'v':        '2'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_control_new'
@@ -4020,7 +3968,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_replaces_existing_server_data_sock
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -4044,8 +3991,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_replaces_existing_server_data_sock
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_server_data_old'
@@ -4065,8 +4011,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_replaces_existing_server_data_sock
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_server_data_new'
@@ -4083,7 +4028,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_allows_multiple_clients_same_conne
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -4107,8 +4051,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_allows_multiple_clients_same_conne
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_client_one'
@@ -4129,8 +4072,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_allows_multiple_clients_same_conne
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_client_two'
@@ -4147,7 +4089,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_allows_multiple_clients_same_conne
 			method: .get
 			url:    '/state'
 			host:   'relay.test'
-			header: http.new_header_from_map({.authorization: 'Bearer paseo-test-secret'})
 		}
 		remote_addr: '127.0.0.1'
 		trace_id:    'trace_multi_client_state'
@@ -4160,7 +4101,6 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_keeps_server_data_alive_if_other_c
 	app_file := os.join_path(os.dir(@FILE), '..', 'examples', 'paseo-relay', 'app.mts')
 	assert os.exists(app_file)
 	mut executor := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
-		variables:       paseo_test_variables()
 		thread_count:    1
 		app_entry:       app_file
 		module_root:     os.dir(app_file)
@@ -4183,8 +4123,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_keeps_server_data_alive_if_other_c
 			'v':        '2'
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_control_keep'
@@ -4204,8 +4143,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_keeps_server_data_alive_if_other_c
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_server_data_keep'
@@ -4225,8 +4163,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_keeps_server_data_alive_if_other_c
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_client_keep_one'
@@ -4246,8 +4183,7 @@ fn test_inproc_vjsx_executor_repo_paseo_relay_keeps_server_data_alive_if_other_c
 			'connectionId': connection_id
 		}
 		headers:     {
-			'host':          'relay.test'
-			'authorization': 'Bearer paseo-test-secret'
+			'host': 'relay.test'
 		}
 		remote_addr: '127.0.0.1'
 		request_id:  'req_ws_client_keep_two'

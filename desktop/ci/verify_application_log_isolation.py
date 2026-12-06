@@ -83,8 +83,6 @@ export default async function(ctx) {
 ''')
     (work/'paseo').mkdir()
     shutil.copy2(ROOT/'examples/paseo-relay/app.mts', work/'paseo/app.mts')
-    manifest = work/'paseo/app.json'
-    shutil.copy2(ROOT/'examples/paseo-relay/app.json', manifest)
     web, paseo, admin = port(), port(), port()
     component = (ROOT/'examples/paseo-relay/component.toml').read_text().replace('port = 19901',f'port = {paseo}')
     (work/'paseo/component.toml').write_text(component)
@@ -127,7 +125,6 @@ egress="adapter:wechat"
     with (work/'runtime.log').open('wb') as log:
         env=os.environ.copy()
         env['VHTTPD_LOG_LEVEL']=os.environ.get('APPLICATION_LOG_TEST_LEVEL','warn')
-        password = ws.provision_paseo_password([str(binary)], config, manifest, env=env)
         process=subprocess.Popen([str(binary),'--config',str(config)],cwd=work,stdout=log,stderr=log,env=env)
         try:
             wait(lambda: request(web,'/__logs/ready')[0]==200)
@@ -142,7 +139,7 @@ egress="adapter:wechat"
                 assert request(web,'/__logs/error',identity='BODYTEST-ERROR')[0]>=500
             def paseo_requests():
                 for _ in range(3):
-                    result=ws.verify_paseo('127.0.0.1',paseo,password=password)
+                    result=ws.verify_paseo('127.0.0.1',paseo)
                     assert result['bidirectional_text'] and result['bidirectional_binary']
                     time.sleep(.1)
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
@@ -166,7 +163,7 @@ egress="adapter:wechat"
             assert request(web,'/__logs/sentinel')[0]==200
             # More than one application's retention capacity must not evict another's records.
             for i in range(140):
-                connection=ws.WebSocket('127.0.0.1',paseo,f'/ws?serverId=log-flood-{i}&role=server&v=2',password=password)
+                connection=ws.WebSocket('127.0.0.1',paseo,f'/ws?serverId=log-flood-{i}&role=server&v=2')
                 assert connection.json()['type']=='sync'
                 connection.close()
                 wait(lambda: request(admin,'/admin/runtime/websocket-listeners')[1]['active_connections']==0)

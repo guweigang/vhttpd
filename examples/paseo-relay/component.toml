@@ -1,7 +1,5 @@
 # Include this component from an existing version = 2 project.
 # Dedicated loopback WebSocket listener; no second vhttpd process or Admin port.
-# Set PASEO_RELAY_PASSWORD in Workbench application variables. WebSocket
-# upgrades and /state require Authorization: Bearer <password>.
 [listeners.paseo]
 protocol = "websocket"
 transport = "tcp"

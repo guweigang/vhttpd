@@ -2,7 +2,7 @@
 """Validate a fixed runtime before starting a fresh, bounded 24-hour soak.
 
 Stage this beside remote_soak.py, ws_client.py, paseo.mts and
-paseo-component.toml and the Paseo app.json. Execute in a fresh directory inside MemoryMax=512M.
+paseo-component.toml. Execute in a fresh directory inside MemoryMax=512M.
 """
 import argparse
 import hashlib
@@ -93,7 +93,7 @@ def main():
     root = Path(__file__).resolve().parent
     if (root/'sequence.json').exists():
         raise RuntimeError('Use a fresh sequence directory')
-    assets = ['remote_soak.py','ws_client.py','paseo.mts','paseo-component.toml','app.json']
+    assets = ['remote_soak.py','ws_client.py','paseo.mts','paseo-component.toml']
     report = {'status':'validating','started_utc':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),
               'binary':str(args.binary), 'binary_sha256':hashlib.sha256(args.binary.read_bytes()).hexdigest(),
               'retained_rss_budget_kib':RETAINED_RSS_BUDGET_KIB, 'max_load_rss_kib':256*1024,
