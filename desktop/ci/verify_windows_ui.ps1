@@ -306,6 +306,17 @@ function Invoke-WorkbenchButton($title) {
  [WorkbenchUiCheck]::PostMessageW($button,0xF5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
  Start-Sleep -Milliseconds 500
 }
+function Invoke-WorkbenchRadio($title) {
+ $label = [WorkbenchUiCheck]::Find($window,$title,'Static')
+ if ($label -eq [IntPtr]::Zero -or ![WorkbenchUiCheck]::IsWindowVisible($label)) {throw "Radio label unavailable: $title"}
+ $bounds = New-Object WorkbenchUiCheck+Rect
+ if (![WorkbenchUiCheck]::GetWindowRect($label,[ref]$bounds)) {throw "Radio bounds unavailable: $title"}
+ # ui2 draws the caption under the radio's transparent native hit target.
+ if (![WorkbenchUiCheck]::SetCursorPos([int](($bounds.Left+$bounds.Right)/2),[int](($bounds.Top+$bounds.Bottom)/2))) {throw "Cannot reach radio: $title"}
+ [WorkbenchUiCheck]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+ [WorkbenchUiCheck]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+ Start-Sleep -Milliseconds 500
+}
 $script:formChecks=@()
 function Assert-FormLayout($page,[int]$minimum) {
  $count=0
@@ -345,15 +356,7 @@ if ([WorkbenchUiCheck]::Focus($window) -ne $first) {throw 'Clicking input paddin
 Invoke-WorkbenchButton '连接与服务器'
 Invoke-WorkbenchButton '+ 添加服务器'
 Assert-FormLayout 'ssh-key' 4
-$passwordLabel = [WorkbenchUiCheck]::Find($window,'密码登录','Static')
-if ($passwordLabel -eq [IntPtr]::Zero -or ![WorkbenchUiCheck]::IsWindowVisible($passwordLabel)) { throw 'SSH password radio label unavailable' }
-$radioBounds = New-Object WorkbenchUiCheck+Rect
-if (![WorkbenchUiCheck]::GetWindowRect($passwordLabel,[ref]$radioBounds)) { throw 'SSH password radio bounds unavailable' }
-# The painted radio's hit target sits over the visible label.
-[WorkbenchUiCheck]::SetCursorPos([int](($radioBounds.Left+$radioBounds.Right)/2),[int](($radioBounds.Top+$radioBounds.Bottom)/2)) | Out-Null
-[WorkbenchUiCheck]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-[WorkbenchUiCheck]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-Start-Sleep -Milliseconds 500
+Invoke-WorkbenchRadio '密码登录'
 Assert-FormLayout 'ssh-password' 5
 # Only verify native ES_PASSWORD; never enter or capture a user credential.
 $secure=@([WorkbenchUiCheck]::Children($window) | Where-Object { [WorkbenchUiCheck]::Class($_) -eq 'Edit' -and ([WorkbenchUiCheck]::GetWindowLongPtrW($_,-16).ToInt64() -band 0x20) -ne 0 })
@@ -402,12 +405,19 @@ function Assert-CheckboxBackground($theme) {
   if ($bitmap.GetPixel(0,0).ToArgb() -ne $background) {throw "Checkbox has a contrasting row background in $theme"}
  } finally {$graphics.Dispose();$bitmap.Dispose()}
 }
-function Assert-FormCaption([string]$caption,[string]$theme) {
+function Assert-FormCaption([string]$caption,[string]$theme,[switch]$Heading) {
  $label=@([WorkbenchUiCheck]::Children($window) | Where-Object {
   [WorkbenchUiCheck]::Class($_) -eq 'Static' -and [WorkbenchUiCheck]::IsWindowVisible($_) -and
     [WorkbenchUiCheck]::Text($_).TrimStart([char[]]@('○','●',' ')) -eq $caption
  })
- if ($label.Count -ne 1) {throw "Missing visible label HWND on $theme form - $caption"}
+ if ($Heading) {
+  # The current breadcrumb repeats the caption in a shorter native label.
+  $label=@($label | Where-Object {
+   $bounds=New-Object WorkbenchUiCheck+Rect
+   [WorkbenchUiCheck]::GetWindowRect($_,[ref]$bounds) -and ($bounds.Bottom-$bounds.Top) -gt 32
+  })
+ }
+ if ($label.Count -ne 1) {throw "Expected one visible label HWND on $theme form - $caption, found $($label.Count)"}
  $r=New-Object WorkbenchUiCheck+Rect
  [WorkbenchUiCheck]::GetWindowRect($label[0],[ref]$r) | Out-Null
  # Skip the outer rows/columns so that an outline alone cannot pass.
@@ -426,7 +436,8 @@ function Assert-FormCaption([string]$caption,[string]$theme) {
 }
 function Assert-NewFormPaint([string]$theme) {
  Save-Window $window "new-form-paint-$theme"
- foreach ($caption in @('新建运行环境','vjsx · HTTP 入门','vjsx · JSON API','基础运行环境（推荐）','选择目录…')) {
+ Assert-FormCaption '新建运行环境' $theme -Heading
+ foreach ($caption in @('vjsx · HTTP 入门','vjsx · JSON API','基础运行环境（推荐）','选择目录…')) {
   Assert-FormCaption $caption $theme
  }
  Assert-CheckboxBackground $theme
@@ -444,13 +455,7 @@ Assert-LogoAlpha '浅色' | Out-Null
 
 # The Relay library now opens from an environment's workspace tab.
 # Create a local registration in the isolated profile without launching vhttpd.
-$httpTemplate=@([WorkbenchUiCheck]::Children($window) | Where-Object {
- [WorkbenchUiCheck]::Class($_) -eq 'Static' -and [WorkbenchUiCheck]::IsWindowVisible($_) -and
- [WorkbenchUiCheck]::Text($_).TrimStart([char[]]@('○','●',' ')) -eq 'vjsx · HTTP 入门'
-})
-if ($httpTemplate.Count -ne 1) {throw 'HTTP application template missing'}
-[WorkbenchUiCheck]::PostMessageW([WorkbenchUiCheck]::GetParent($httpTemplate[0]),0xF5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
-Start-Sleep -Milliseconds 300
+Invoke-WorkbenchRadio 'vjsx · HTTP 入门'
 $autoStart = [WorkbenchUiCheck]::Find($window,'创建后立即启动，并打开浏览器 Admin UI','Button')
 if ($autoStart -eq [IntPtr]::Zero) {throw 'Automatic startup checkbox is missing'}
 [WorkbenchUiCheck]::SendMessageW($autoStart,0xF5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
