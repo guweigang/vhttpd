@@ -1530,12 +1530,12 @@ fn test_cjk_wrapping_does_not_orphan_closing_punctuation() ! {
 	}
 	style := ui2.TextStyle{size: 14, font_family: workbench_ui_font}
 	for punctuation in ['。', '，', '）', '】'] {
-		source := '实例' + punctuation
+		source := '实例实例实例实例' + punctuation
 		width := math.max(workbench_label_width('实例', style),
 			workbench_label_width('例' + punctuation, style))
 		wrapped := workbench_wrap_label(source, style, width)
 		assert wrapped.text.replace('\n', '') == source
-		assert wrapped.lines == 2
+		assert wrapped.lines > 1
 		assert !wrapped.text.split('\n').any(it == punctuation)
 		for line in wrapped.text.split('\n') { assert workbench_label_width(line, style) <= width }
 	}
