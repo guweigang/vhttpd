@@ -16,7 +16,7 @@ import json2 as json
 @[heap]
 struct MultiRpcProbe {
 mut:
-	mu         sync.Mutex
+	mu         &sync.Mutex = sync.new_mutex()
 	rows       []string
 	events     chan string = chan string{cap: 32}
 	on_open    fn ()       = fn () {}
