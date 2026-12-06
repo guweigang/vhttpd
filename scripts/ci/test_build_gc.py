@@ -25,6 +25,10 @@ class BuildGCTest(unittest.TestCase):
         self.args_file = self.work / "compiler-args.json"
         bin_dir = self.work / "bin"
         bin_dir.mkdir()
+        # Simulate a V checkout that already provides the OpenSSL context hook.
+        openssl = bin_dir / "vlib" / "net" / "openssl"
+        openssl.mkdir(parents=True)
+        (openssl / "ssl_connection.c.v").write_text("// server_context_setup ?fn\n")
         # Even with pkg-config installed but GC unavailable, the build must
         # select Boehm and let the compiler diagnose missing libraries.
         pkg = bin_dir / "pkg-config"
