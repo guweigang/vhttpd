@@ -107,6 +107,7 @@ jobs:
 
       - name: Run fast unit tests
         if: inputs.validation != 'package'
+        timeout-minutes: 45
         shell: bash
         run: |
           set -euo pipefail

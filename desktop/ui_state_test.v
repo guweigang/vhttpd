@@ -862,7 +862,8 @@ fn test_registered_remote_instance_groups_actions_and_keeps_removal_below_the_co
 		config_path: root_dir + '/instances/bodytest/vhttpd.toml', runtime_id: 'fixture-runtime'}
 	mut app := Workshop{remote_servers: [server], remote_profiles: [profile]}
 	app.select_remote_profile(profile)
-	assert app.handle_remote_event('remote_instances')
+	opened := app.handle_remote_event('remote_instances')
+	assert opened
 	for width in [360.0, 708.0] {
 		for connected in [false, true] {
 			app.server_snapshot = host.ServerSnapshot{server_id: server.id, server: server, root: root_dir,
@@ -893,13 +894,15 @@ fn test_registered_remote_instance_groups_actions_and_keeps_removal_below_the_co
 				assert start.frame.y != edit.frame.y
 			}
 			assert path.frame.y + path.frame.height < divider.frame.y && divider.frame.y < remove.frame.y
-			assert app.handle_remote_event('remote_edit')
+			edited := app.handle_remote_event('remote_edit')
+			assert edited
 			assert app.remote_connection_edit_active()
 			modal := remote_connection_edit_view(&app, ui2.rect(0, 0, width + 272, 660))!
 			mut content := remote_instances_view(&app, width)
 			content << modal
 			ui2.validate_element_tree(ui2.screen(workbench_colors.paper, content))!
-			assert app.handle_remote_event('remote_edit_cancel')
+			closed := app.handle_remote_event('remote_edit_cancel')
+			assert closed
 		}
 	}
 }

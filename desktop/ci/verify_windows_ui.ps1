@@ -345,7 +345,15 @@ if ([WorkbenchUiCheck]::Focus($window) -ne $first) {throw 'Clicking input paddin
 Invoke-WorkbenchButton '连接与服务器'
 Invoke-WorkbenchButton '+ 添加服务器'
 Assert-FormLayout 'ssh-key' 4
-Invoke-WorkbenchButton '密码'
+$passwordLabel = [WorkbenchUiCheck]::Find($window,'密码登录','Static')
+if ($passwordLabel -eq [IntPtr]::Zero -or ![WorkbenchUiCheck]::IsWindowVisible($passwordLabel)) { throw 'SSH password radio label unavailable' }
+$radioBounds = New-Object WorkbenchUiCheck+Rect
+if (![WorkbenchUiCheck]::GetWindowRect($passwordLabel,[ref]$radioBounds)) { throw 'SSH password radio bounds unavailable' }
+# The painted radio's hit target sits over the visible label.
+[WorkbenchUiCheck]::SetCursorPos([int](($radioBounds.Left+$radioBounds.Right)/2),[int](($radioBounds.Top+$radioBounds.Bottom)/2)) | Out-Null
+[WorkbenchUiCheck]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+[WorkbenchUiCheck]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+Start-Sleep -Milliseconds 500
 Assert-FormLayout 'ssh-password' 5
 # Only verify native ES_PASSWORD; never enter or capture a user credential.
 $secure=@([WorkbenchUiCheck]::Children($window) | Where-Object { [WorkbenchUiCheck]::Class($_) -eq 'Edit' -and ([WorkbenchUiCheck]::GetWindowLongPtrW($_,-16).ToInt64() -band 0x20) -ne 0 })
