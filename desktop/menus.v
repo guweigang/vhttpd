@@ -94,7 +94,7 @@ fn (app &Workshop) workbench_menus(root ui2.Element) []ui2.Menu {
 	can_remote := available && !app.server_busy && !app.remote_snapshot.busy && selected != ''
 	can_view := available && !app.new_project && selected != ''
 	mut file_items := [
-		menu_row('new', '新建运行环境…', available && app.can_open_new_project(), 'cmd+n'),
+		menu_row('new', '新建运行环境…', !app.new_project && app.can_open_new_project(), 'cmd+n'),
 		menu_row('import', if local { '导入运行配置…' } else { '导入远端运行环境…' }, available && app.can_import_project(), 'cmd+o'),
 		ui2.menu_separator(),
 		menu_row('folder', '打开工程目录', app.local_command_enabled('folder'), ''),
