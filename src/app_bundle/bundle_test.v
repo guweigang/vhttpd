@@ -27,9 +27,14 @@ fn test_bundle_preserves_cross_include_environment_and_binary_assets() ! {
 	os.mkdir_all(local + '/public')!
 	os.write_file_array(local + '/public/image.bin', [u8(0), 1, 255])!
 	os.write_file(local + '/.env', 'PRIVATE')!
+	private_dir := local + '/.runtime/' + private_variables_dir
+	os.mkdir_all(private_dir)!
+	os.write_file(private_dir + '/vars.json', 'PRIVATE-APPLICATION-VARIABLE')!
 	payload := collect(local, local + '/vhttpd.toml', 'a'.repeat(24))!
 	assert !payload.files.any(it.path == '.env')
 	assert !payload.files.any(base64.decode_str(it.data).contains('LOCAL-SECRET'))
+	assert !payload.files.any(base64.decode_str(it.data).contains('PRIVATE-APPLICATION-VARIABLE'))
+	assert !safe_path('.runtime/' + private_variables_dir.to_upper() + '/vars.json')
 	materialize(payload, stage)!
 	preserve_remote(stage, payload, remote + '/vhttpd.toml')!
 	doc := toml.parse_file(stage + '/vhttpd.toml')!

@@ -87,6 +87,13 @@ fn InProcVjsxWebSocketJs.runtime(ctx &vjsx.Context, runtime_meta InProcVjsxRunti
 	runtime.set('method', runtime_meta.method)
 	runtime.set('path', runtime_meta.path)
 	runtime.set('runtimeInitError', '')
+	host_api := ctx.js_global('vhttpdHost')
+	defer { host_api.free() }
+	if host_api.is_object() {
+		get_var := host_api.get('getVar')
+		defer { get_var.free() }
+		if get_var.is_function() { runtime.set('getVar', get_var) }
+	}
 	if minimal_runtime {
 		return runtime
 	}

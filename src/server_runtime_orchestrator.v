@@ -26,16 +26,26 @@ fn preflight_server_bind(runtime_cfg server_lifecycle.ServerRuntimeConfig) ! {
 		return error('bind preflight failed: invalid port ${port}')
 	}
 	if runtime_cfg.ssl_enabled {
+		tls_listener_config(runtime_cfg)!
+		if runtime_cfg.tls_activation == '' {
+			if listener := runtime_cfg.plan.listeners[runtime_cfg.plan_listener_id] {
+				for certificate in listener.tls.certificates {
+					if !os.is_file(certificate.cert) || !os.is_file(certificate.cert_key) {
+						return error('https preflight failed: missing SNI certificate or key for ${certificate.hosts.join(", ")}')
+					}
+				}
+			}
+		}
 		if runtime_cfg.ssl_cert.trim_space() == '' {
 			return error('https preflight failed: missing ssl cert')
 		}
 		if runtime_cfg.ssl_cert_key.trim_space() == '' {
 			return error('https preflight failed: missing ssl cert key')
 		}
-		if !os.is_file(runtime_cfg.ssl_cert) {
+		if runtime_cfg.tls_activation == '' && !os.is_file(runtime_cfg.ssl_cert) {
 			return error('https preflight failed: ssl cert not found: ${runtime_cfg.ssl_cert}')
 		}
-		if !os.is_file(runtime_cfg.ssl_cert_key) {
+		if runtime_cfg.tls_activation == '' && !os.is_file(runtime_cfg.ssl_cert_key) {
 			return error('https preflight failed: ssl cert key not found: ${runtime_cfg.ssl_cert_key}')
 		}
 	}
@@ -121,19 +131,12 @@ fn serve_server_runtime(mut app App, runtime_cfg server_lifecycle.ServerRuntimeC
 	if !runtime_cfg.serve_data_plane {
 		return
 	}
-	if runtime_cfg.ssl_enabled && runtime_cfg.ssl_cert.trim_space() != ''
-		&& runtime_cfg.ssl_cert_key.trim_space() != '' {
-		veb.run_at[App, Context](mut app,
-			host:                 runtime_cfg.host
-			port:                 runtime_cfg.port
-			family:               if runtime_cfg.host.contains(':') { .ip6 } else { .ip }
-			nr_workers:           runtime.nr_jobs()
-			show_startup_message: false
-			ssl_config:           openssl.SSLConnectConfig{
-				cert:     runtime_cfg.ssl_cert
-				cert_key: runtime_cfg.ssl_cert_key
-			}
-		) or { report_server_runtime_failure(mut app, err.msg()) }
+	if mut target := app.lifecycle.managed_tls['${runtime_cfg.host}:${runtime_cfg.port}'] {
+		target.serve(mut app)
+		return
+	}
+	if server_runtime_scheme(runtime_cfg) == 'https' {
+		serve_tls_listener(mut app, runtime_cfg) or { report_server_runtime_failure(mut app, err.msg()) }
 		return
 	}
 	mut owner := app.lifecycle.http
@@ -148,6 +151,22 @@ fn serve_server_runtime(mut app App, runtime_cfg server_lifecycle.ServerRuntimeC
 			show_startup_message: false
 		) or { report_server_runtime_failure(mut app, err.msg()) }
 	})
+}
+
+fn serve_tls_listener(mut app App, runtime_cfg server_lifecycle.ServerRuntimeConfig) ! {
+	config := tls_listener_config(runtime_cfg)!
+	serve_tls_listener_with_config(mut app, runtime_cfg, config)!
+}
+
+fn serve_tls_listener_with_config(mut app App, runtime_cfg server_lifecycle.ServerRuntimeConfig, config openssl.SSLConnectConfig) ! {
+	veb.run_at[App, Context](mut app,
+		host:                 runtime_cfg.host
+		port:                 runtime_cfg.port
+		family:               if runtime_cfg.host.contains(':') { .ip6 } else { .ip }
+		nr_workers:           runtime.nr_jobs()
+		show_startup_message: false
+		ssl_config:           config
+	)!
 }
 
 fn report_server_runtime_failure(mut app App, err_msg string) {
@@ -166,7 +185,7 @@ fn server_runtime_scheme(runtime_cfg server_lifecycle.ServerRuntimeConfig) strin
 	return 'http'
 }
 
-fn supports_acme_tls_reload() bool {
+fn supports_tls_reload() bool {
 	return has_tls_reload[openssl.SSLListener]()
 }
 

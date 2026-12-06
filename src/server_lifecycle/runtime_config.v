@@ -39,6 +39,8 @@ pub:
 	ssl_enabled           bool
 	ssl_cert              string
 	ssl_cert_key          string
+	tls_activation string
+	tls_managed_by string
 	serve_data_plane      bool
 	pid_file              string
 	admin_enabled         bool
@@ -150,6 +152,8 @@ fn resolve_server_runtime_target(args []string, cfg config.VhttpdConfig, listene
 		ssl_enabled:           ssl_enabled
 		ssl_cert:              ssl_cert
 		ssl_cert_key:          ssl_cert_key
+		tls_activation: ssl.activation
+		tls_managed_by: ssl.managed_by
 		serve_data_plane:      !plan_listener_is_control_listener(resolved_plan, plan_listener_id)
 		pid_file:              pid_file
 		admin_enabled:         admin_enabled
@@ -249,13 +253,18 @@ fn plan_worker_int_option(engine runtime_plan.EnginePlan, key string, fallback i
 
 fn server_ssl_config_from_plan_listener(listener runtime_plan.ListenerPlan, fallback config.ServerSslConfig) config.ServerSslConfig {
 	if !listener.tls.enabled && listener.tls.cert.trim_space() == ''
-		&& listener.tls.cert_key.trim_space() == '' {
+		&& listener.tls.cert_key.trim_space() == '' && listener.tls.activation == ''
+		&& listener.tls.managed_by == '' {
 		return fallback
 	}
+	first := listener.tls.certificates[0] or { runtime_plan.TlsCertificatePlan{} }
+	use_first := listener.tls.cert == '' && listener.tls.cert_key == '' && listener.tls.certificates.len > 0
 	return config.ServerSslConfig{
+		activation: listener.tls.activation
+		managed_by: listener.tls.managed_by
 		enabled:  listener.tls.enabled
-		cert:     listener.tls.cert
-		cert_key: listener.tls.cert_key
+		cert:     if use_first { first.cert } else { listener.tls.cert }
+		cert_key: if use_first { first.cert_key } else { listener.tls.cert_key }
 	}
 }
 

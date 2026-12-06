@@ -14,6 +14,20 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 	}
 	mut listeners := map[string]runtime_plan.ListenerPlan{}
 	for id, spec in cfg.listeners {
+		validate_v2_sni_names(id, spec.tls.certificates)!
+		if spec.tls.activation != '' || spec.tls.managed_by != '' {
+			named := spec.tls.certificates.len > 0
+			if spec.tls.activation != 'when_certificate_ready' || spec.tls.managed_by == ''
+				|| (!named && (spec.tls.cert == '' || spec.tls.cert_key == ''))
+				|| (named && (spec.tls.cert != '' || spec.tls.cert_key != ''))
+				|| cfg.control.listener == 'listener:${id}' {
+				return error('invalid_managed_tls_listener:${id}')
+			}
+			engine := cfg.engines[spec.tls.managed_by] or {
+				return error('missing_managed_tls_engine:${id}:${spec.tls.managed_by}')
+			}
+			if engine.kind != 'vjsx' { return error('managed_tls_engine_requires_vjsx:${id}') }
+		}
 		listeners[id] = runtime_plan.ListenerPlan{
 			id:        id
 			protocol:  spec.protocol
@@ -288,6 +302,27 @@ fn compile_v2_adapter_kind(kind string) string {
 	}
 }
 
+fn validate_v2_sni_names(listener string, certificates []V2TlsCertificateSpec) ! {
+	mut configured := map[string]bool{}
+	for certificate in certificates {
+		if certificate.hosts.len == 0 || certificate.cert == '' || certificate.cert_key == '' {
+			return error('invalid_sni_certificate:${listener}')
+		}
+		for raw in certificate.hosts {
+			host := raw.to_lower()
+			if host.len == 0 || host.len > 253
+				|| !host.bytes().all(it.is_alnum() || it == `-` || it == `.`)
+				|| host.split('.').any(it == '' || it.len > 63 || it.starts_with('-') || it.ends_with('-')) {
+				return error('invalid_sni_name:${listener}:${raw}')
+			}
+			if host in configured {
+				return error('duplicate_sni_name:${listener}:${raw}')
+			}
+			configured[host] = true
+		}
+	}
+}
+
 fn compile_v2_tls_plan(spec V2TlsSpec) runtime_plan.TlsPlan {
 	mut certificates := []runtime_plan.TlsCertificatePlan{cap: spec.certificates.len}
 	for certificate in spec.certificates {
@@ -298,6 +333,8 @@ fn compile_v2_tls_plan(spec V2TlsSpec) runtime_plan.TlsPlan {
 		}
 	}
 	return runtime_plan.TlsPlan{
+		activation: spec.activation
+		managed_by: spec.managed_by
 		enabled:      spec.enabled || (spec.cert != '' && spec.cert_key != '')
 			|| certificates.len > 0
 		cert:         spec.cert

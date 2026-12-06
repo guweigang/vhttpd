@@ -1,6 +1,7 @@
 module executor
 
 import config
+import app_variables
 import os
 
 pub enum BuiltinLogicExecutorFactoryKind {
@@ -241,7 +242,11 @@ pub fn (spec BuiltinLogicExecutorSpec) resolve_vjsx_runtime_config(args []string
 			}
 		}
 	}
+	variables := if cfg.config_path != '' && cfg.vjsx.variable_engine != '' {
+		app_variables.for_engine(cfg.config_path, cfg.vjsx.variable_engine) or { app_variables.Store{} }
+	} else { app_variables.Store{} }
 	return VjsxRuntimeFacadeConfig{
+		variables: variables
 		app_entry:                  embedded_cfg.app_entry
 		module_root:                embedded_cfg.module_root
 		build_root:                 embedded_cfg.build_root

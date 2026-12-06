@@ -78,8 +78,16 @@ fn atomic_write(path string, value string) ! {
 // Own the exclusive temporary fd and inode through exact-path publication.
 // Do not use os.mv/rename: they can copy on failure or move into a directory.
 fn atomic_write_with(path string, value string, writer fn (int, string) !) ! {
+	atomic_write_with_mode(path, value, 0o666, writer)!
+}
+
+fn atomic_write_private(path string, value string) ! {
+	atomic_write_with_mode(path, value, 0o600, write_all)!
+}
+
+fn atomic_write_with_mode(path string, value string, mode int, writer fn (int, string) !) ! {
 	os.mkdir_all(os.dir(path))!
-	temporary := new_temporary_file(path, 'tmp', 0o666)!
+	temporary := new_temporary_file(path, 'tmp', mode)!
 	defer { temporary.release() }
 	writer(temporary.fd, value)!
 	if !temporary.matches() {

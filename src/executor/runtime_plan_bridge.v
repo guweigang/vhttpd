@@ -1,6 +1,7 @@
 module executor
 
 import config
+import json2 as json
 import os
 import runtime_plan
 
@@ -12,8 +13,9 @@ pub fn LogicExecutorRuntimePlan.resolve_from_plan(args []string, legacy_cfg conf
 			legacy_cfg.worker.websocket_dispatch, legacy_cfg.worker.autostart,
 			legacy_cfg.worker.cmd, legacy_cfg.worker.env.clone())!
 	}
-	cfg := vhttpd_config_with_websocket_dispatch_policy_from_plan(legacy_cfg, plan, listener_id,
+	mut cfg := vhttpd_config_with_websocket_dispatch_policy_from_plan(legacy_cfg, plan, listener_id,
 		engine.id)
+	if plan.source.config_path != '' { cfg.config_path = plan.source.config_path }
 	return LogicExecutorRuntimePlan.resolve_engine_from_plan(cfg, engine)!
 }
 
@@ -23,6 +25,9 @@ pub fn LogicExecutorRuntimePlan.resolve_engine_from_plan(legacy_cfg config.Vhttp
 	cfg.worker = worker_config_from_engine_plan(engine, legacy_cfg.worker)
 	cfg.php = php_config_from_engine_plan(engine, legacy_cfg.php)
 	cfg.vjsx = vjsx_config_from_engine_plan(engine, legacy_cfg.vjsx)
+	if engine.options.strings['entry'] == 'builtin:acme' {
+		return resolve_builtin_acme(cfg, engine)!
+	}
 	worker_sockets := config.resolve_worker_sockets_with_defaults([]string{}, cfg.worker.socket,
 		cfg.worker.pool_size, cfg.worker.socket_prefix, cfg.worker.sockets.join(','))
 	return LogicExecutorRuntimePlan.resolve([]string{}, cfg, worker_sockets,
@@ -94,6 +99,7 @@ fn php_config_from_engine_plan(engine runtime_plan.EnginePlan, fallback config.P
 fn vjsx_config_from_engine_plan(engine runtime_plan.EnginePlan, fallback config.VjsxConfig) config.VjsxConfig {
 	options := engine.options
 	return config.VjsxConfig{
+		variable_engine:   engine.id
 		app_entry:         file_string_option_or(options, 'entry', fallback.app_entry)
 		module_root:       path_string_option_or(options, 'module_root', fallback.module_root)
 		build_root:        path_string_option_or(options, 'build_root', fallback.build_root)
@@ -252,4 +258,40 @@ fn string_map_option_or(options runtime_plan.PlanOptions, key string, fallback m
 	}
 	values := options.string_maps[key].clone()
 	return if values.len > 0 { values.clone() } else { fallback.clone() }
+}
+
+const builtin_acme_source = $embed_file('@VMODROOT/src/builtin_vjsx/acme.mts')
+
+fn resolve_builtin_acme(input config.VhttpdConfig, engine runtime_plan.EnginePlan) !LogicExecutorRuntimePlan {
+	if engine.kind != 'vjsx' { return error('builtin:acme requires a vjsx engine') }
+	mut cfg := input
+	mut directory := VjsxBuildDirectory.reserve(os.join_path(os.temp_dir(), 'vhttpd_acme_source'))!
+	mut transferred := false
+	defer { if !transferred { directory.release() } }
+	cfg.vjsx.app_entry = os.join_path(directory.path, 'acme.mts')
+	if cfg.vjsx.module_root == '' { cfg.vjsx.module_root = cfg.paths.root }
+	cfg.vjsx.module_root = os.abs_path(cfg.vjsx.module_root)
+	cfg.vjsx.signature_root = directory.path
+	cfg.vjsx.signature_include = []
+	cfg.vjsx.signature_exclude = []
+	cfg.vjsx.runtime_profile = 'node'
+	cfg.vjsx.thread_count = if cfg.vjsx.thread_count < 2 { 2 } else { cfg.vjsx.thread_count }
+	cfg.vjsx.enable_fs = true
+	cfg.vjsx.enable_network = true
+	cfg.vjsx.enable_process = false
+	options := json.encode(engine.options.strings, escape_unicode: true)
+	os.write_file(cfg.vjsx.app_entry, builtin_acme_source.to_string())!
+	os.write_file(os.join_path(directory.path, 'acme-config.mjs'), 'export default ${options};\n')!
+	plan := LogicExecutorRuntimePlan.resolve([]string{}, cfg, [], false, false, false, '',
+		map[string]string{})!
+	if plan.executor is InProcVjsxExecutor {
+		mut state := plan.executor.state
+		state.mu.@lock()
+		state.builtin_entry = directory
+		state.mu.unlock()
+		transferred = true
+		return plan
+	}
+	plan.executor.close()
+	return error('builtin:acme requires an in-process vjsx engine')
 }

@@ -78,12 +78,12 @@ def replace_tls_files(directory, certificate, key):
         candidate.replace(directory / f"active.{suffix}")
 
 
-def connect_tls(port):
+def connect_tls(port, server_hostname="localhost"):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE  # The test pins the exact test certificate.
     with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
-        tls = context.wrap_socket(raw, server_hostname="localhost")
+        tls = context.wrap_socket(raw, server_hostname=server_hostname)
         assert not tls.session_reused
         return tls
 

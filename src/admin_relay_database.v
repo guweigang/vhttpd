@@ -51,7 +51,8 @@ fn (mut app App) probe_relay_database(resource_id string) relaydb.ProbeResult {
 	if descriptor.mode != 'agent' || descriptor.options.strings['token'] == '' || resource.options.strings['route'] == '' || !resource.options.strings['remote_resource'].starts_with('db/') {
 		return relaydb.ProbeResult{stage: 'configuration', error: 'invalid_relay_database_binding'}
 	}
-	binding := relay.carrier_dispatch_plan(app.relay.carriers, relay_id, relay.WireFrame{})
+	mut owner := app.relay_agent_owner(relay_id)
+	binding := relay.carrier_dispatch_plan(owner.relay.carriers, relay_id, relay.WireFrame{})
 	if !binding.is_current() { return relaydb.ProbeResult{stage: 'carrier', error: 'relay_not_connected'} }
 	client_id := rand.bytes(16) or { return relaydb.ProbeResult{stage: 'response', error: 'invalid_database_response'} }
 	route := resource.options.strings['route']
@@ -59,9 +60,9 @@ fn (mut app App) probe_relay_database(resource_id string) relaydb.ProbeResult {
 	// Pin query and close to the same existing carrier generation. Inspect the
 	// raw bounded reply so older peers' driver-less errors stay database errors.
 	defer {
-		app.request_relay_database(relay_id, route, json.encode(relaydb.Envelope{...envelope, request: dbx.Request{op: 'close', timeout_ms: 1000}}), 1000, binding, fn () bool { return false }) or {}
+		owner.request_relay_database(relay_id, route, json.encode(relaydb.Envelope{...envelope, request: dbx.Request{op: 'close', timeout_ms: 1000}}), 1000, binding, fn () bool { return false }) or {}
 	}
-	raw := app.request_relay_database(relay_id, route, json.encode(envelope), 2500, binding, fn () bool { return false }) or {
+	raw := owner.request_relay_database(relay_id, route, json.encode(envelope), 2500, binding, fn () bool { return false }) or {
 		return relaydb.ProbeResult{stage: 'transport', error: 'relay_database_transport_failed_no_replay'}
 	}
 	return relaydb.probe_response(raw)

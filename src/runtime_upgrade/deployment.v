@@ -1,8 +1,11 @@
 module runtime_upgrade
 
 import app_bundle
+import app_meta
+import app_variables
 import config
 import crypto.sha256
+import encoding.base64
 import json2 as json
 import os
 import process_runtime
@@ -41,6 +44,7 @@ pub:
 	id          string
 	config_path string
 	files       []app_bundle.FileView
+	missing_variables []string
 	preserved   []string
 	revision    string
 }
@@ -234,7 +238,13 @@ pub fn prepare_deployment(path string) !DeploymentPreview {
 			os.chmod(backup, 0o600)!
 		}
 	}
-	preview := DeploymentPreview{ installation: app_bundle.payload_installation(payload)!, id: r.id, config_path: r.config_path, files: views, preserved: preserved, revision: deployment_revision(target_sources) }
+	installation := app_bundle.payload_installation(payload)!
+	missing_variables := if installation.app_id == '' || component_id == '' { []string{} } else {
+		app_variables.missing_requirements(r.config_path, app_bundle.ApplicationIdentity{
+			app_id: installation.app_id, installation_id: installation.id
+		}, app_bundle.component_manifest(payload)!)!
+	}
+	preview := DeploymentPreview{ installation: installation, missing_variables: missing_variables, id: r.id, config_path: r.config_path, files: views, preserved: preserved, revision: deployment_revision(target_sources) }
 	private_write(os.join_path(dir, 'plan.json'), json.encode(DeploymentPlan{ preview: preview, files: files, configs: payload.configs, previous_manifest: previous_manifest, component_id: component_id }))!
 	private_write(os.join_path(dir, 'preview.json'), json.encode(preview))!
 	return preview
@@ -287,7 +297,7 @@ fn check_deployed_files(project string, files []DeploymentFile) ! {
 	}
 }
 
-fn deployment_restore(dir string, r DeploymentRequest, plan DeploymentPlan, old Identity, target Identity, reason string) ! {
+fn deployment_restore(dir string, r DeploymentRequest, plan DeploymentPlan, old Identity, target Identity, provision app_variables.Provision, reason string) ! {
 	deployment_status(dir, r, 'rolling_back', reason, Instance{}, '') or {}
 	if target.pid > 0 && target.alive() {
 		stop(target) or {
@@ -295,6 +305,8 @@ fn deployment_restore(dir string, r DeploymentRequest, plan DeploymentPlan, old 
 			return
 		}
 	}
+	mut variables_restored := true
+	provision.rollback() or { variables_restored = false }
 	// Reject outside edits instead of overwriting new user data during recovery.
 	for file in plan.files {
 		now := deployment_file(os.dir(r.config_path), file.path)!
@@ -320,10 +332,11 @@ fn deployment_restore(dir string, r DeploymentRequest, plan DeploymentPlan, old 
 	}
 	restored := launch(old.executable, old)!
 	instance := wait_ready(r.runtime_request(r.expected_revision), restored, '')!
+	if !variables_restored { return error('application_variables_rollback_failed') }
 	deployment_status(dir, r, 'rolled_back', reason, instance, '')!
 }
 
-pub fn run_deployment(path string) ! {
+pub fn run_deployment(path string, variables_stdin bool) ! {
 	$if !linux {
 		return error('deployment_platform_unsupported')
 	}
@@ -339,6 +352,11 @@ pub fn run_deployment(path string) ! {
 		os.rm(os.join_path(lock_dir, 'owner')) or {}
 		os.rmdir(lock_dir) or {}
 	}
+	// Read the one-shot SSH input before detaching and closing stdin.
+	values := read_deployment_values(variables_stdin) or {
+		deployment_status(dir, r, 'failed', 'application_variables_required', Instance{}, '')!
+		return
+	}
 	process_runtime.detach_restart_helper(os.join_path(dir, 'runtime.log'))!
 	plan_text := os.read_file(os.join_path(dir, 'plan.json')) or {
 		deployment_status(dir, r, 'failed', 'invalid_deployment_plan', Instance{}, '')!
@@ -348,21 +366,33 @@ pub fn run_deployment(path string) ! {
 		deployment_status(dir, r, 'failed', 'invalid_deployment_plan', Instance{}, '')!
 		return
 	}
+	mut provision := app_variables.Provision{}
 	mut old := Identity{}
 	mut target := Identity{}
 	mut stopped := []bool{}
 	deployment_status(dir, r, 'validating', '', Instance{}, '')!
-	deployment_perform(dir, r, plan, mut old, mut target, mut stopped) or {
+	deployment_perform(dir, r, plan, values, mut provision, mut old, mut target, mut stopped) or {
 		reason := deployment_safe_error(err.msg())
 		if stopped.len > 0 && stopped[0] {
-			deployment_restore(dir, r, plan, old, target, reason) or { deployment_status(dir, r, 'rollback_failed', err.msg(), Instance{}, '')! }
+			deployment_restore(dir, r, plan, old, target, provision, reason) or { deployment_status(dir, r, 'rollback_failed', err.msg(), Instance{}, '')! }
 		} else {
 			deployment_status(dir, r, 'failed', reason, Instance{}, '')!
 		}
 	}
 }
 
-fn deployment_perform(dir string, r DeploymentRequest, plan DeploymentPlan, mut old Identity, mut target Identity, mut stopped []bool) ! {
+fn read_deployment_values(from_stdin bool) !map[string]string {
+	if !from_stdin { return map[string]string{} }
+	encoded := os.get_raw_line().trim_space()
+	if encoded.len > ((app_variables.deployment_input_limit + 2) / 3) * 4 {
+		return error('application_variables_required')
+	}
+	raw := base64.decode_str(encoded)
+	if raw.len > app_variables.deployment_input_limit { return error('application_variables_required') }
+	return json.decode[map[string]string](raw)
+}
+
+fn deployment_perform(dir string, r DeploymentRequest, plan DeploymentPlan, values map[string]string, mut provision app_variables.Provision, mut old Identity, mut target Identity, mut stopped []bool) ! {
 	if plan.preview.id != r.id || plan.preview.config_path != r.config_path || plan.preview.revision.len != 64 {
 		return error('invalid_deployment_plan')
 	}
@@ -396,10 +426,20 @@ fn deployment_perform(dir string, r DeploymentRequest, plan DeploymentPlan, mut 
 	if deployment_revision(overrides) != plan.preview.revision {
 		return error('deployment_snapshot_changed')
 	}
+	manifest := if plan.preview.installation.id != '' && plan.component_id != '' {
+		app_meta.read(app_bundle.safe_target(os.join_path(dir, 'candidate'), 'apps/' + plan.component_id)!)!
+	} else { app_meta.Manifest{} }
+	candidate_variables := app_variables.prepare_deployment(r.config_path, plan.preview.installation,
+		manifest, r.id, plan.preview.missing_variables, values)!
 	deployment_status(dir, r, 'stopping', '', Instance{}, '')!
 	stop(old)!
 	stopped << true
 	deployment_status(dir, r, 'switching', '', Instance{}, '')!
+	candidate_variables.apply() or {
+		if err.msg().starts_with('application_variables_') { return err }
+		return error('application_variables_write_failed')
+	}
+	provision = candidate_variables
 	write_deployment_files(os.dir(r.config_path), dir, plan.files, false)!
 	if revision(r.config_path)! != plan.preview.revision {
 		return error('whole_project_validation_failed')
@@ -421,6 +461,8 @@ pub fn deployment_safe_error(reason string) string {
 		'project_changed_during_deployment', 'deployment_snapshot_changed', 'deployment_file_conflict',
 		'target_process_still_alive', 'new_process_exited', 'startup_or_effectiveness_timeout',
 		'process_identity_unavailable', 'old_process_still_alive', 'runtime_binding_changed',
+		'application_variables_required', 'application_variables_target_changed', 'application_variables_limit',
+		'application_variables_write_failed', 'application_variables_rollback_failed',
         'application_binding_missing','application_binding_mismatch','application_binding_invalid','application_identity_changed','application_source_modified','application_unowned_file_conflict','app_meta_required','app_meta_entry_mismatch'] {
 		return reason
 	}

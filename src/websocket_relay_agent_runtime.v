@@ -174,13 +174,17 @@ fn relay_agent_autostart_enabled(descriptor relay.RelayDescriptor) bool {
 	return descriptor.mode == .agent && (descriptor.options.bools['autostart'] or { false })
 }
 
+fn (app &App) relay_agent_owner(relay_id string) &App {
+	return app.relay_agent_owners[relay_id] or { app }
+}
+
 fn (mut app App) start_relay_agents_once(trace_prefix string) int {
 	ctx := app.build_relay_agent_runtime_context()
 	websocket_rt := app.websocket.build_relay_session_context()
 	mut registry := &app.websocket.upstream_runs
 	mut started := 0
 	for descriptor in app.relay.agent_descriptors() {
-		if !relay_agent_autostart_enabled(descriptor) {
+		if !relay_agent_autostart_enabled(descriptor) || app.relay_agent_owner(descriptor.id) != &app {
 			continue
 		}
 		mut run := app.websocket.upstream_runs.reserve(relay_agent_run_key(descriptor.id)) or { continue }

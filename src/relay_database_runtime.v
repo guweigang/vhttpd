@@ -37,12 +37,13 @@ fn (mut app App) relay_database_backend(resource runtime_plan.ResourcePlan) !exe
 	route := resource.options.strings['route']
 	remote := resource.options.strings['remote_resource']
 	if route == '' || !remote.starts_with('db/') { return error('relay_db_missing_resource_route') }
-	mut client := relaydb.RecoveringClient.new(remote, fn [mut app, ref, route] () !relaydb.Connection {
+	owner := app.relay_agent_owner(ref.id)
+	mut client := relaydb.RecoveringClient.new(remote, fn [owner, ref, route] () !relaydb.Connection {
 		// Mint a generation against an already identified attachment. Lazy
 		// binding could let concurrent first calls straddle a reconnect.
-		binding := relay.carrier_dispatch_plan(app.relay.carriers, ref.id, relay.WireFrame{})
+		binding := relay.carrier_dispatch_plan(owner.relay.carriers, ref.id, relay.WireFrame{})
 		if !binding.is_current() { return error('relay_db_unavailable') }
-		return &RelayDatabaseConnection{app: app, relay_id: ref.id, route: route, binding: binding}
+		return &RelayDatabaseConnection{app: owner, relay_id: ref.id, route: route, binding: binding}
 	})
 	return executor.DatabaseBackend{
 		run_fn: fn [mut client] (body string, cancelled fn () bool) !string { return client.run_json(body, cancelled) }

@@ -186,3 +186,17 @@ fn sanitize_segment(raw string) !string {
 	}
 	return out.bytestr()
 }
+
+// Read and replace an entry under one exclusive lock.
+pub fn (mut store FileStore) update(namespace string, key string, replace fn (string) !string) ! {
+	ns := sanitize_segment(namespace)!
+	k := sanitize_segment(key)!
+	lease := lock_directory(store.root, true)!
+	defer { lease.release() }
+	path := store.entry_path(ns, k)
+	if os.is_link(path) || os.is_link(os.dir(path)) { return error('admin_state_store_unsafe_path') }
+	previous := if os.exists(path) { os.read_file(path)! } else { '' }
+	value := replace(previous)!
+	if value == previous { return }
+	atomic_write_private(path, value)!
+}

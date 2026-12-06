@@ -38,6 +38,8 @@ pub mut:
 
 pub struct V2TlsSpec {
 pub mut:
+	activation string
+	managed_by string @[toml: 'managed_by']
 	enabled      bool
 	cert         string
 	cert_key     string @[toml: 'cert_key']

@@ -30,7 +30,7 @@ pub fn (mut app AdminApp) admin_reload_tls_certificate(mut ctx Context) veb.Resu
 	listener := runtime.listener(request.listener.trim_space()) or {
 		return admin_tls_reload_error(mut app, mut ctx, req, err.code(), err.msg())
 	}
-	listener.reload() or {
+	reload_listener_certificate(mut app.shared, listener) or {
 		log.warn('[vhttpd] TLS certificate reload failed for ${listener.address}: ${err.msg()}')
 		return admin_tls_reload_error(mut app, mut ctx, req, 422, 'tls_certificate_reload_failed')
 	}
@@ -50,4 +50,12 @@ fn admin_tls_reload_error(mut app AdminApp, mut ctx Context, req AdminPlaneReque
 	}), {
 		'error': code
 	})
+}
+
+fn reload_listener_certificate(mut app App, listener &TlsCertificateListener) ! {
+	if mut target := app.lifecycle.managed_tls[listener.address] {
+		target.reload_published(listener)!
+		return
+	}
+	listener.reload()!
 }

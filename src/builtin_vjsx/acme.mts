@@ -1,4 +1,7 @@
-// vhttpd supplies URL-scoped ACME I/O and keeps account and TLS files private.
+import * as fs from "node:fs";
+import { resolve, dirname } from "node:path";
+
+import appConfig from "./acme-config.mjs";
 const acmeText = (value) => new TextEncoder().encode(value);
 const acmeBytes = (value) => Uint8Array.from(value.match(/../g), (byte) => parseInt(byte, 16));
 const acmeSigning = { name: "ECDSA", hash: "SHA-256" };
@@ -89,7 +92,7 @@ function acmeTime(item) {
   return date.getTime() / 1000;
 }
 
-globalThis.acmeCertificateInfo = (pem, domain, expectedSpki) => {
+const acmeCertificateInfo = (pem, domain, expectedSpki) => {
   const leaf = pem.match(/-----BEGIN CERTIFICATE-----([\s\S]+?)-----END CERTIFICATE-----/);
   if (!leaf) throw new Error("certificate chain does not contain a leaf");
   const certificate = acmeItems(Buffer.from(leaf[1].replace(/\s/g, ""), "base64"));
@@ -109,21 +112,20 @@ globalThis.acmeCertificateInfo = (pem, domain, expectedSpki) => {
   return { not_before: acmeTime(validity[0]), not_after: acmeTime(validity[1]) };
 };
 
-async function acmeIssue(options, savedAccount) {
-  const request = (method, url, data = "") => JSON.parse(acmeRequest(method, url, data));
+async function acmeIssue(options, savedAccount, { request, saveAccount, challengeValue }) {
   const expect = (response, step) => {
     if (response.status >= 200 && response.status < 300) return response;
     let problem = "";
     try { problem = JSON.parse(response.body).type || ""; } catch {}
     throw new Error("ACME " + step + " failed: HTTP " + response.status + " " + problem);
   };
-  const directory = JSON.parse(expect(request("GET", options.directory), "directory").body);
+  const directory = JSON.parse(expect(await request("GET", options.directory), "directory").body);
   let account = savedAccount ? JSON.parse(savedAccount) : null;
   if (account && account.directory !== options.directory) throw new Error("saved ACME account uses a different directory");
   if (!account) {
     const keys = await crypto.subtle.generateKey(acmeCurve, true, ["sign", "verify"]);
     account = { directory: options.directory, key: await crypto.subtle.exportKey("jwk", keys.privateKey), kid: "" };
-    acmeSaveAccount(JSON.stringify(account));
+    saveAccount(JSON.stringify(account));
   }
   const key = await crypto.subtle.importKey("jwk", account.key, acmeCurve, false, ["sign"]);
   const { crv, kty, x, y } = account.key;
@@ -132,14 +134,14 @@ async function acmeIssue(options, savedAccount) {
   const post = async (url, payload, step, useJwk = false) => {
     if (typeof url !== "string" || !url) throw new Error("missing ACME URL for " + step);
     for (let retry = 0; retry < 3; retry++) {
-      if (!nonce) nonce = expect(request("HEAD", directory.newNonce), "nonce").nonce;
+      if (!nonce) nonce = expect(await request("HEAD", directory.newNonce), "nonce").nonce;
       if (!nonce) throw new Error("ACME response has no replay nonce");
       const protectedHeader = { alg: "ES256", nonce, url, ...(useJwk ? { jwk } : { kid: account.kid }) };
       const protectedValue = acmeJson64(protectedHeader);
       const payloadValue = payload === null ? "" : acmeJson64(payload);
       const signature = new Uint8Array(await crypto.subtle.sign(acmeSigning, key, acmeText(protectedValue + "." + payloadValue)));
       if (signature.length !== 64) throw new Error("invalid Web Crypto ES256 signature size");
-      const response = request("POST", url, JSON.stringify({
+      const response = await request("POST", url, JSON.stringify({
         protected: protectedValue, payload: payloadValue, signature: acmeUrl64(signature),
       }));
       nonce = response.nonce;
@@ -159,7 +161,7 @@ async function acmeIssue(options, savedAccount) {
       }
       const seconds = /^\d+$/.test(response.retry_after) ? Number(response.retry_after) :
         (Date.parse(response.retry_after) - Date.now()) / 1000;
-      acmeSleep(Math.min(30000, Math.max(1000, (Number.isFinite(seconds) ? seconds : 1) * 1000)));
+      await sleep(Math.min(30000, Math.max(1000, (Number.isFinite(seconds) ? seconds : 1) * 1000)));
     }
     throw new Error("ACME " + step + " polling timed out");
   };
@@ -170,7 +172,7 @@ async function acmeIssue(options, savedAccount) {
     const response = await post(directory.newAccount, payload, "new account", true);
     if (!response.location) throw new Error("new ACME account has no Location");
     account.kid = response.location;
-    acmeSaveAccount(JSON.stringify(account));
+    saveAccount(JSON.stringify(account));
   }
   const orderReply = await post(directory.newOrder, {
     identifiers: [{ type: "dns", value: options.domain }],
@@ -185,12 +187,12 @@ async function acmeIssue(options, savedAccount) {
     const challenge = authorization.challenges.find((item) => item.type === "http-01");
     if (!challenge || !/^[A-Za-z0-9_-]{1,256}$/.test(challenge.token)) throw new Error("no usable HTTP-01 challenge");
     const thumbprint = acmeUrl64(await crypto.subtle.digest("SHA-256", acmeText(JSON.stringify(jwk))));
-    acmeChallenge(challenge.token, challenge.token + "." + thumbprint);
+    challengeValue(challenge.token, challenge.token + "." + thumbprint);
     try {
       await post(challenge.url, {}, "HTTP-01");
       await poll(url, "authorization", (status) => status === "valid");
     } finally {
-      acmeChallenge("", "");
+      challengeValue("", "");
     }
   }
   const ready = await poll(orderReply.location, "order readiness", (status) => status === "ready");
@@ -210,4 +212,176 @@ async function acmeIssue(options, savedAccount) {
   return { pem, ...dates };
 }
 
-globalThis.acmeIssue = acmeIssue;
+
+const challengePrefix = "/.well-known/acme-challenge/";
+const readyPath = challengePrefix + "__vhttpd_ready";
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const directory = appConfig.directory || "https://acme-staging-v02.api.letsencrypt.org/directory";
+const interval = Number(appConfig.interval_seconds || 5);
+const renewBefore = Number(appConfig.renew_before_seconds || 30 * 86400);
+
+function settings(runtime) {
+  if (!runtime.moduleRoot || !appConfig.state_dir || !appConfig.listener || !appConfig.http_origin ||
+      !Number.isSafeInteger(interval) || interval < 1 ||
+      !Number.isSafeInteger(renewBefore) || renewBefore < 1) {
+    throw new Error("invalid ACME application settings");
+  }
+  const readiness = new URL(appConfig.http_origin);
+  const ca = new URL(directory);
+  if (readiness.protocol !== "http:" || readiness.username || readiness.password ||
+      ca.username || ca.password || (ca.protocol !== "https:" &&
+      !(ca.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(ca.hostname)))) {
+    throw new Error("invalid ACME directory or HTTP listener origin");
+  }
+  const state = resolve(runtime.moduleRoot, appConfig.state_dir);
+  const configured = runtime.tls.targets(appConfig.listener);
+  const named = Object.keys(configured).length > 0;
+  const targets = named
+    ? Object.entries(configured).map(([domain, files]) => {
+      if (files.cert !== files.key) throw new Error("ACME targets require one combined PEM per domain");
+      return { domain, bundle: files.cert, hostname: domain };
+    })
+    : [{ domain: (appConfig.domain || "").toLowerCase(), bundle: resolve(state, "tls.pem"), hostname: "" }];
+  const bundles = new Set();
+  const account = resolve(state, "account.json");
+  for (const target of targets) {
+    if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(target.domain)) {
+      throw new Error("invalid ACME domain: " + target.domain);
+    }
+    target.bundle = resolve(target.bundle);
+    if (bundles.has(target.bundle) || target.bundle === account) {
+      throw new Error("each ACME domain needs its own PEM file");
+    }
+    bundles.add(target.bundle);
+  }
+  return { readiness: readiness.origin + readyPath, ca: ca.origin, state, account, targets };
+}
+
+async function checkPrivateDirectory(path: string) {
+  const stat = await fs.lstat(path);
+  if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode & 0o077)) {
+    throw new Error("ACME state_dir must be a private directory (mode 0700)");
+  }
+}
+
+function privateWrite(path: string, text: string) {
+  const suffix = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+  const temporary = path + "." + suffix;
+  const fd = fs.openSync(temporary, "wx", 0o600);
+  try {
+    try {
+      const bytes = acmeText(text);
+      if (fs.writeSync(fd, bytes) !== bytes.length) throw new Error("incomplete ACME state write");
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temporary, path);
+    const parent = fs.openSync(dirname(path), "r");
+    try { fs.fsyncSync(parent); } finally { fs.closeSync(parent); }
+  } finally {
+    if (fs.existsSync(temporary)) fs.rmSync(temporary);
+  }
+}
+
+async function readPrivate(path: string) {
+  if (!fs.existsSync(path)) return "";
+  const stat = await fs.lstat(path);
+  if (!stat.isFile() || stat.isSymbolicLink() || (stat.mode & 0o077)) {
+    throw new Error("ACME state files must be private regular files (mode 0600)");
+  }
+  return fs.readFileSync(path, "utf8");
+}
+
+export function app_startup(runtime) {
+  settings(runtime);
+  runtime.schedule("renew", interval, "renew");
+}
+
+export function http(ctx) {
+  ctx.setHeader("cache-control", "no-store");
+  if (ctx.method !== "GET" || !ctx.path.startsWith(challengePrefix)) {
+    return ctx.text("not found", 404);
+  }
+  if (ctx.path === readyPath) return ctx.text("ready", 200);
+  const token = ctx.path.slice(challengePrefix.length);
+  const host = (ctx.headers.host || ctx.host || "").toLowerCase().split(":")[0];
+  const key = ctx.runtime.sessionStore("acme:" + host).get("challenge", null);
+  if (!key || key.token !== token) return ctx.text("not found", 404);
+  return ctx.text(key.value, 200);
+}
+
+async function renewDomain(runtime, opts, {domain, bundle, hostname}) {
+  const store = runtime.sessionStore("acme:" + domain);
+  if (Date.now() < store.get("retry_at", 0)) return;
+  try {
+    await checkPrivateDirectory(dirname(bundle));
+    const previous = await readPrivate(bundle);
+    let dates;
+    try { if (previous) dates = acmeCertificateInfo(previous, domain, ""); } catch {}
+    const now = Date.now() / 1000;
+    if (dates && dates.not_before <= now && now < dates.not_after) {
+      if (!store.get("activated", false)) {
+        try {
+          runtime.tls.activate(appConfig.listener, hostname);
+          store.set("activated", true);
+        } catch (error) {
+          runtime.error("[acme] could not activate saved certificate", String(error));
+        }
+      }
+      const window = Math.min(renewBefore, (dates.not_after - dates.not_before) / 3);
+      if (store.get("activated", false) && now < dates.not_after - window) return;
+    }
+    const request = async (method, url, body = "") => {
+      if (new URL(url).origin !== opts.ca) throw new Error("ACME request left the configured directory origin");
+      const result = await runtime.httpFetch({
+        method, url, body, redirect: "manual", timeoutMs: 12000,
+        headers: method === "POST" ? {"content-type": "application/jose+json"} : {},
+      });
+      if (!result?.ok) throw new Error("ACME transport failed: " + result?.error);
+      return {status: result.status, body: result.body, nonce: result.headers["replay-nonce"],
+        location: result.headers.location, retry_after: result.headers["retry-after"] || ""};
+    };
+    const issued = await acmeIssue({directory, domain, email: appConfig.email}, await readPrivate(opts.account), {
+      request,
+      saveAccount: text => privateWrite(opts.account, text),
+      challengeValue(token, value) {
+        if (token) store.set("challenge", {token, value}, {ttlMs: 120000});
+        else store.delete("challenge");
+      }
+    });
+    try {
+      privateWrite(bundle, issued.pem);
+      runtime.tls.activate(appConfig.listener, hostname);
+    } catch (error) {
+      try {
+        if (previous) privateWrite(bundle, previous);
+        else if (fs.existsSync(bundle)) fs.rmSync(bundle);
+      } catch (rollback) {
+        throw new Error("certificate installation failed: " + String(error) +
+          "; rollback failed: " + String(rollback));
+      }
+      throw error;
+    }
+    store.set("activated", true);
+    store.delete("retry_at");
+    store.delete("retry_delay");
+    runtime.log("[acme] installed certificate for", domain, "expires at", issued.not_after);
+  } catch (error) {
+    const delay = Math.min(store.get("retry_delay", 15) * 2, 3600);
+    store.set("retry_delay", delay);
+    store.set("retry_at", Date.now() + delay * 1000);
+    runtime.error("[acme]", String(error));
+  }
+}
+
+export const jobs = {
+  async renew(runtime) {
+    const opts = settings(runtime);
+    const ready = await runtime.httpFetch({url: opts.readiness, redirect: "manual", timeoutMs: 2000});
+    if (ready?.status !== 200 || ready.body !== "ready") return;
+    await checkPrivateDirectory(opts.state);
+    // Share one account and leave a vjsx lane available for HTTP-01 callbacks.
+    for (const target of opts.targets) await renewDomain(runtime, opts, target);
+  }
+};

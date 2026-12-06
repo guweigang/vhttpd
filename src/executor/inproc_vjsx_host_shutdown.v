@@ -106,6 +106,7 @@ pub fn (e InProcVjsxExecutor) close() {
 	state.signature_last_error = ''
 	state.mu.unlock()
 	for mut host in stale_hosts { host.destroy() }
+	if mut entry := state.builtin_entry { entry.release() }
 	state.mu.@lock()
 	state.websocket_mailbox_running_by_key.clear()
 	state.websocket_affinity_lane_by_key.clear()

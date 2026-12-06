@@ -4,6 +4,7 @@ import config
 import executor
 import os
 import provider
+import relay
 import runtime_plan
 import server_lifecycle
 import sync
@@ -133,6 +134,83 @@ fn test_multi_app_aliases_are_not_constructed_and_binding_order_is_preserved() {
 		'close:z_web']
 }
 
+fn test_multi_app_routes_agent_control_to_the_debug_engine_owner() {
+	root := multi_app_root()
+	os.mkdir_all(root) or { panic(err) }
+	defer { os.rmdir_all(root) or {} }
+	path := root + '/vhttpd.toml'
+	os.write_file(path, 'version=2
+[listeners.admin]
+protocol="http"
+port=18081
+[listeners.bodytest]
+protocol="http"
+port=18082
+[listeners.meetup]
+protocol="http"
+port=18083
+[control]
+listener="listener:admin"
+token="test"
+[engines.wechat]
+kind="vjsx"
+entry="fixture.mjs"
+[engines.meetup]
+kind="vjsx"
+entry="fixture.mjs"
+[adapters.wechat]
+kind="http-handler"
+engine="engine:wechat"
+[adapters.meetup]
+kind="http-handler"
+engine="engine:meetup"
+[adapters.debug]
+kind="debug-http"
+engine="engine:wechat"
+[relays.database]
+mode="agent"
+carrier="websocket"
+url="ws://127.0.0.1:18084/relay"
+token="test"
+autostart=true
+[relays.edge]
+mode="agent"
+carrier="websocket"
+url="ws://127.0.0.1:18085/relay"
+[[pipelines]]
+id="wechat"
+ingress="listener:bodytest"
+egress="adapter:wechat"
+[[pipelines]]
+id="meetup"
+ingress="listener:meetup"
+egress="adapter:meetup"
+[[pipelines]]
+id="debug/http"
+ingress="relay:database"
+egress="adapter:debug"
+') or { panic(err) }
+	plan := config.load_runtime_plan_file(path) or { panic(err) }
+	mut probe := &MultiAppProbe{}
+	cfg := multi_app_configs(plan, ['admin', 'bodytest', 'meetup'], root)
+	mut bindings := build_multi_server_apps_with_factory(cfg, multi_probe_factory(mut probe))
+	defer { shutdown_multi_server_apps(mut bindings) }
+	mut admin := bindings[0].app
+	mut bodytest := bindings[1].app
+	mut meetup := bindings[2].app
+	mut apps := [admin, bodytest, meetup]
+	for mut app in apps {
+		app.relay = relay.new_runtime(plan) or { panic(err) }
+		assert app.relay_agent_owner('database') == bodytest
+		assert app.relay_agent_owner('edge') == admin
+	}
+	assert admin.start_relay_agents_once('non-owner') == 0
+	assert meetup.start_relay_agents_once('non-owner') == 0
+	bodytest.relay.carriers.register('database', 'agent:database') or { panic(err) }
+	admin.relay.carriers.register('database', 'stale-carrier') or { panic(err) }
+	assert admin.admin_relay_runtime_snapshot().carriers.map(it.carrier_id) == ['agent:database']
+}
+
 fn test_multi_app_starts_once_with_owner_configuration_when_alias_is_first() {
 	root := multi_app_root()
 	os.mkdir_all(root) or { panic(err) }
@@ -211,7 +289,7 @@ fn test_failed_preflight_releases_resolved_executor_before_app_handoff() {
 	mut probe := &MultiAppProbe{}
 	cfg := server_lifecycle.ServerRuntimeConfig{ serve_data_plane: true, port: 0, executor_plan: executor.LogicExecutorRuntimePlan{ executor: MultiAppExecutor{ id: 'preflight', probe: probe }, lifecycle: executor.disabled_executor_lifecycle() } }
 	mut failed := false
-	run_single_server_with_config(config.default_vhttpd_config(), cfg, []string{}) or { failed = true }
+	run_single_server_with_config(config.default_vhttpd_config(), cfg) or { failed = true }
 	assert failed
 	assert probe.rows == ['close:preflight']
 }

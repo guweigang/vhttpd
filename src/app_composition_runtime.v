@@ -1,6 +1,5 @@
 module main
 
-import acme
 
 import admin
 import config
@@ -28,6 +27,7 @@ mut:
 	websocket    WebSocketRuntime
 	upstreams    UpstreamRuntimeRegistry
 	relay        relay.Runtime
+	relay_agent_owners map[string]&App
 	protocols    ProtocolRuntimeHub
 	providers    ProviderRuntimeHub
 	engines      EngineRuntime
@@ -58,7 +58,7 @@ mut:
 	admin_http               &http_runtime.Owner   = &http_runtime.Owner{}
 	internal_admin           &InternalAdminRuntime = &InternalAdminRuntime{}
 	tls_certificates         &TlsCertificateRuntime = &TlsCertificateRuntime{}
-	acme_runtime             ?&acme.Runtime
+	managed_tls              map[string]&ManagedTlsListener
 	started_at_unix          i64
 	data_plane_scheme        string = 'http'
 }

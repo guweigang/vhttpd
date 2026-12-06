@@ -36,6 +36,9 @@ fn InProcVjsxHostApi.builder(mut state VjsxExecutorState, idx int, mut cache con
 		name:  'issueFeishuStream'
 		value: InProcVjsxHostApi.feishu_creation_builder(mut state, idx)
 	}, vjsx.HostObjectField{
+		name:  'tlsActivate'
+		value: InProcVjsxHostApi.tls_activate_builder(mut state, idx)
+	}, vjsx.HostObjectField{
 		name:  'emit'
 		value: InProcVjsxHostApi.emit_builder(mut state, idx)
 	}, vjsx.HostObjectField{
@@ -44,6 +47,9 @@ fn InProcVjsxHostApi.builder(mut state VjsxExecutorState, idx int, mut cache con
 	}, vjsx.HostObjectField{
 		name:  'sessionStore'
 		value: InProcVjsxHostApi.session_store_builder(mut state, idx)
+	}, vjsx.HostObjectField{
+		name:  'getVar'
+		value: InProcVjsxHostApi.variable_builder(state.facade.config.variables)
 	}, vjsx.HostObjectField{
 		name:  'config'
 		value: InProcVjsxHostApi.config_builder(mut state, idx, mut cache)
@@ -56,6 +62,9 @@ fn InProcVjsxHostApi.builder(mut state VjsxExecutorState, idx int, mut cache con
 	}, vjsx.HostObjectField{
 		name:  'httpFetch'
 		value: InProcVjsxHostApi.http_fetch_builder(mut state, idx)
+	}, vjsx.HostObjectField{
+		name: 'directHttp'
+		value: InProcVjsxHostApi.direct_http_builder(mut state, idx)
 	}, vjsx.HostObjectField{
 		name:  'bridgeDispatch'
 		value: InProcVjsxHostApi.bridge_dispatch_builder(mut state, idx)

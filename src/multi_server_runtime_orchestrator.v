@@ -1,6 +1,5 @@
 module main
 
-import acme
 
 import config
 import server_lifecycle
@@ -41,7 +40,49 @@ fn build_multi_server_apps_with_factory(runtime_cfg server_lifecycle.MultiServer
 		owner := owners[owner_id] or { panic('missing_app_owner:${owner_id}') }
 		bindings << MultiServerAppBinding{ listener: listener, app: owner }
 	}
+	if runtime_cfg.listeners.len > 0 {
+		assign_multi_server_relay_agents(runtime_cfg.listeners[0].runtime_cfg.plan, mut bindings)
+	}
 	return bindings
+}
+
+fn assign_multi_server_relay_agents(plan runtime_plan.RuntimePlan, mut bindings []MultiServerAppBinding) {
+	mut apps := map[string]&App{}
+	mut default_owner := ''
+	for binding in bindings {
+		cfg := binding.listener.runtime_cfg
+		id := binding.app.app_build_cfg.plan_listener_id
+		apps[id] = binding.app
+		if cfg.admin_enabled { default_owner = id }
+	}
+	mut ids := apps.keys()
+	ids.sort()
+	if ids.len == 0 { return }
+	if default_owner == '' { default_owner = ids[0] }
+	mut relay_owners := map[string]&App{}
+	for relay_id, agent in plan.relays {
+		if agent.mode != 'agent' { continue }
+		mut owner := default_owner
+		for pipeline in plan.pipelines {
+			if pipeline.ingress.str() != 'relay:${relay_id}' || pipeline.egress.domain != .adapter {
+				continue
+			}
+			adapter := plan.adapters[pipeline.egress.id] or { continue }
+			if adapter.kind != 'debug-http' { continue }
+			engine := adapter.engine or { continue }
+			// The receiver must execute on an App that already runs the
+			// engine for ordinary HTTP. The control listener may be separate.
+			for id in ids {
+				if runtime_routes_from_plan(plan, id).any(it.engine_id == engine.id) {
+					owner = id
+					break
+				}
+			}
+			break
+		}
+		relay_owners[relay_id] = apps[owner] or { continue }
+	}
+	for _, mut app in apps { app.relay_agent_owners = relay_owners }
 }
 
 fn start_multi_server_apps(mut bindings []MultiServerAppBinding) {
@@ -60,61 +101,25 @@ fn run_multi_server(args []string, cfg config.VhttpdConfig) ! {
 	}
 	if runtime_cfg.single_mode {
 		log.debug('[vhttpd] run_multi_server: fallback to single mode')
-		run_single_server_with_config(cfg, runtime_cfg.listeners[0].runtime_cfg, args)!
+		run_single_server_with_config(cfg, runtime_cfg.listeners[0].runtime_cfg)!
 		return
 	}
 	mut transferred := false
 	defer { if !transferred { runtime_cfg.close_untransferred_executors() } }
-	acme_settings := acme.Settings.resolve(args)!
 	if runtime_cfg.listeners.len == 0 {
 		msg := 'multi server runtime start failed: no listeners configured'
 		log.error(msg)
 		return error(msg)
 	}
-	mut effective_cfg := runtime_cfg
-	mut acme_index := -1
-	mut acme_runtime := ?&acme.Runtime(none)
-	mut pid_files := runtime_cfg.listeners.map(it.runtime_cfg.pid_file)
-	for index, binding in runtime_cfg.listeners {
-		preflight_server_bind(binding.runtime_cfg)!
-		if acme_settings.domain == '' { continue }
-		if binding.runtime_cfg.port == acme_settings.http_port {
-			return error('The ACME HTTP-01 port must differ from configured listener ports')
-		}
-		if binding.runtime_cfg.serve_data_plane {
-			if acme_index >= 0 { return error('ACME currently requires a single data listener') }
-			acme_index = index
-		}
-	}
-	if acme_settings.domain != '' {
-		if acme_index < 0 { return error('ACME requires a data listener') }
-		runtime := new_acme_runtime(runtime_cfg.listeners[acme_index].runtime_cfg, acme_settings)!
-		acme_runtime = runtime
-		pid_files << runtime.instance_pid_path()
-	}
-	process_runtime.acquire_pid_files(pid_files)!
+	for binding in runtime_cfg.listeners { preflight_server_bind(binding.runtime_cfg)! }
+	process_runtime.acquire_pid_files(runtime_cfg.listeners.map(it.runtime_cfg.pid_file))!
 	defer { process_runtime.close_pid_files() }
-	defer {
-		if mut runtime := acme_runtime { runtime.stop() }
-	}
-	if mut runtime := acme_runtime {
-		mut listeners := effective_cfg.listeners.clone()
-		binding := listeners[acme_index]
-		listeners[acme_index] = server_lifecycle.ListenerRuntimeBinding{
-			...binding
-			runtime_cfg: start_acme_runtime(mut runtime, binding.runtime_cfg)!
-		}
-		effective_cfg = server_lifecycle.MultiServerRuntimeConfig{
-			...effective_cfg
-			listeners: listeners
-		}
-	}
-	mut apps := build_multi_server_apps(effective_cfg)
-	if acme_index >= 0 {
-		mut owner := apps[acme_index].app
-		owner.lifecycle.acme_runtime = acme_runtime
-	}
+	mut apps := build_multi_server_apps(runtime_cfg)
 	transferred = true
+	configure_managed_tls(apps.map(RuntimeShutdownBinding{ app: it.app, cfg: it.listener.runtime_cfg })) or {
+		shutdown_multi_server_apps(mut apps)
+		return err
+	}
 	log.debug('[vhttpd] run_multi_server: apps built count=${apps.len}')
 	for i in 0 .. apps.len {
 		register_active_runtime(apps[i].app, apps[i].listener.runtime_cfg)

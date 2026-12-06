@@ -1,0 +1,95 @@
+version = 2
+
+[server]
+pid_file = "./acme-state/vhttpd.pid"
+
+[observability]
+event_log = "./acme-state/events.ndjson"
+
+[listeners.http]
+protocol = "http"
+transport = "tcp"
+host = "0.0.0.0"
+port = 80
+
+[listeners.https]
+protocol = "http"
+transport = "tcp"
+host = "0.0.0.0"
+port = 443
+
+[listeners.https.tls]
+activation = "when_certificate_ready"
+managed_by = "acme"
+# Each domain gets its own atomically replaced PEM bundle.
+[[listeners.https.tls.certificates]]
+hosts = ["example.com"]
+cert = "./acme-state/example.com.pem"
+cert_key = "./acme-state/example.com.pem"
+
+[[listeners.https.tls.certificates]]
+hosts = ["www.example.com"]
+cert = "./acme-state/www.example.com.pem"
+cert_key = "./acme-state/www.example.com.pem"
+
+[listeners.admin]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 18080
+
+[control]
+listener = "listener:admin"
+
+[engines.acme]
+kind = "vjsx"
+entry = "builtin:acme"
+module_root = "."
+
+[engines.acme.options]
+directory = "https://acme-staging-v02.api.letsencrypt.org/directory"
+# Create this directory with mode 0700 before starting vhttpd.
+state_dir = "acme-state"
+listener = "https"
+http_origin = "http://127.0.0.1"
+
+[adapters.acme]
+kind = "http-handler"
+engine = "engine:acme"
+
+[[pipelines]]
+id = "http-01"
+ingress = "listener:http"
+match.paths = ["/.well-known/acme-challenge/*"]
+egress = "adapter:acme"
+
+[engines.apex]
+kind = "vjsx"
+entry = "../vjsx/hello-handler.mts"
+
+[adapters.apex]
+kind = "http-handler"
+engine = "engine:apex"
+
+[[pipelines]]
+id = "apex"
+ingress = "listener:https"
+# Keep match.hosts aligned with the corresponding TLS certificate hosts.
+match.hosts = ["example.com"]
+match.paths = ["*"]
+egress = "adapter:apex"
+
+[engines.www]
+kind = "vjsx"
+entry = "../vjsx/api-demo-handler.mts"
+
+[adapters.www]
+kind = "http-handler"
+engine = "engine:www"
+
+[[pipelines]]
+id = "www"
+ingress = "listener:https"
+match.hosts = ["www.example.com"]
+match.paths = ["*"]
+egress = "adapter:www"

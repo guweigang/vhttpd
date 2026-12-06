@@ -36,7 +36,11 @@ struct HttpIngressStop {
 }
 
 fn (mut app App) request_http_ingress_stop() HttpIngressStop {
-	if mut runtime := app.lifecycle.acme_runtime { runtime.stop() }
+	for _, mut target in app.lifecycle.managed_tls {
+		target.mu.@lock()
+		target.stopping = true
+		target.mu.unlock()
+	}
 	app.websocket.state.ingress.request_stop()
 	app.lifecycle.http.request_stop()
 	app.lifecycle.admin_http.request_stop()

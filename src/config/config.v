@@ -13,6 +13,8 @@ pub mut:
 
 pub struct ServerSslConfig {
 pub mut:
+	activation string @[skip]
+	managed_by string @[skip]
 	enabled  bool
 	cert     string
 	cert_key string @[toml: 'cert_key']
@@ -71,6 +73,7 @@ pub mut:
 
 pub struct VjsxConfig {
 pub mut:
+	variable_engine string @[skip]
 	app_entry         string   @[toml: 'app_entry']
 	module_root       string   @[toml: 'module_root']
 	build_root        string   @[toml: 'build_root']

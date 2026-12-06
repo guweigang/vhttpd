@@ -1,0 +1,285 @@
+module app_variables
+
+import admin_state_store
+import app_bundle
+import app_meta
+import crypto.sha256
+import json2 as json
+import os
+
+pub struct Store {
+	root         string
+	key          string
+	legacy_path  string
+	declarations map[string]app_meta.Variable
+}
+
+pub struct Entry {
+pub:
+	name       string
+	value      string
+	secret     bool
+	configured bool
+	required   bool
+}
+
+pub struct View {
+pub:
+	entries                []Entry
+	can_import_credentials bool
+}
+
+pub struct CopyResponse {
+pub:
+	value ?string
+}
+
+pub struct Request {
+pub:
+	app_id                string
+	installation_id       string
+	change                Change
+	include_import_status bool
+}
+
+pub struct Change {
+pub:
+	action string
+	name   string
+	value  string
+	secret bool
+}
+
+struct StoredValue {
+	deployment string
+	value      string
+	secret     bool
+}
+
+struct StoredState {
+mut:
+	credentials          bool // Legacy binding marker, cleared after migration.
+	imported_credentials bool
+	values               map[string]StoredValue
+}
+
+pub fn for_engine(config_path string, engine_id string) !Store {
+	identity := app_bundle.engine_identity(config_path, engine_id)!
+	return with_engine_declarations(config_path, engine_id, identity)
+}
+
+pub fn apply_for_engine(config_path string, engine_id string, request Request) !View {
+	store := request_store(config_path, engine_id, request)!
+	change := if request.include_import_status && request.change.action in [
+		'managed_set',
+		'managed_delete',
+	] {
+		Change{ ...request.change, action: request.change.action.all_after('managed_') }
+	} else {
+		request.change
+	}
+	entries := store.apply(change)!
+	return View{ entries: entries, can_import_credentials: store.can_import_credentials()! }
+}
+
+pub fn copy_for_engine(config_path string, engine_id string, request Request) !string {
+	store := request_store(config_path, engine_id, request)!
+	return store.lookup(request.change.name) or { error('application_variable_unavailable') }
+}
+
+fn request_store(config_path string, engine_id string, request Request) !Store {
+	identity := app_bundle.engine_identity(config_path, engine_id)!
+	if identity.app_id != request.app_id || identity.installation_id != request.installation_id {
+		return error('application_variables_target_changed')
+	}
+	return with_engine_declarations(config_path, engine_id, identity)
+}
+
+fn with_engine_declarations(config_path string, engine_id string, identity app_bundle.ApplicationIdentity) !Store {
+	store := for_application(config_path, identity)!
+	manifest := app_bundle.engine_manifest(config_path, engine_id)!
+	if manifest.id != identity.app_id { return error('application_variables_target_changed') }
+	return Store{ ...store, declarations: manifest.variables }
+}
+
+pub fn for_application(config_path string, identity app_bundle.ApplicationIdentity) !Store {
+	if config_path == '' || !app_meta.valid_id(identity.app_id) {
+		return error('application_variables_identity_required')
+	}
+	key := if identity.installation_id == '' { identity.app_id } else { identity.installation_id }
+	if !app_meta.valid_id(key) { return error('application_variables_identity_required') }
+	config_file := os.abs_path(config_path)
+	return Store{
+		root:        os.join_path(os.dir(config_file), '.runtime', app_bundle.private_variables_dir,
+			sha256.hexhash(os.file_name(config_file))[..16])
+		key:         key
+		legacy_path: os.join_path(os.dir(config_file), '.runtime', 'credentials.json')
+	}
+}
+
+pub fn valid_name(name string) bool {
+	return app_meta.valid_variable_name(name)
+}
+
+fn (s Store) open() !admin_state_store.FileStore {
+	for path in [os.dir(os.dir(s.root)), os.dir(s.root), s.root, os.join_path(s.root, 'apps'),
+		os.join_path(s.root, 'apps', s.key + '.json')] {
+		if os.is_link(path) { return error('application_variables_unsafe_path') }
+	}
+	return admin_state_store.FileStore.new(s.root)
+}
+
+fn decode_state(raw string) !StoredState {
+	if raw == '' { return StoredState{} }
+	return json.decode[StoredState](raw) or { error('application_variables_invalid_store') }
+}
+
+fn (s Store) state() !StoredState {
+	if s.root == '' || !os.exists(s.root) { return StoredState{} }
+	mut store := s.open()!
+	entry := store.get('apps', s.key) or {
+		if err.msg().starts_with('admin_state_store_key_missing:') { return StoredState{} }
+		return err
+	}
+	state := decode_state(entry.value)!
+	if !state.credentials { return state }
+	store.update('apps', s.key, fn [s] (raw string) !string {
+		current := decode_state(raw)!
+		if !current.credentials { return raw }
+		return json.encode(s.import_credentials(current)!, escape_unicode: true)
+	})!
+	return decode_state(store.get('apps', s.key)!.value)
+}
+
+fn (s Store) can_import_credentials() !bool {
+	state := s.state()!
+	return !state.imported_credentials && s.private_credentials_exists()
+}
+
+fn (s Store) import_credentials(state StoredState) !StoredState {
+	mut values := s.read_legacy()!
+	for name, value in state.values {
+		values[name] = value
+	}
+	if values.len > 256 { return error('application_variables_limit') }
+	return StoredState{ imported_credentials: true, values: values }
+}
+
+pub fn private_path(path string) bool {
+	normalized := path.replace('\\', '/').to_lower().split('/')
+	return app_bundle.private_variables_dir in normalized || ('.runtime' in normalized
+		&& normalized.last() == 'credentials.json')
+}
+
+pub fn (s Store) lookup(name string) ?string {
+	if !valid_name(name) { return none }
+	state := s.state() or { return none }
+	if value := state.values[name] { return value.value }
+	declaration := s.declarations[name] or { return none }
+	return declaration.default_value
+}
+
+pub fn (s Store) list() ![]Entry {
+	values := s.state()!.values
+	mut names := values.keys()
+	for name in s.declarations.keys() {
+		if name !in values { names << name }
+	}
+	names.sort()
+	mut entries := []Entry{cap: names.len}
+	for name in names {
+		declaration := s.declarations[name] or { app_meta.Variable{} }
+		value := values[name] or { StoredValue{} }
+		secret := value.secret || declaration.secret
+		entries << Entry{
+			name:       name
+			value:      if secret {
+				''
+			} else if name in values {
+				value.value
+			} else {
+				declaration.default_value or { '' }
+			}
+			secret:     secret
+			configured: name in values || declaration.default_value != none
+			required:   declaration.required
+		}
+	}
+	return entries
+}
+
+// Preview the declared requirements against the destination installation.
+pub fn missing_requirements(config_path string, identity app_bundle.ApplicationIdentity, manifest app_meta.Manifest) ![]string {
+	if identity.app_id == '' || manifest.variables.len == 0 { return []string{} }
+	store := for_application(config_path, identity)!
+	with_declarations := Store{ ...store, declarations: manifest.variables }
+	return with_declarations.list()!.filter(it.required && !it.configured).map(it.name)
+}
+
+pub fn (s Store) apply(change Change) ![]Entry {
+	if change.action == 'list' { return s.list() }
+	if change.action in ['import_credentials', 'bind_credentials'] {
+		mut store := s.open()!
+		store.update('apps', s.key, fn [s] (raw string) !string {
+			state := decode_state(raw)!
+			if state.imported_credentials { return raw }
+			return json.encode(s.import_credentials(state)!, escape_unicode: true)
+		})!
+		return s.list()
+	}
+	if !valid_name(change.name) || change.value.len > 8192 || change.action !in ['set', 'delete'] {
+		return error('application_variables_invalid_change')
+	}
+	mut store := s.open()!
+	declaration := s.declarations[change.name] or { app_meta.Variable{} }
+	store.update('apps', s.key, fn [s, change, declaration] (raw string) !string {
+		mut state := decode_state(raw)!
+		if state.credentials { state = s.import_credentials(state)! }
+		mut values := state.values.clone()
+		if change.action == 'delete' {
+			values.delete(change.name)
+		} else {
+			if values.len >= 256 && change.name !in values {
+				return error('application_variables_limit')
+			}
+			previous := values[change.name] or { StoredValue{} }
+			values[change.name] = StoredValue{ value: change.value, secret: declaration.secret || change.secret || previous.secret }
+		}
+		return json.encode(StoredState{ ...state, values: values }, escape_unicode: true)
+	})!
+	return s.list()
+}
+
+fn decode_legacy(raw string) !map[string]json.Any {
+	return json.decode[map[string]json.Any](raw) or { error('application_variables_invalid_credentials') }
+}
+
+fn (s Store) private_credentials_exists() bool {
+	info := os.lstat(s.legacy_path) or { return false }
+	if info.get_filetype() != .regular || info.size > 1048576 || os.is_link(os.dir(s.legacy_path)) {
+		return false
+	}
+	$if !windows {
+		if info.mode & 0o077 != 0 { return false }
+	}
+	return true
+}
+
+fn (s Store) read_legacy() !map[string]StoredValue {
+	if !s.private_credentials_exists() { return error('application_variables_unsafe_credentials') }
+	fields := decode_legacy(os.read_file(s.legacy_path)!)!
+	mut values := map[string]StoredValue{}
+	for name, value in fields {
+		if valid_name(name) {
+			values[name] = StoredValue{
+				value:  if value is string {
+					value
+				} else {
+					json.encode(value)
+				}
+				secret: true
+			}
+		}
+	}
+	return values
+}

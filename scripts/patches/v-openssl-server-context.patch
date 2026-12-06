@@ -1,0 +1,25 @@
+--- a/net/openssl/ssl_connection.c.v
++++ b/net/openssl/ssl_connection.c.v
+@@ -35,6 +35,9 @@
+ 	validate bool   // set this to true, if you want to stop requests, when their certificates are found to be invalid
+ 
+ 	in_memory_verification bool // if true, verify, cert, and cert_key are read from memory, not from a file
++
++	// Load server credentials into a new SSL_CTX before it is published.
++	server_context_setup ?fn (voidptr) !
+ 
+ 	alpn_protocols []string // the list of ALPN protocols to advertise, e.g. ['h2', 'http/1.1']; empty means no ALPN extension is sent
+ }
+--- a/net/openssl/ssl_listener.c.v
++++ b/net/openssl/ssl_listener.c.v
+@@ -89,7 +89,9 @@
+ 	}
+ 	C.SSL_CTX_set_options(ctx, C.SSL_OP_NO_COMPRESSION | C.SSL_OP_NO_SSLv2 | C.SSL_OP_NO_SSLv3)
+ 
+-	if config.in_memory_verification {
++	if setup := config.server_context_setup {
++		setup(voidptr(ctx))!
++	} else if config.in_memory_verification {
+ 		mut res := C.v_net_openssl_SSL_CTX_use_certificate_chain_memory(ctx,
+ 			config.cert.str, uint(config.cert.len))
+ 		if res != 1 {

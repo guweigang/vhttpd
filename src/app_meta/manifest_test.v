@@ -36,3 +36,19 @@ fn test_manifest_rejects_secrets_unknown_schema_and_escaping_paths() {
 		assert rejected, text
 	}
 }
+
+fn test_manifest_variable_declarations_are_portable() {
+	m := Manifest{id: rand.uuid_v4(), name: 'fixture', version: '1.0.0', variables: {
+		'API_BASE_URL': Variable{required: true, default_value: 'https://example.com'}
+		'TOKEN': Variable{required: true, secret: true}
+	}}
+	parsed := parse(json.encode(m))!
+	assert parsed.variables['API_BASE_URL'].default_value? == 'https://example.com'
+	assert parsed.variables['TOKEN'].default_value == none
+	assert parsed.variables['TOKEN'].secret
+	mut rejected := false
+	parse(json.encode(m).replace('"secret":true', '"secret":true,"default":"fixture-secret"')) or {
+		rejected = true
+	}
+	assert rejected
+}

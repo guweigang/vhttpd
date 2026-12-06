@@ -26,11 +26,21 @@ pub fn (mut app App) register_tls_certificate_reload(address string, reload fn (
 	runtime.mu.@lock()
 	runtime.listeners[address] = listener
 	runtime.mu.unlock()
-	if mut manager := app.lifecycle.acme_runtime {
-		spawn manager.renew(reload)
+	mut managed := app.lifecycle.managed_tls[address] or {
+		return fn [mut runtime, listener] () { runtime.remove_listener(listener) }
 	}
-	return fn [mut runtime, listener] () {
+	managed.mu.@lock()
+	managed.live = listener
+	managed.mu.unlock()
+	app.emit('listener.tls.active', {
+		'listener': managed.config.plan_listener_id
+		'address':  address
+	})
+	return fn [mut runtime, listener, mut managed] () {
 		runtime.remove_listener(listener)
+		managed.mu.@lock()
+		managed.live = none
+		managed.mu.unlock()
 	}
 }
 

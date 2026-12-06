@@ -64,6 +64,8 @@ pub:
 
 pub struct TlsPlan {
 pub:
+	activation string
+	managed_by string
 	enabled      bool
 	cert         string
 	cert_key     string

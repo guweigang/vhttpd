@@ -17,7 +17,7 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'relay-db'))
 from e2e import ROOT, BINARY, CONTAINER, DOCKER, REMOTE_COMMAND, REMOTE_BINARY, DATABASE_HOST, RELAY_HOST, RELAY_LISTEN_HOST, port, sql, wait
 from fault_link import FaultLink
 sys.path.insert(0,str(ROOT/'tests/multi-app-paseo'))
-from ws_client import verify_paseo
+from ws_client import provision_paseo_password, verify_paseo
 
 
 def request(url,payload=None,token=None,admin=False):
@@ -44,6 +44,7 @@ def run():
         installation_uuid=str(uuid.uuid4())
         local_meta=None
         paseo_port=port() if os.environ.get('RELAY_TAKEOVER_PASEO')=='1' else 0
+        paseo_password=None
         for side,web,adm in [('remote',remoteport,remoteadmin),('local',localport,localadmin)]:
             config=work/(side+'.toml')
             base=f'''version=2
@@ -135,6 +136,7 @@ egress="adapter:app"
             if side=='remote' and paseo_port:
                 paseo=work/'paseo';paseo.mkdir()
                 shutil.copy2(ROOT/'examples/paseo-relay/app.mts',paseo/'app.mts')
+                shutil.copy2(ROOT/'examples/paseo-relay/app.json',paseo/'app.json')
                 component=(ROOT/'examples/paseo-relay/component.toml').read_text().replace('port = 19901',f'port = {paseo_port}')
                 if REMOTE_COMMAND:component=component.replace('host = "127.0.0.1"','host = "0.0.0.0"')
                 (paseo/'component.toml').write_text(component)
@@ -148,7 +150,13 @@ egress="adapter:app"
                 entry.write_text(f"import app from {json.dumps(str(ROOT/'tests/relay-takeover'/(side+'.mts')))}; export default app;\n")
                 marker=base.index('[engines.app]')
                 app_config=base[marker:].replace(f'entry="{ROOT}/tests/relay-takeover/{side}.mts"',f'entry="{entry}"').replace(f'module_root="{ROOT}/tests/relay-takeover"',f'module_root="{environment}"')
-                base=base[:marker].replace('version=2\n','version=2\ninclude=["apps/fixture/component.toml"]\n',1)
+                base=base[:marker]
+                if side == 'remote' and paseo_port:
+                    shutil.move(str(paseo), str(environment / 'paseo'))
+                    paseo = environment / 'paseo'
+                    base=base.replace('include=["paseo/component.toml"]','include=["paseo/component.toml","apps/fixture/component.toml"]',1)
+                else:
+                    base=base.replace('version=2\n','version=2\ninclude=["apps/fixture/component.toml"]\n',1)
                 (component/'component.toml').write_text(app_config)
                 meta={'schema_version':1,'id':app_uuid,'name':'fixture','version':'0.1.0','entry':'component.toml'}
                 (component/'app.json').write_text(json.dumps(meta))
@@ -156,6 +164,8 @@ egress="adapter:app"
                 (component/'.vhttpd-installation.json').write_text(json.dumps(record))
                 if side=='local':local_meta=component/'app.json'
             config.write_text(base)
+            if side == 'remote' and paseo_port:
+                paseo_password = provision_paseo_password(REMOTE_COMMAND+[REMOTE_BINARY], config, paseo/'app.json')
             configs.append((side,config))
         processes=[];logs=[]
         try:
@@ -171,7 +181,7 @@ egress="adapter:app"
             wait(lambda:request(local+'/fixture-ready')[0]==200,180)
             if paseo_port:
                 assert request(f'http://{RELAY_HOST}:{paseo_port}/meta')[1]['app']=='paseo-relay'
-                assert verify_paseo(RELAY_HOST,paseo_port)['bidirectional_binary']
+                assert verify_paseo(RELAY_HOST,paseo_port,password=paseo_password)['bidirectional_binary']
             binding={'application_id':app_uuid,'installation_id':installation_uuid,'component':'fixture','local_engine_id':'app'} if bound else {}
             def ctl(action,**kw):return request(control,{**binding,'action':action,'relay_id':'database',**kw},'fixture-admin',True)
             wait(lambda:ctl('status')[0]==200,60)

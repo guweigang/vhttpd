@@ -430,6 +430,9 @@ globalThis.__vhttpd_create_runtime = function(meta) {
           return fallbackValue;
         }
       },
+      getVar(name, fallbackValue = undefined) {
+        return globalThis.vhttpdHost?.getVar?.(name, fallbackValue) ?? fallbackValue;
+      },
       getConfig(path, fallbackValue = undefined) {
         if (typeof hostConfig !== "function") {
           return fallbackValue;
@@ -479,6 +482,19 @@ globalThis.__vhttpd_create_runtime = function(meta) {
         const timeoutMs = request.timeoutMs === undefined ? 30000 : Number(request.timeoutMs);
         if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
           return { ok: false, error: "invalid_timeout", errorName: "TypeError" };
+        }
+        if (request.redirect === "manual") {
+          try {
+            return JSON.parse(hostApi.directHttp(JSON.stringify({
+              url,
+              method: request.method || "GET",
+              body: request.body == null ? "" : String(request.body),
+              headers: request.headers || {},
+              timeout_ms: Math.min(30000, Math.ceil(timeoutMs)),
+            })));
+          } catch (error) {
+            return { ok: false, error: String(error), errorName: "NetworkError" };
+          }
         }
         let timer;
         let removeAbort = () => {};
@@ -585,6 +601,19 @@ globalThis.__vhttpd_create_runtime = function(meta) {
         };
       }
     };
+    if (hostApi && typeof hostApi.tlsActivate === "function") {
+      runtime.tls = freezeValue({
+        activate(listener, hostname = "") {
+          if (typeof listener !== "string" || !listener) throw new TypeError("listener ID required");
+          if (typeof hostname !== "string") throw new TypeError("hostname must be a string");
+          hostApi.tlsActivate(listener, hostname);
+        },
+        targets(listener) {
+          if (typeof listener !== "string" || !listener) throw new TypeError("listener ID required");
+          return JSON.parse(hostApi.tlsActivate(listener, "", true));
+        }
+      });
+    }
     if (dispatchKind === "app_startup") {
       __vhttpd_job_registrations.set(runtime, new Map());
       runtime.schedule = (name, intervalSeconds, handler) => {
@@ -696,6 +725,9 @@ globalThis.__vhttpd_create_runtime = function(meta) {
       },
       config(fallbackValue = undefined) {
         return fallbackValue;
+      },
+      getVar(name, fallbackValue = undefined) {
+        return globalThis.vhttpdHost?.getVar?.(name, fallbackValue) ?? fallbackValue;
       },
       getConfig(_path, fallbackValue = undefined) {
         return fallbackValue;
@@ -1237,6 +1269,9 @@ globalThis.__vhttpd_create_websocket_runtime = function(meta) {
           return fallbackValue;
         }
       },
+      getVar(name, fallbackValue = undefined) {
+        return globalThis.vhttpdHost?.getVar?.(name, fallbackValue) ?? fallbackValue;
+      },
       getConfig(path, fallbackValue = undefined) {
         if (typeof hostConfig !== "function") {
           return fallbackValue;
@@ -1373,6 +1408,9 @@ globalThis.__vhttpd_create_websocket_runtime = function(meta) {
       },
       config(_fallbackValue = undefined) {
         return _fallbackValue;
+      },
+      getVar(name, fallbackValue = undefined) {
+        return globalThis.vhttpdHost?.getVar?.(name, fallbackValue) ?? fallbackValue;
       },
       getConfig(_path, fallbackValue = undefined) {
         return fallbackValue;
@@ -1516,6 +1554,9 @@ globalThis.__vhttpd_create_websocket_frame = function(bundle) {
       } catch (_) {
         return fallbackValue;
       }
+    },
+    getVar(name, fallbackValue = undefined) {
+      return globalThis.vhttpdHost?.getVar?.(name, fallbackValue) ?? fallbackValue;
     },
     getConfig(path, fallbackValue = undefined) {
       if (typeof hostConfig !== "function") {

@@ -20,7 +20,8 @@ pub fn (mut app AdminApp) admin_takeover_control(mut ctx Context) veb.Result {
 		return admin_plane_json_response(mut app, mut ctx, 'POST', req, 400, '{"error":"takeover_limit"}', {})
 	}
 	input := json.decode[TakeoverControl](ctx.req.data) or { return admin_plane_json_response(mut app, mut ctx, 'POST', req, 400, '{"error":"invalid_json"}', {}) }
-	body := app.shared.control_local_takeover(input) or { return admin_plane_json_response(mut app, mut ctx, 'POST', req, 409, '{"error":"takeover_control_failed_check_connection_and_remote_export"}', {}) }
+	mut owner := app.shared.relay_agent_owner(input.relay_id)
+	body := owner.control_local_takeover(input) or { return admin_plane_json_response(mut app, mut ctx, 'POST', req, 409, '{"error":"takeover_control_failed_check_connection_and_remote_export"}', {}) }
 	return admin_plane_json_response(mut app, mut ctx, 'POST', req, 200, body, {})
 }
 

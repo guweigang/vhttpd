@@ -19,7 +19,14 @@ endif
 # Prefer project modules over same-named standard-library modules (e.g. config).
 # Keep stdlib and isolated dependencies in the explicit search path.
 V_MODULE_PATH ?= $(SRC_DIR)|$(abspath $(VJSX_DIR)/..)|@vlib|@vmodules
-V_MODULE_FLAGS = -path "$(V_MODULE_PATH)"
+ifeq ($(V_TLS_BACKEND),openssl)
+V_OPENSSL_OVERLAY := $(shell python3 "$(ROOT)/scripts/prepare-v-openssl.py")
+ifneq ($(V_OPENSSL_OVERLAY),)
+V_OPENSSL_FLAGS := -d vhttpd_openssl_context
+V_OPENSSL_MODULE_PREFIX := $(V_OPENSSL_OVERLAY)|
+endif
+endif
+V_MODULE_FLAGS = $(V_OPENSSL_FLAGS) -path "$(V_OPENSSL_MODULE_PREFIX)$(V_MODULE_PATH)"
 V_FLAGS ?= $(V_TLS_FLAGS) -enable-globals
 V_PROD_FLAGS ?= -prod
 V_NOCACHE_FLAGS ?= -nocache
@@ -99,6 +106,9 @@ test-build-gc:
 
 .PHONY: check-build-vjsx
 check-build-vjsx: check-build-gc
+ifeq ($(V_TLS_BACKEND),openssl)
+	@test -n '$(V_OPENSSL_OVERLAY)' || { echo 'Could not prepare the V OpenSSL server context module' >&2; exit 1; }
+endif
 	@VJSX_DIR="$(VJSX_DIR)" bash $(ROOT)/scripts/ensure-vjsx.sh >/dev/null
 
 prepare-build-src: check-build-vjsx

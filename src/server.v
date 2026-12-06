@@ -1,6 +1,5 @@
 module main
 
-import acme
 
 // ═══════════════════════════════════════════════════════════════════════
 // Lock Hierarchy (acquire in this order; NEVER acquire a lower lock while holding a higher one)
@@ -189,13 +188,6 @@ const known_long_flags = [
 	'--port',
 	'--ssl-cert',
 	'--ssl-key',
-	'--acme-domain',
-	'--acme-state-dir',
-	'--acme-directory',
-	'--acme-email',
-	'--acme-ca-file',
-	'--acme-http-port',
-	'--acme-renew-before-seconds',
 	'--event-log',
 	'--pid-file',
 	'--worker-read-timeout-ms',
@@ -271,13 +263,6 @@ fn print_vhttpd_help() {
 	println('  --port <port>                Data plane port')
 	println('  --ssl-cert <path>            Enable HTTPS with this certificate')
 	println('  --ssl-key <path>             Private key for --ssl-cert')
-	println('  --acme-domain <hostname>     Enable built-in ACME HTTP-01 for one DNS name')
-	println('  --acme-state-dir <path>      Private directory for ACME keys and certificates')
-	println('  --acme-directory <url>       ACME directory (default: Let’s Encrypt staging)')
-	println('  --acme-email <address>       Optional contact for the ACME account')
-	println('  --acme-ca-file <path>        Optional CA root for a local ACME test server')
-	println('  --acme-http-port <port>       HTTP-01 listener port (default: 80)')
-	println('  --acme-renew-before-seconds <seconds>  Maximum renewal window')
 	println('  --admin-host <host>          Admin plane host')
 	println('  --admin-port <port>          Admin plane port')
 	println('  --admin-token <token>        Admin API token')
@@ -341,34 +326,23 @@ fn run_single_server(args []string, cfg config.VhttpdConfig) ! {
 		log.error('server runtime config resolve failed: ${err}')
 		return err
 	}
-	run_single_server_with_config(cfg, runtime_cfg, args)!
+	run_single_server_with_config(cfg, runtime_cfg)!
 }
 
-fn run_single_server_with_config(cfg config.VhttpdConfig, initial_cfg server_lifecycle.ServerRuntimeConfig, args []string) ! {
-	mut runtime_cfg := initial_cfg
+fn run_single_server_with_config(cfg config.VhttpdConfig, initial_cfg server_lifecycle.ServerRuntimeConfig) ! {
+	runtime_cfg := initial_cfg
 	mut transferred := false
 	defer { if !transferred { runtime_cfg.executor_plan.executor.close() } }
-	settings := acme.Settings.resolve(args)!
-	mut acme_runtime := ?&acme.Runtime(none)
-	mut pid_files := [runtime_cfg.pid_file]
-	if settings.domain != '' {
-		runtime := new_acme_runtime(runtime_cfg, settings)!
-		acme_runtime = runtime
-		pid_files << runtime.instance_pid_path()
-	}
 	preflight_server_bind(runtime_cfg)!
-	process_runtime.acquire_pid_files(pid_files)!
+	process_runtime.acquire_pid_files([runtime_cfg.pid_file])!
 	defer { process_runtime.close_pid_files() }
-	defer {
-		if mut runtime := acme_runtime { runtime.stop() }
-	}
-	if mut runtime := acme_runtime {
-		runtime_cfg = start_acme_runtime(mut runtime, runtime_cfg)!
-	}
 	mut app := build_app_runtime(runtime_cfg.provider_settings, runtime_cfg.executor_plan, cfg,
 		runtime_cfg.plan, runtime_cfg.app_build_cfg)
-	app.lifecycle.acme_runtime = acme_runtime
 	transferred = true
+	configure_managed_tls([RuntimeShutdownBinding{app: app, cfg: runtime_cfg}]) or {
+		shutdown_app_runtime(mut app, runtime_cfg)
+		return err
+	}
 	register_active_runtime(app, runtime_cfg)
 	defer {
 		if !active_runtime_is_shutting_down() {
@@ -465,14 +439,22 @@ fn main() {
 	if os.args.len == 3 && os.args[1] == '--workbench-upgrade-helper' {
 		runtime_upgrade.run(os.args[2]) or { eprintln('runtime_upgrade_failed'); exit(1) }; return
 	}
-	if os.args.len == 2 && os.args[1] == '--workbench-component-version' { println('3'); return }
+	if os.args.len == 4 && os.args[1] == '--workbench-application-variables' {
+		result := workbench_application_variables(os.args[2], os.args[3]) or {
+			eprintln('application_variables_failed')
+			exit(2)
+		}
+		println(result)
+		return
+	}
+	if os.args.len == 2 && os.args[1] == '--workbench-component-version' { println('4'); return }
 	if os.args.len == 2 && os.args[1] == '--workbench-deploy-version' { println('1'); return }
 	if os.args.len == 3 && os.args[1] == '--workbench-deploy-prepare' {
 		result := runtime_upgrade.prepare_deployment(os.args[2]) or { eprintln(runtime_upgrade.deployment_safe_error(err.msg())); exit(2) }
 		println(json.encode(result)); return
 	}
-	if os.args.len == 3 && os.args[1] == '--workbench-deploy-helper' {
-		runtime_upgrade.run_deployment(os.args[2]) or { eprintln(runtime_upgrade.deployment_safe_error(err.msg())); exit(1) }; return
+	if os.args.len in [3, 4] && os.args[1] == '--workbench-deploy-helper' && (os.args.len == 3 || os.args[3] == '--variables-stdin') {
+		runtime_upgrade.run_deployment(os.args[2], os.args.len == 4) or { eprintln(runtime_upgrade.deployment_safe_error(err.msg())); exit(1) }; return
 	}
 	if os.args.len == 2 && os.args[1] == '--schema' {
 		println(packaged_schema_json())

@@ -232,5 +232,23 @@ fn (app &App) admin_pipeline_runtime_snapshot() executor.AdminPipelineRuntimeSum
 }
 
 fn (mut app App) admin_relay_runtime_snapshot() executor.AdminRelayRuntimeSummary {
-	return executor.AdminRelayRuntimeSummary{...relay_admin_snapshot(mut app.relay), diagnostics: app.control_plane.relay_diagnostics_snapshot()}
+	base := relay_admin_snapshot(mut app.relay)
+	mut agents := base.agents.clone()
+	mut carriers := base.carriers.clone()
+	for id, mut owner in app.relay_agent_owners {
+		if owner == &app { continue }
+		snapshot := relay_admin_snapshot(mut owner.relay)
+		agents = agents.filter(it.relay_id != id)
+		carriers = carriers.filter(it.relay_id != id)
+		agents << snapshot.agents.filter(it.relay_id == id)
+		carriers << snapshot.carriers.filter(it.relay_id == id)
+	}
+	return executor.AdminRelayRuntimeSummary{
+		...base
+		agent_count: agents.len
+		carrier_count: carriers.len
+		agents: agents
+		carriers: carriers
+		diagnostics: app.control_plane.relay_diagnostics_snapshot()
+	}
 }

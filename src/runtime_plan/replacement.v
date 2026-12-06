@@ -462,7 +462,7 @@ fn tls_fingerprint(value TlsPlan) string {
 		certs << '${string_list_fingerprint(cert.hosts)}:${cert.cert}:${cert.cert_key}'
 	}
 	certs.sort()
-	return '${value.enabled}|${value.cert}|${value.cert_key}|${certs.join(',')}'
+	return '${value.enabled}|${value.cert}|${value.cert_key}|${value.activation}|${value.managed_by}|${certs.join(',')}'
 }
 
 fn match_fingerprint(value MatchPlan) string {

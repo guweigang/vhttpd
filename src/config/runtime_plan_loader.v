@@ -540,8 +540,10 @@ fn resolve_v2_config_variables_and_paths(mut cfg V2Config, config_path string) !
 		cfg.resources.storage[id] = resource
 	}
 	for id, mut engine in cfg.engines {
-		engine.entry = resolve_v2_path_string(engine.entry, base_dir, 'engines.${id}', vars,
-			env_map)!
+		if engine.entry != 'builtin:acme' {
+			engine.entry = resolve_v2_path_string(engine.entry, base_dir, 'engines.${id}', vars,
+				env_map)!
+		}
 		engine.app = resolve_v2_path_string(engine.app, base_dir, 'engines.${id}', vars, env_map)!
 		engine.module_root = resolve_v2_path_string(engine.module_root, base_dir, 'engines.${id}',
 			vars, env_map)!
@@ -682,7 +684,7 @@ fn validate_listener_specs(root map[string]toml.Any) ! {
 					'tls'])!
 				tls_any := spec_any['tls'] or { continue }
 				if tls_any is map[string]toml.Any {
-					validate_keys(tls_any, 'listeners.${id}.tls', ['enabled', 'cert', 'cert_key',
+					validate_keys(tls_any, 'listeners.${id}.tls', ['enabled', 'cert', 'cert_key', 'activation', 'managed_by',
 						'certificates'])!
 					validate_array_specs(tls_any, 'certificates',
 						'listeners.${id}.tls.certificates', ['hosts', 'cert', 'cert_key'])!

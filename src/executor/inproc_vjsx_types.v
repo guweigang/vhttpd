@@ -4,9 +4,11 @@ import sync
 import config as app_config
 import state_store
 import application_logs
+import app_variables
 
 pub struct VjsxRuntimeFacadeConfig {
 pub:
+	variables app_variables.Store
 	app_entry                  string
 	module_root                string
 	build_root                 string
@@ -73,6 +75,8 @@ mut:
 	mailbox_schedulers                      int
 	host_builders                           int
 	signature_refresh_thread                thread
+	builtin_entry ?&VjsxBuildDirectory
+	tls_manage ?fn (TlsManagementRequest) !string
 	app_ref                                 ?EmbeddedHost
 	facade                                  VjsxRuntimeFacade
 	session_store                           state_store.MemoryStateStore[string]

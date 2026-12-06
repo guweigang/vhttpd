@@ -131,7 +131,8 @@ fn HttpResponseRuntime.delivery_outcome(mut app App, mut ctx Context, req HttpIn
 }
 
 fn (mut app App) dispatch_relay_delivery(outcome dispatch.DeliveryOutcome) dispatch.DeliveryOutcome {
-	outbound := app.relay.prepare_outbound_delivery(outcome)
+	mut owner := app.relay_agent_owner(relay.relay_id_from_target(outcome.target))
+	outbound := owner.relay.prepare_outbound_delivery(outcome)
 	if outbound.action != .ready {
 		return relay_delivery_http_outcome(outbound)
 	}
@@ -139,14 +140,14 @@ fn (mut app App) dispatch_relay_delivery(outcome dispatch.DeliveryOutcome) dispa
 		return relay_delivery_completion_policy_http_outcome(outbound)
 	}
 	if relay_delivery_http_needs_outbound_tracking(outbound.completion.mode) {
-		tracking := app.relay.track_outbound_delivery(outbound, 64)
+		tracking := owner.relay.track_outbound_delivery(outbound, 64)
 		if tracking.action == .rejected {
 			return relay_delivery_tracking_http_outcome(outbound, tracking)
 		}
 	}
-	mut carrier := ws.new_relay_carrier(app.websocket.build_relay_carrier_context(), outbound.carrier_id)
+	mut carrier := ws.new_relay_carrier(owner.websocket.build_relay_carrier_context(), outbound.carrier_id)
 	send_result := relay.send_to_carrier(mut carrier, outbound)
-	return relay_delivery_send_http_outcome(mut app.relay, outbound, send_result)
+	return relay_delivery_send_http_outcome(mut owner.relay, outbound, send_result)
 }
 
 fn relay_delivery_http_outcome(outbound relay.OutboundOutcome) dispatch.DeliveryOutcome {

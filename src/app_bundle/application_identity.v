@@ -8,22 +8,26 @@ import toml
 // Resolve an engine's owning component from config source ownership, never by
 // engine/app display names or by an untrusted HTTP field.
 pub fn engine_manifest(config_path string, engine_id string) !app_meta.Manifest {
-	mut selected := app_meta.Manifest{}
+	return app_meta.read(engine_source_root(config_path, engine_id)!)
+}
+
+pub fn engine_source_root(config_path string, engine_id string) !string {
+	mut selected := ''
 	for source in config.runtime_config_sources(config_path)! {
 		doc := toml.parse_text(os.read_file(source.path)!)!
 		if engine_id !in doc.value('engines').as_map() { continue }
-		if selected.id != '' { return error('application_binding_ambiguous') }
-		root := application_source_root(source.path, os.dir(config_path))!
-		if root == '' { return error('app_meta_required') }
-		selected = app_meta.read(root)!
+		if selected != '' { return error('application_binding_ambiguous') }
+		selected = application_source_root(source.path, os.dir(config_path))!
+		if selected == '' { return error('app_meta_required') }
 	}
-	if selected.id == '' { return error('app_meta_required') }
+	if selected == '' { return error('app_meta_required') }
 	return selected
 }
 
 pub struct ApplicationIdentity {
 pub:
 	app_id          string
+	open_app_id     string
 	installation_id string
 	component       string
 	entry           string
@@ -39,11 +43,12 @@ pub fn engine_identity(config_path string, engine_id string) !ApplicationIdentit
 		root := application_source_root(source.path, os.dir(config_path))!
 		if root == '' { return ApplicationIdentity{} }
 		meta := app_meta.read(root)!
+		open_app_id := app_meta.read_open_app_id(root)!
 		if os.exists(os.join_path(root, '.vhttpd-installation.json')) {
 			record := read_installation(os.dir(os.dir(root)), os.file_name(root))!
-			return ApplicationIdentity{ app_id: meta.id, installation_id: record.id, component: record.component, entry: meta.entry, version: record.version, deployment_id: record.deployment_id, fingerprint: record.fingerprint }
+			return ApplicationIdentity{ app_id: meta.id, open_app_id: open_app_id, installation_id: record.id, component: record.component, entry: meta.entry, version: record.version, deployment_id: record.deployment_id, fingerprint: record.fingerprint }
 		}
-		return ApplicationIdentity{ app_id: meta.id, entry: meta.entry, version: meta.version }
+		return ApplicationIdentity{ app_id: meta.id, open_app_id: open_app_id, entry: meta.entry, version: meta.version }
 	}
 	return ApplicationIdentity{}
 }

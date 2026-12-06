@@ -61,7 +61,7 @@ pub fn collect_component_update(root string, entry string, operation string, com
 	return Payload{ ...p, target_installation_id: installation_id }
 }
 
-fn component_manifest(p Payload) !app_meta.Manifest {
+pub fn component_manifest(p Payload) !app_meta.Manifest {
 	path := 'apps/' + p.component_id + '/app.json'
 	matches := p.files.filter(it.path == path)
 	if matches.len == 0 { return app_meta.Manifest{} }

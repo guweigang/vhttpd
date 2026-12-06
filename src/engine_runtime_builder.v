@@ -24,6 +24,7 @@ struct AdditionalEngineBuildTarget {
 
 struct AdditionalEngineTargets {
 	plan runtime_plan.RuntimePlan
+	managed_tls_primary_id string
 }
 
 fn build_engine_runtime_with_diagnostics_from_plan(cfg config.VhttpdConfig, executor_plan executor.LogicExecutorRuntimePlan, plan runtime_plan.RuntimePlan, listener_id string, routes []RuntimeRouteRule, build_cfg server_lifecycle.AppRuntimeBuildConfig) EngineRuntimeBuildResult {
@@ -33,6 +34,7 @@ fn build_engine_runtime_with_diagnostics_from_plan(cfg config.VhttpdConfig, exec
 		primary:worker_state_from_executor_plan(executor_plan, build_cfg,
 			build_cfg.worker_read_timeout_ms,build_cfg.worker_queue_capacity,build_cfg.worker_queue_timeout_ms)
 		additional:additional.workers
+		managed_tls_primary_id: managed_tls_primary_engine(plan, listener_id)
 	}
 	runtime.configure_application_logs(plan,listener_id)
 	return EngineRuntimeBuildResult{
@@ -46,19 +48,22 @@ fn build_additional_engine_workers_with_diagnostics_from_plan(cfg config.VhttpdC
 	mut diagnostics := []runtime_plan.PlanDiagnostic{}
 	targets := AdditionalEngineTargets{
 		plan: plan
+		managed_tls_primary_id: managed_tls_primary_engine(plan, listener_id)
 	}
+	mut engine_cfg := cfg
+	if plan.source.config_path != '' { engine_cfg.config_path = plan.source.config_path }
 	for route in routes {
 		for target in targets.for_route(listener_id, route) {
-			add_worker_for_target(cfg, executor_plan, target, build_cfg, mut add_workers, mut
+			add_worker_for_target(engine_cfg, executor_plan, target, build_cfg, mut add_workers, mut
 				diagnostics)
 		}
 	}
 	for target in targets.for_event_pipelines() {
-		add_worker_for_target(cfg, executor_plan, target, build_cfg, mut add_workers, mut
+		add_worker_for_target(engine_cfg, executor_plan, target, build_cfg, mut add_workers, mut
 			diagnostics)
 	}
 	for target in targets.for_provider_ingress_pipelines() {
-		add_worker_for_target(cfg, executor_plan, target, build_cfg, mut add_workers, mut
+		add_worker_for_target(engine_cfg, executor_plan, target, build_cfg, mut add_workers, mut
 			diagnostics)
 	}
 	return AdditionalEngineWorkersBuildResult{
@@ -197,6 +202,9 @@ fn (targets AdditionalEngineTargets) unique(items []AdditionalEngineBuildTarget)
 }
 
 fn (targets AdditionalEngineTargets) from_engine(executor_name string, engine runtime_plan.EnginePlan) AdditionalEngineBuildTarget {
+	if engine.id != '' && engine.id == targets.managed_tls_primary_id {
+		return AdditionalEngineBuildTarget{}
+	}
 	key := if targets.plan.source.compatibility || engine.id == '' {
 		executor_name
 	} else {
@@ -241,4 +249,12 @@ fn worker_state_from_executor_plan(plan executor.LogicExecutorRuntimePlan, build
 		lifecycle:           plan.lifecycle.name()
 		stream_dispatch:     plan.bootstrap.stream_dispatch
 	}
+}
+
+fn managed_tls_primary_engine(plan runtime_plan.RuntimePlan, listener_id string) string {
+	primary := plan.listener_fallback_engine(listener_id) or { return '' }
+	for _, listener in plan.listeners {
+		if listener.tls.managed_by == primary.id { return primary.id }
+	}
+	return ''
 }

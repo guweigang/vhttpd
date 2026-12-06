@@ -1,5 +1,6 @@
 module main
 
+import app_variables
 import dispatch
 import log
 import os
@@ -75,7 +76,8 @@ fn (view HttpDispatchView) try_handle_matched_http(mut app App, mut ctx Context,
 		}
 		root_dir := view.pipelines.http_static_root(rule)
 		file_path := os.join_path(root_dir, req.normalized_target.trim_left('/'))
-		if os.exists(file_path) && !os.is_dir(file_path) {
+		if os.is_file(file_path) && !app_variables.private_path(file_path)
+			&& !app_variables.private_path(os.real_path(file_path)) {
 			mut file_headers := map[string]string{}
 			if rule.cache_control.trim_space() != '' {
 				file_headers['cache-control'] = rule.cache_control

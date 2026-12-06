@@ -2,6 +2,7 @@
 
 import argparse
 import contextlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -11,8 +12,8 @@ import tempfile
 import time
 
 from tls_reload_test import (
-    connect_tls, fingerprint, free_port, fresh_fingerprint, read_frame,
-    read_headers, send_message, serve_config, upgrade_websocket,
+    ADMIN_TOKEN, APP, REPO, connect_tls, fingerprint, fresh_fingerprint, read_frame,
+    read_headers, send_message, upgrade_websocket,
 )
 
 DOMAIN = "acme-probe.example.test"
@@ -77,6 +78,123 @@ def pebble_config(directory, acme_port, management_port, challenge_port):
     return config, pem
 
 
+def acme_instance_config(directory, challenge, https, admin, ca, *, scheme="https", sni_hosts=()):
+    state = directory / "acme-state"
+    state.mkdir(mode=0o700)
+    (directory / "websocket-echo.php").symlink_to(REPO / "examples/websocket_echo_app.php")
+    (directory / "combined.php").write_text(APP.replace("microtime(true) + 10", "microtime(true) + 40"))
+    (directory / "unprivileged.mts").write_text("""
+export function http(ctx) {
+  try { ctx.runtime.tls.activate("https"); }
+  catch (error) { return ctx.text(String(error), 403); }
+  return ctx.text("unexpected TLS access", 500);
+}
+""")
+    config = directory / "vhttpd.toml"
+    worker = REPO / "php/package/bin/vphp-worker"
+    tls_files = f'cert = "{state / "tls.pem"}"\ncert_key = "{state / "tls.pem"}"'
+    if sni_hosts:
+        tls_files = "\n".join(
+            f'[[listeners.https.tls.certificates]]\nhosts = [{json.dumps(host)}]\n'
+            f'cert = {json.dumps(str(state / (host + ".pem")))}\n'
+            f'cert_key = {json.dumps(str(state / (host + ".pem")))}'
+            for host in sni_hosts
+        )
+    config.write_text(f"""
+version = 2
+[server]
+pid_file = "{directory / 'instance.pid'}"
+[observability]
+event_log = "{directory / 'events.ndjson'}"
+[listeners.http]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = {challenge}
+[listeners.https]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = {https}
+[listeners.https.tls]
+activation = "when_certificate_ready"
+managed_by = "acme"
+{tls_files}
+[listeners.admin]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = {admin}
+[control]
+listener = "listener:admin"
+token = "{ADMIN_TOKEN}"
+[engines.acme]
+kind = "vjsx"
+entry = "builtin:acme"
+module_root = "{directory}"
+[engines.acme.options]
+domain = "{DOMAIN}"
+directory = "{scheme}://localhost:{ca}/dir"
+state_dir = "acme-state"
+listener = "https"
+http_origin = "http://127.0.0.1:{challenge}"
+interval_seconds = "1"
+renew_before_seconds = "5"
+[engines.php]
+kind = "php-worker"
+entry = "{worker}"
+app = "{directory / 'combined.php'}"
+socket = "{directory / 'worker.sock'}"
+autostart = true
+pool_size = 2
+read_timeout_ms = 8000
+stream_dispatch = true
+websocket_dispatch = true
+[engines.unprivileged]
+kind = "vjsx"
+entry = "{directory / 'unprivileged.mts'}"
+[adapters.unprivileged]
+kind = "http-handler"
+engine = "engine:unprivileged"
+[adapters.acme]
+kind = "http-handler"
+engine = "engine:acme"
+[adapters.php]
+kind = "http-handler"
+engine = "engine:php"
+[[pipelines]]
+id = "http-01"
+ingress = "listener:http"
+match.paths = ["/.well-known/acme-challenge/*"]
+egress = "adapter:acme"
+[[pipelines]]
+id = "unprivileged"
+ingress = "listener:http"
+match.paths = ["/test-tls-authorization"]
+egress = "adapter:unprivileged"
+[[pipelines]]
+id = "https-site"
+ingress = "listener:https"
+match.paths = ["*"]
+egress = "adapter:php"
+""")
+    return config, state
+
+
+def verify_pending(process, challenge, https, admin):
+    wait_port(challenge, process, time.monotonic() + 15)
+    wait_port(admin, process, time.monotonic() + 15)
+    connection = http.client.HTTPConnection("127.0.0.1", challenge, timeout=5)
+    try:
+        connection.request("GET", "/test-tls-authorization")
+        response = connection.getresponse()
+        assert response.status == 403 and b"tls_activation_forbidden" in response.read()
+    finally:
+        connection.close()
+    with socket.socket() as peer:
+        assert peer.connect_ex(("127.0.0.1", https)) != 0
+
+
 def verify_live_renewal(process, state, port, challenge_port, directory):
     wait_port(port, process, time.monotonic() + 45)
     first = fresh_fingerprint(port)
@@ -111,10 +229,10 @@ def verify_live_renewal(process, state, port, challenge_port, directory):
     with socket.create_connection(("127.0.0.1", challenge_port), timeout=2) as challenge:
         challenge.sendall(f"GET /.well-known/acme-challenge/unknown HTTP/1.1\r\nHost: {DOMAIN}\r\n\r\n".encode())
         assert challenge.recv(80).startswith(b"HTTP/1.1 404 ")
-    stored = json.loads((state / "acme" / "account.json").read_text())
+    stored = json.loads((state / "account.json").read_text())
     assert stored["kid"] and stored["directory"].startswith("https://localhost:")
     assert (state.stat().st_mode & 0o077) == 0
-    assert (state / "acme" / "tls.json").is_file()
+    assert (state / "tls.pem").is_file()
     return second
 
 
@@ -128,36 +246,28 @@ def main():
         directory = Path(root)
         dns, dns_control, ca, ca_control, challenge, https, admin = reserve_ports(7)
         config, ca_pem = pebble_config(directory, ca, ca_control, challenge)
-        instance_config = serve_config(directory, https, admin)
-        # The TLS paths are provided by ACME after the first successful order.
-        text = instance_config.read_text()
-        start = text.index("[server.ssl]")
-        finish = text.index("[files]", start)
-        instance_config.write_text(text[:start] + text[finish:])
-        fixture = directory / "combined.php"
-        fixture.write_text(fixture.read_text().replace("microtime(true) + 10", "microtime(true) + 40"))
+        instance_config, state = acme_instance_config(directory, challenge, https, admin, ca)
         dns_cmd = [args.challtestsrv.resolve(), "-dnsserver", f"127.0.0.1:{dns}",
                    "-management", f"127.0.0.1:{dns_control}", "-defaultIPv6", "",
                    "-http01", "", "-https01", "", "-tlsalpn01", "", "-doh", ""]
         pebble_cmd = [args.pebble.resolve(), "-config", config, "-dnsserver", f"127.0.0.1:{dns}"]
         env = dict(os.environ, PEBBLE_VA_NOSLEEP="1", PEBBLE_AUTHZREUSE="0", PEBBLE_WFE_NONCEREJECT="0")
         env.pop("PEBBLE_VA_ALWAYS_VALID", None)
-        state = directory / "acme-state"
-        command = [args.vhttpd.resolve(), "--config", instance_config, "--acme-domain", DOMAIN,
-                   "--acme-directory", f"https://localhost:{ca}/dir", "--acme-ca-file", ca_pem,
-                   "--acme-http-port", str(challenge), "--acme-state-dir", state,
-                   "--acme-renew-before-seconds", "5"]
+        command = [args.vhttpd.resolve(), "--config", instance_config]
+        vhttpd_env = dict(os.environ, SSL_CERT_FILE=str(ca_pem))
         with running(dns_cmd, directory, "dns.log") as dns_process:
             wait_port(dns_control, dns_process, time.monotonic() + 5)
-            with running(pebble_cmd, directory, "pebble.log", env) as pebble:
-                wait_port(ca, pebble, time.monotonic() + 5)
-                with running(command, directory, "vhttpd.log") as vhttpd:
+            with contextlib.ExitStack() as services:
+                with running(command, directory, "vhttpd.log", vhttpd_env) as vhttpd:
+                    verify_pending(vhttpd, challenge, https, admin)
+                    pebble = services.enter_context(running(pebble_cmd, directory, "pebble.log", env))
+                    wait_port(ca, pebble, time.monotonic() + 5)
                     renewed = verify_live_renewal(vhttpd, state, https, challenge, directory)
-                assert (directory / "vhttpd.log").read_text().count("[acme] installed certificate") == 2
-                with running(command, directory, "restart.log") as restarted:
+                installed_at = (state / "tls.pem").stat().st_mtime_ns
+                with running(command, directory, "restart.log", vhttpd_env) as restarted:
                     wait_port(https, restarted, time.monotonic() + 10)
                     assert fresh_fingerprint(https) == renewed
-                assert "[acme] installed certificate" not in (directory / "restart.log").read_text()
+                assert (state / "tls.pem").stat().st_mtime_ns == installed_at
     print("Pebble HTTP-01 passed: first issuance, scheduled renewal, hot replacement, restart reuse, WSS and SSE survived")
 
 

@@ -22,6 +22,19 @@ pub:
 	keywords       []string
 	icon           string
 	entry          string = 'component.toml'
+	variables      map[string]Variable
+}
+
+pub struct Variable {
+pub:
+	required      bool
+	secret        bool
+	default_value ?string @[json: 'default']
+}
+
+pub fn valid_variable_name(name string) bool {
+	return name.len > 0 && name.len <= 128 && (name[0].is_letter() || name[0] == `_`)
+		&& name.bytes().all(it.is_alnum() || it == `_`)
 }
 
 pub fn valid_id(id string) bool {
@@ -65,6 +78,13 @@ pub fn (m Manifest) validate() ! {
 			return error('app_meta_invalid_url')
 		}
 	}
+	if m.variables.len > 256 { return error('app_meta_variable_limit') }
+	for name, variable in m.variables {
+		if !valid_variable_name(name) { return error('app_meta_invalid_variable') }
+		if default_value := variable.default_value {
+			if variable.secret || default_value.len > 8192 { return error('app_meta_invalid_variable_default') }
+		}
+	}
 	if !relative_file(m.entry) || !m.entry.ends_with('.toml') || (m.icon != '' && !relative_file(m.icon)) {
 		return error('app_meta_invalid_path')
 	}
@@ -75,7 +95,7 @@ pub fn parse(text string) !Manifest {
 	fields := json.decode[map[string]json.Any](text) or { return error('app_meta_invalid_json') }
 	for key, _ in fields {
 		if key !in ['schema_version', 'id', 'name', 'display_name', 'version', 'description', 'author',
-			'license', 'homepage', 'repository', 'keywords', 'icon', 'entry'] {
+			'license', 'homepage', 'repository', 'keywords', 'icon', 'entry', 'variables'] {
 			return error('app_meta_unknown_field:' + key)
 		}
 	}
@@ -86,6 +106,16 @@ pub fn parse(text string) !Manifest {
 		if key == 'schema_version' {
 			if value !is int && value !is i64 && value !is i8 && value !is i16 && value !is i32 && value !is u8 && value !is u16 && value !is u32 && value !is u64 && value !is f64 && value !is f32 {
 				return error('app_meta_invalid_type')
+			}
+		} else if key == 'variables' {
+			if value !is map[string]json.Any { return error('app_meta_invalid_type') }
+			for _, declaration in value {
+				if declaration !is map[string]json.Any { return error('app_meta_invalid_variable') }
+				for field, setting in declaration {
+					if field in ['required', 'secret'] && setting is bool { continue }
+					if field == 'default' && setting is string { continue }
+					return error('app_meta_invalid_variable')
+				}
 			}
 		} else if key == 'keywords' {
 			if value !is []json.Any { return error('app_meta_invalid_type') }
