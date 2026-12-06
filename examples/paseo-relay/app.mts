@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 const LEGACY_RELAY_VERSION = "1";
 const CURRENT_RELAY_VERSION = "2";
 const MAX_PENDING_FRAMES = 200;
@@ -7,6 +9,25 @@ const DEFAULT_CONTROL_NUDGE_DELAY_MS = 10_000;
 const DEFAULT_CONTROL_RESET_DELAY_MS = 5_000;
 const DEFAULT_PENDING_FLUSH_SETTLE_DELAY_MS = 250;
 const DEFAULT_DEBUG_MESSAGE_LIMIT = 6;
+
+function relayAuthorized(runtime, headers) {
+  const password = runtime?.getVar?.("PASEO_RELAY_PASSWORD");
+  const authorization = headers?.authorization;
+  if (
+    typeof password !== "string" || !/^[!-~]{1,8192}$/.test(password) || password.includes(",") ||
+    typeof authorization !== "string" || authorization.length > 8199 ||
+    !/^Bearer [!-~]+$/i.test(authorization) || authorization.includes(",")
+  ) {
+    return false;
+  }
+  const expected = createHash("sha256").update(password).digest();
+  const actual = createHash("sha256").update(authorization.slice(7)).digest();
+  let difference = 0;
+  for (let index = 0; index < expected.length; index++) {
+    difference |= expected[index] ^ actual[index];
+  }
+  return difference === 0;
+}
 
 function nowMs() {
   return Date.now();
@@ -1166,6 +1187,9 @@ function handleOpen(frame) {
   if (frame.path !== "/ws") {
     return rejectOpen(`Unsupported websocket path: ${frame.path}`, 404);
   }
+  if (!relayAuthorized(frame.runtime, frame.headers)) {
+    return rejectOpen("Forbidden", 403);
+  }
   const query = frame.query || {};
   const role = normalizeRole(query.role);
   const serverId = trimString(query.serverId);
@@ -1444,6 +1468,9 @@ const app = {
       });
     }
     if (ctx.path === "/state") {
+      if (!relayAuthorized(ctx.runtime, ctx.headers)) {
+        return okJson({ ok: false, error: "forbidden" }, 403);
+      }
       return okJson(sessionSnapshot(ctx.runtime));
     }
     return ctx.notFound({

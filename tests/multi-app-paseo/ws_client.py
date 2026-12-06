@@ -3,27 +3,49 @@ import base64
 import hashlib
 import json
 import os
+import secrets
 import socket
 import ssl
 import struct
+import subprocess
 import time
 from collections import deque
 
+def provision_paseo_password(command, config, manifest, *, env=None):
+    password = secrets.token_urlsafe(32)
+    request = {
+        'app_id': json.loads(manifest.read_text())['id'],
+        'change': {'action': 'set', 'name': 'PASEO_RELAY_PASSWORD', 'value': password},
+    }
+    subprocess.run([*command, '--workbench-application-variables', str(config), 'paseo'],
+                   input=json.dumps(request) + '\n', text=True, check=True,
+                   stdout=subprocess.DEVNULL, timeout=30, env=env)
+    return password
+
+
+class UpgradeRejected(Exception):
+    pass
+
+
 class WebSocket:
-    def __init__(self, host, port, path, tls=False):
+    def __init__(self, host, port, path, tls=False, password=None):
         self.sock=socket.create_connection((host,port),timeout=8)
         if tls:self.sock=ssl.create_default_context().wrap_socket(self.sock,server_hostname=host)
         self.sock.settimeout(8)
         self.buffer=b''
         key=base64.b64encode(os.urandom(16)).decode()
-        self.sock.sendall((f'GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n').encode())
+        authorization = f'Authorization: Bearer {password}\r\n' if password is not None else ''
+        self.sock.sendall((f'GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{authorization}\r\n').encode())
         while b'\r\n\r\n' not in self.buffer:
             data=self.sock.recv(4096)
             if not data:raise RuntimeError('closed during upgrade')
             self.buffer+=data
             if len(self.buffer)>32768:raise RuntimeError('oversize handshake')
         raw,self.buffer=self.buffer.split(b'\r\n\r\n',1)
-        assert raw.split(b'\r\n',1)[0].split()[1]==b'101',raw[:200]
+        status = int(raw.split(b'\r\n', 1)[0].split()[1])
+        if status != 101:
+            self.sock.close()
+            raise UpgradeRejected(status)
         headers=dict(line.decode().lower().split(':',1) for line in raw.split(b'\r\n')[1:])
         expected=base64.b64encode(hashlib.sha1((key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode().lower()
         assert headers['sec-websocket-accept'].strip()==expected
@@ -82,6 +104,8 @@ def wait_for_control_message(control, expected_type, connection_id=None, timeout
             else:
                 target = frame.get('connectionId')
                 assert kind in ('connected', 'disconnected') and isinstance(target, str) and target, frame
+                if connection_id is None and kind == expected_type:
+                    return frame
                 if target == connection_id:
                     assert kind == expected_type, frame
                     return frame
@@ -90,22 +114,25 @@ def wait_for_control_message(control, expected_type, connection_id=None, timeout
     raise TimeoutError(f'waiting for {expected_type} id={connection_id!r}, recent={list(recent)!r}')
 
 
-def verify_paseo(host,port,tls=False):
+def verify_paseo(host,port,tls=False,*,password):
     sockets=[]
     def connect(path):
-        ws=WebSocket(host,port,path,tls=tls);sockets.append(ws);return ws
+        ws=WebSocket(host,port,path,tls=tls,password=password);sockets.append(ws);return ws
     try:
-        base='/ws?serverId=multi-app-fixture&v=2&'
-        # The control stream also carries notifications from earlier or
-        # concurrent clients. Keep the server ID stable and use a new data ID.
-        connection_id = 'fixture-' + os.urandom(12).hex()
+        # Use a fresh daemon ID so concurrent checks cannot replace our control.
+        base = f'/ws?serverId=multi-app-{os.urandom(12).hex()}&v=2&'
         control=connect(base+'role=server')
         wait_for_control_message(control, 'sync')
-        client=connect(base+f'role=client&connectionId={connection_id}')
-        wait_for_control_message(control, 'connected', connection_id)
-        client.send('buffered-before-server-data')
+        client=connect(base+'role=client')
+        connection_id = wait_for_control_message(control, 'connected')['connectionId']
+        # Newer peers carry Noise data inside the existing E2EE envelopes.
+        hello = b'{"type":"e2ee_hello","key":"fixture","protected":{"v":1,"message":"AA=="}}'
+        ready = b'{"type":"e2ee_ready","protected":{"v":1,"message":"AQ=="}}'
+        client.send(hello)
         data=connect(base+f'role=server&connectionId={connection_id}')
-        assert data.recv()==(1,b'buffered-before-server-data')
+        assert data.recv()==(1,hello)
+        data.send(ready);assert client.recv()==(1,ready)
+        client.send('message-from-client');assert data.recv()==(1,b'message-from-client')
         data.send('reply-from-server');assert client.recv()==(1,b'reply-from-server')
         client.send(b'\x00\xff\x01',2);assert data.recv()==(2,b'\x00\xff\x01')
         data.send(b'\x02\x00\xfe',2);assert client.recv()==(2,b'\x02\x00\xfe')

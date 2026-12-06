@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One vhttpd PID: real Bodytest functions + MySQL8 + Paseo WebSockets."""
 import json,os,pathlib,shlex,shutil,socket,subprocess,tempfile,time,urllib.request
-from ws_client import verify_paseo
+from ws_client import provision_paseo_password, verify_paseo
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 BINARY=os.environ['VHTTPD_BIN']
 CONTAINER=os.environ['MULTI_APP_DB_CONTAINER']
@@ -41,6 +41,8 @@ def run():
             shutil.copytree(SOURCE/directory,body/directory,ignore=shutil.ignore_patterns('.runtime','node_modules','*.md','*.mdx','*.log'))
         (body/'server/fixture.mts').write_text("import {createBodytestApplication} from './application.mjs';\nexport default createBodytestApplication("+json.dumps({'WECHAT_APP_ID':'multi-fixture','WECHAT_APP_SECRET':'not-a-wechat-secret','WECHAT_DB_DRIVER':'mysql','WECHAT_CLOUD_ENV':'multi-fixture','WECHAT_STORAGE_ROOT':str(work/'storage')})+",{exchangeCode:async ()=>({openid:'multi-fixture-user',session_key:'fixture-session-key'})});\n")
         shutil.copy2(ROOT/'examples/paseo-relay/app.mts',paseo/'app.mts')
+        manifest = paseo/'app.json'
+        shutil.copy2(ROOT/'examples/paseo-relay/app.json',manifest)
         web,relay,admin=port(),port(),port()
         fragment=(ROOT/'examples/paseo-relay/component.toml').read_text().replace('port = 19901',f'port = {relay}').replace('host = "127.0.0.1"','host = "0.0.0.0"' if COMMAND else 'host = "127.0.0.1"')
         (paseo/'component.toml').write_text(fragment)
@@ -89,6 +91,7 @@ match.paths=["*"]
 egress="adapter:wechat"
 ''')
         log=(work/'runtime.log').open('wb')
+        password = provision_paseo_password(COMMAND+[BINARY], config, manifest)
         process=subprocess.Popen(COMMAND+[BINARY,'--config',str(config)],cwd=body,stdout=log,stderr=log)
         try:
             wait(lambda:http(relay,'/meta').get('app')=='paseo-relay')
@@ -97,7 +100,7 @@ egress="adapter:wechat"
             account=http(web,'/functions/getOpenId',{},login['token']);assert account['result']['openid']=='multi-fixture-user'
             access=http(web,'/functions/familyRecords',{'action':'getAccess','miniProgramEnvVersion':'develop'},login['token'])
             assert access['result']['ok'] is True
-            assert verify_paseo(HOST,relay)['bidirectional_binary']
+            assert verify_paseo(HOST,relay,password=password)['bidirectional_binary']
             runtime=http(admin,'/admin/runtime',token='fixture-admin',admin=True)
             assert any(x.get('listener_id')=='paseo' for x in runtime['listeners']),runtime.get('listeners')
             pid=int((work/'vhttpd.pid').read_text().strip());assert process.poll() is None

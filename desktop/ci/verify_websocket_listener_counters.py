@@ -47,6 +47,8 @@ def run():
         web, paseo, admin = port(), port(), port()
         (work / 'paseo').mkdir()
         shutil.copy2(ROOT / 'examples/paseo-relay/app.mts', work / 'paseo/app.mts')
+        manifest = work / 'paseo/app.json'
+        shutil.copy2(ROOT / 'examples/paseo-relay/app.json', manifest)
         component = (ROOT / 'examples/paseo-relay/component.toml').read_text().replace('port = 19901', f'port = {paseo}')
         (work / 'paseo/component.toml').write_text(component)
         (work / 'main.mjs').write_text('export default function(ctx) { return ctx.json({ok:true}); }')
@@ -82,6 +84,7 @@ egress="adapter:web"
             runtime_environment = os.environ.copy()
             if library_path := os.environ.get('VHTTPD_COUNTER_RUNTIME_LIBRARY_PATH'):
                 runtime_environment['DYLD_LIBRARY_PATH'] = library_path
+            password = ws.provision_paseo_password([binary], config, manifest, env=runtime_environment)
             process = subprocess.Popen([binary, '--config', str(config)], cwd=work, stdout=log, stderr=log, env=runtime_environment)
             client = None
             try:
@@ -95,7 +98,7 @@ egress="adapter:web"
                     raise AssertionError('Unauthenticated counters exposed')
                 except urllib.error.HTTPError as error:
                     assert error.code == 403
-                client = ws.WebSocket('127.0.0.1', paseo, '/ws?serverId=counter-fixture&role=client&connectionId=counter&v=2')
+                client = ws.WebSocket('127.0.0.1', paseo, '/ws?serverId=counter-fixture&role=client&connectionId=counter&v=2', password=password)
                 active = wait(lambda: (data if (data := request(admin, endpoint))['active_connections'] == 1 else None))
                 assert any('paseo' in item['listener_ids'] and item['active_connections'] == 1 for item in active['listeners'])
                 assert any('web' in item['listener_ids'] and item['active_connections'] == 0 for item in active['listeners'])
