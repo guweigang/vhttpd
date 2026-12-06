@@ -36,6 +36,9 @@ fn workbench_label_width(text string, style ui2.TextStyle) f64 {
 		return width
 	}
 	size:=workbench_font_metrics(text,style) or {return ui2.measure_text_width(text,measured)}
+	// The CPU font atlas can run out of space before the window is mounted.
+	// Use ui2's width estimate when it cannot measure any glyphs in the label.
+	if size.width<=0 && text!='' {return ui2.measure_text_width(text,measured)}
 	return size.width
 }
 
