@@ -259,10 +259,11 @@ fn shared_relay_detail(app &Workshop, width f64) []ui2.Element {
 		id: 'shared_protocol_choices'
 		frame: ui2.rect(4,94,width-8,36)
 		options: [
-			ui2.RadioOption{value: 'vhttpd', label: ui_text('原生 Relay')},
+			ui2.RadioOption{value: 'vhttpd', label: ui_text(if width < 360 { 'Relay' } else { '原生 Relay' })},
 			ui2.RadioOption{value: 'websocket', label: 'WebSocket'},
 		]
 		selected: if native { 'vhttpd' } else { 'websocket' }
+		size: if width < 360 { .small } else { .medium }
 		orientation: .horizontal
 		enabled: !app.shared_testing
 		accessibility_label: ui_text('连接协议')

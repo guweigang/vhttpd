@@ -128,7 +128,7 @@ fn new_template_choices(app &Workshop, frame ui2.Rect) !ui2.Element {
 }
 
 fn new_project_view(app &Workshop, x f64, width f64) []ui2.Element {
-	template_frame := ui2.rect(x + 4, 177, width - 8, 171)
+	template_frame := ui2.rect(x + 4, 169, width - 8, 171)
 	section_gap := 12.0
 	mut details_y := template_frame.y + section_gap
 	mut elements := [
@@ -138,7 +138,7 @@ fn new_project_view(app &Workshop, x f64, width f64) []ui2.Element {
 		]),
 		label('new_title', '新建运行环境', x, 73, width, 26, workbench_colors.ink),
 		label('new_intro', '先创建基础运行环境，再从应用页独立安装应用。', x, 110, width, 13, workbench_colors.muted),
-		label('template_label', '1  选择初始化方式', x, 154, width, 13, workbench_colors.ink),
+		label('template_label', '1  选择初始化方式', x, 146, width, 13, workbench_colors.ink),
 	]
 	if group := new_template_choices(app, template_frame) {
 		last_option := group.children.last()

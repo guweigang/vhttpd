@@ -42,14 +42,16 @@ fn workbench_radio_group(config ui2.RadioGroupConfig, actions []string) !ui2.Ele
 }
 
 fn ssh_auth_choices(id string, frame ui2.Rect, auth string, enabled bool, key_action string, password_action string) !ui2.Element {
+	compact := frame.width < 460
 	return workbench_radio_group(ui2.RadioGroupConfig{
 		id: id
 		frame: frame
 		options: [
-			ui2.RadioOption{value: 'key', label: ui_text('密钥 / SSH 配置')},
+			ui2.RadioOption{value: 'key', label: ui_text(if compact { 'SSH 密钥' } else { '密钥 / SSH 配置' })},
 			ui2.RadioOption{value: 'password', label: ui_text('密码登录')},
 		]
 		selected: if auth == 'password' { 'password' } else { 'key' }
+		size: if compact { .small } else { .medium }
 		orientation: .horizontal
 		enabled: enabled
 		accessibility_label: ui_text('SSH 认证方式')

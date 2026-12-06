@@ -482,6 +482,7 @@
   "连接协议": "Connection protocol",
   "选择应用模板": "Choose an application template",
   "密钥 / SSH 配置": "Key / SSH config",
+  "SSH 密钥": "SSH key",
   "密码登录": "Password",
   "SSH 登录密码（仅本次连接使用）": "SSH password (this connection only)",
   "密码不保存到磁盘；连接提交后清空，重新连接时需再次输入。": "Passwords are not saved to disk and are cleared after submission. Enter one again to reconnect.",

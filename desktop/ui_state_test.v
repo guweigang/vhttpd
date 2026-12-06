@@ -2,6 +2,7 @@ module main
 
 import host
 import app_variables
+import math
 import os
 import json2 as json
 import time
@@ -1101,7 +1102,9 @@ fn test_new_project_uses_equal_step_gaps_and_separates_footer_buttons() ! {
 			step_two := rows.filter(it.id == 'new_name_label')[0]
 			step_three := rows.filter(it.id == 'new_parent_label')[0]
 			name := rows.filter(it.id == 'new_name')[0]
-			assert step_two.frame.y - group.frame.y - group.frame.height == step_three.frame.y - name.frame.y - name.frame.height
+			first_gap := step_two.frame.y - group.frame.y - group.frame.height
+			second_gap := step_three.frame.y - name.frame.y - name.frame.height
+			assert math.abs(first_gap - second_gap) < 0.01
 			note := rows.filter(it.id == if creating { 'new_message' } else { 'new_keyboard_help' })[0]
 			cancel := rows.filter(it.id == 'new_cancel_container')[0]
 			submit := rows.filter(it.id == 'new_submit_container')[0]
@@ -1528,9 +1531,12 @@ fn test_cjk_wrapping_does_not_orphan_closing_punctuation() ! {
 	style := ui2.TextStyle{size: 14, font_family: workbench_ui_font}
 	for punctuation in ['。', '，', '）', '】'] {
 		source := '实例' + punctuation
-		wrapped := workbench_wrap_label(source, style, workbench_label_width('实例', style))
+		width := math.max(workbench_label_width('实例', style),
+			workbench_label_width('例' + punctuation, style))
+		wrapped := workbench_wrap_label(source, style, width)
 		assert wrapped.text.replace('\n', '') == source
+		assert wrapped.lines == 2
 		assert !wrapped.text.split('\n').any(it == punctuation)
-		for line in wrapped.text.split('\n') { assert workbench_label_width(line, style) <= workbench_label_width('实例', style) }
+		for line in wrapped.text.split('\n') { assert workbench_label_width(line, style) <= width }
 	}
 }
