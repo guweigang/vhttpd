@@ -11,5 +11,11 @@
     "repository": "",
     "keywords": [],
     "icon": "",
-    "entry": "component.toml"
+    "entry": "component.toml",
+    "variables": {
+        "FEISHU_APP_ID": { "secret": false },
+        "FEISHU_APP_SECRET": { "secret": true },
+        "FEISHU_VERIFICATION_TOKEN": { "secret": true },
+        "FEISHU_ENCRYPT_KEY": { "secret": true }
+    }
 }
