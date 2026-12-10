@@ -309,6 +309,15 @@ fn (mut m RemoteManager) connect_with_session(profile RemoteProfile, password st
 		if profile.identity_file != '' { args << ['-i', profile.identity_file] }
 	}
 	if control_path == '' { m.askpass = new_remote_prompts(password, profile.auth_method == 'password')! }
+	mut proxy := SshProxyRoute{}
+	if !can_mux {
+		mut destination := []string{}
+		if profile.ssh_port > 0 { destination << ['-p', profile.ssh_port.str()] }
+		if profile.ssh_user != '' { destination << ['-l', profile.ssh_user] }
+		destination << profile.ssh_host
+		proxy = ssh_proxy_route(m.ssh_executable, destination, profile.ssh_host, profile.ssh_port)!
+		args << proxy.options
+	}
 	args << profile.ssh_host
 	if can_mux {
 		// A mux client with -N exits after creating forwards. Own the forward
@@ -326,7 +335,7 @@ fn (mut m RemoteManager) connect_with_session(profile RemoteProfile, password st
 		mut ssh := os.new_process(m.ssh_executable)
 		ssh.set_args(args)
 		ssh.set_redirect_stdio()
-		if !isnil(m.askpass) { ssh.set_environment(m.askpass.environment()) }
+		if !isnil(m.askpass) { ssh.set_environment(proxy.environment(m.askpass.environment())) }
   $if windows {
    ssh.create_no_window = true
    ssh.set_work_folder(os.dir(os.executable()))

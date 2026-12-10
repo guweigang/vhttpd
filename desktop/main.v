@@ -243,6 +243,15 @@ mut:
 const workshop = &Workshop{}
 
 fn main() {
+	$if !windows {
+		if os.args.len == 4 && os.args[1] == '--ssh-http-connect' {
+			host.run_ssh_http_connect(os.args[2], os.args[3].int()) or {
+				eprintln(err.msg())
+				exit(1)
+			}
+			exit(0)
+		}
+	}
 	if os.args.len == 2 && os.args[1] == '--version' && os.getenv('VHTTPD_SSH_ASKPASS') != '1' {
 		println('vhttpd workbench ' + desktop_version)
 		return

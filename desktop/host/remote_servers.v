@@ -261,6 +261,7 @@ fn (mut s ServerSession) connect(server RemoteServer, password string) ! {
 	if server.auth_method == 'key' && server.identity_file != '' && !os.is_file(server.identity_file) { return error('SSH 私钥不存在。') }
 	s.close()
 	s.server = server
+	proxy := ssh_proxy_route(s.ssh_executable, s.destination_args(), server.ssh_host, server.ssh_port)!
 	s.directory = os.join_path($if windows { os.temp_dir() } $else { '/tmp' }, 'vh-host-' + new_remote_id()!)
 	os.mkdir(s.directory, mode: 0o700)!
 	mut args := ['-N', '-T', '-M', '-S', s.directory + '/control', '-o', 'ControlPersist=no',
@@ -274,6 +275,7 @@ fn (mut s ServerSession) connect(server RemoteServer, password string) ! {
 		args << ['-o', 'BatchMode=no', '-o', 'PasswordAuthentication=no', '-o', 'KbdInteractiveAuthentication=no']
 		if server.identity_file != '' { args << ['-i', server.identity_file] }
 	}
+	args << proxy.options
 	s.prompts = new_remote_prompt_session(password, server.auth_method == 'password', os.user_os() == 'windows')!
  $if windows { s.windows_ticket = register_windows_session(server, s.prompts)! }
 	args << s.destination_args()
@@ -282,7 +284,7 @@ fn (mut s ServerSession) connect(server RemoteServer, password string) ! {
 	s.process.set_args(args)
 	s.process.set_redirect_stdio()
  $if windows { s.process.create_no_window = true }
-	s.process.set_environment(s.prompts.environment())
+	s.process.set_environment(proxy.environment(s.prompts.environment()))
  $if windows { s.process.set_work_folder(os.dir(os.executable())) }
 	s.process.run()
 	s.diagnostics = ''
