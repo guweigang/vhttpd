@@ -5,21 +5,14 @@ import net
 import net.http
 import os
 
-#include <unistd.h>
-#include <errno.h>
-
-fn C.read(int, voidptr, u64) i64
-
 // Read directly from the pipe. Buffered fread waits to fill a block and
 // would stall small SSH packets, including the initial client banner.
 fn ssh_connect_upload(mut conn net.TcpConn) {
 	defer { net.shutdown(conn.handle, how: .write) }
-	mut buffer := []u8{len: 16384}
 	for {
-		n := C.read(0, buffer.data, u64(buffer.len))
-		if n < 0 && C.errno == C.EINTR { continue }
+		chunk, n := os.fd_read(0, 16384)
 		if n <= 0 { return }
-		conn.write(buffer[..int(n)]) or { return }
+		conn.write(chunk.bytes()) or { return }
 	}
 }
 
