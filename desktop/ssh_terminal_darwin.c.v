@@ -7,5 +7,5 @@ module main
 #include "@VMODROOT/desktop/ssh_terminal_darwin.h"
 
 fn C.vhttpd_ssh_terminal_open(&char, &char, &char, int, &char, int) int
-fn C.vhttpd_ssh_terminal_sync(&char)
+fn C.vhttpd_ssh_terminal_disconnect(&char)
 fn C.vhttpd_ssh_terminal_close()

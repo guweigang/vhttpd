@@ -5,6 +5,7 @@ import json2 as json
 import crypto.sha256
 import encoding.base64
 import os
+import strconv
 import toml
 import runtime_plan
 
@@ -177,15 +178,41 @@ fn merge_discovered_profiles(existing []RemoteProfile, discovered []RemoteProfil
 	return result
 }
 
+fn collect_configured_ports(sources map[string]string, mut ports map[int]bool) {
+	for _, text in sources {
+		doc := toml.parse_text(text) or { continue }
+		mut values := [doc.value('server.port').int(), doc.value('admin.port').int(),
+			doc.value('site.port').int()]
+		for table in ['listeners', 'sites'] {
+			for _, listener in doc.value(table).as_map() {
+				values << (listener.as_map()['port'] or { continue }).int()
+			}
+		}
+		for port in values {
+			if port >= 1024 && port <= 65535 { ports[port] = true }
+		}
+	}
+}
+
 fn (mut s ServerSession) discover_projects() ! {
 	inventory := s.shell_limited($embed_file('remote_scripts/discover.sh').to_string(), 12000, 524288)!
 	mut deployments := []ApplicationDeploymentStatus{}
 	mut upgrades := []RemoteRuntimeUpgrade{}
 	mut candidates := map[string]RemoteProjectCandidate{}
+	mut creation_names := []string{}
+	mut creation_ports := map[int]bool{}
 	mut warnings := 0
 	mut issues := []string{}
 	for line in inventory.split_into_lines() {
-		if line.starts_with('VHTTPD_DEPLOYMENT:') {
+		if line.starts_with('VHTTPD_PORTS:') {
+			for item in line.all_after(':').split(' ') {
+				if item.len != 4 || !item.bytes().all(it.is_hex_digit()) { continue }
+				port := int(strconv.parse_int(item, 16, 32) or { continue })
+				if port >= 1024 { creation_ports[port] = true }
+			}
+		} else if line.starts_with('VHTTPD_ENVIRONMENT_NAME:') {
+			creation_names << line.all_after(':')
+		} else if line.starts_with('VHTTPD_DEPLOYMENT:') {
 			status := json.decode[ApplicationDeploymentStatus](base64.decode_str(line.all_after(':'))) or { warnings++; continue }
 			if status.id.len==24 && status.id.bytes().all(it.is_hex_digit()) && candidates.keys().contains(status.config_path) { deployments << status }
 		} else if line.starts_with('VHTTPD_UPGRADE:') {
@@ -225,9 +252,14 @@ fn (mut s ServerSession) discover_projects() ! {
 	mut paths := candidates.keys()
 	paths.sort()
 	for path in paths {
+		candidate := candidates[path]
+		if candidate.port >= 1024 && candidate.port <= 65535 {
+			creation_ports[candidate.port] = true
+		}
 		mut sources := map[string]string{}
 		mut visiting := map[string]bool{}
 		s.read_project_sources(path, mut sources, mut visiting) or {
+			collect_configured_ports(sources, mut creation_ports)
 			if err.msg().starts_with('操作已取消') {
 				return error('项目同步已取消，远端服务继续运行。')
 			}
@@ -235,7 +267,8 @@ fn (mut s ServerSession) discover_projects() ! {
 			issues << os.file_name(os.dir(path)) + '：配置或 include 无法读取'
 			continue
 		}
-		profile := discovered_profile(s.server, candidates[path], sources) or {
+		collect_configured_ports(sources, mut creation_ports)
+		profile := discovered_profile(s.server, candidate, sources) or {
 			warnings++
 			issues << os.file_name(os.dir(path)) + '：无法解析 Admin 连接配置'
 			continue
@@ -259,6 +292,8 @@ fn (mut s ServerSession) discover_projects() ! {
 		deployments: deployments
 		upgrades:           upgrades
 		projects:           stable_discovered
+		creation_names:     creation_names
+		creation_ports:     creation_ports.keys()
 		discovery_revision: s.state.discovery_revision + 1
 		discovery_message:  '已从服务器同步 ${discovered.len} 个项目。' + if warnings > 0 {
 			'${warnings} 个项目或进程无法自动识别。' + issues[..if issues.len > 3 {

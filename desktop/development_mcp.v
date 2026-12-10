@@ -68,7 +68,7 @@ fn (mut app Workshop) poll_development() {
 		target := if targets.len == 1 { targets[0] } else { host.SharedRelay{} }
 		if app.development_service.poll_relay_calls(app.worker, desktop_version, target, app.development_relay_url.trim_space(), fn (message string) bool {
 			return ui_confirm('确认 Workbench MCP 操作', message)
-		}, devmcp.ManagementTargets{ local: app.snapshot, worker: app.server_worker, servers: app.remote_servers, profiles: app.remote_profiles, server: app.server_snapshot, runtime: app.remote_snapshot }, app.development_remote_hub) {
+		}, devmcp.ManagementTargets{ local: app.snapshot, worker: app.server_worker, servers: app.remote_servers, profiles: app.remote_profiles, server: app.server_snapshot, runtime: app.remote_snapshot, server_sessions: app.server_sessions, runtime_sessions: app.remote_sessions }, app.development_remote_hub) {
 			ui2.refresh()
 		}
 	}

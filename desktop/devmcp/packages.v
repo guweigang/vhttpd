@@ -26,20 +26,26 @@ fn (s &Service) queue_package(call RelayCall, local host.Worker, inventory Manag
 	s.check_management_binding(call)!
 	a := call.args
 	if call.tool == 'runtime_package_operation_get' {
-		ops := inventory.server.mcp_package_operations.filter(it.operation_id == a.operation_id && it.binding_revision == a.binding_revision)
-		if ops.len != 1 { return error('unknown_package_operation_refresh_context_or_retry') }
-		call.reply <- host.DevelopmentReply{ value: json.encode(ops[0]) }
-		return
+		for state in inventory.server_states() {
+			for operation in state.mcp_package_operations {
+				if operation.operation_id == a.operation_id && operation.binding_revision == a.binding_revision {
+					call.reply <- host.DevelopmentReply{value: json.encode(operation)}
+					return
+				}
+			}
+		}
+		return error('unknown_package_operation_refresh_context_or_retry')
 	}
-	if a.host_id != '' && (!inventory.server.connected || inventory.server.server_id != a.host_id || !inventory.servers.any(it.id == a.host_id)) {
+	state := inventory.server_session(a.host_id)
+	if a.host_id != '' && (!state.connected || state.server_id != a.host_id || !inventory.servers.any(it.id == a.host_id)) {
 		return error('connect_saved_install_host_first')
 	}
 	if call.tool.ends_with('_apply') {
-		p := inventory.server.mcp_package_preview
+		p := state.mcp_package_preview
 		if p.plan_id == '' || p.plan_id != a.plan_id || p.generation != a.binding_revision || p.host_id != a.host_id || p.action != call.tool.all_before('_apply').all_after('runtime_') {
 			return error('invalid_package_plan')
 		}
-		target := if p.host_id == '' { '本机 Mac' } else { inventory.server.server.name }
+		target := if p.host_id == '' { '本机 Mac' } else { state.server.name }
 		effect := if p.action == 'download' {
 			'仅下载并校验官方文件，不安装或切换。'
 		} else if p.action == 'install' {

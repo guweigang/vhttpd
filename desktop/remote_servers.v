@@ -26,6 +26,7 @@ fn (app &Workshop) server_page_selected() bool {
 
 fn (mut app Workshop) load_server_form(server host.RemoteServer) {
 	if app.remote_id != server.id { app.server_runtime_selection = ''; app.server_upgrade_project = '' }
+	app.restore_server_session(server.id)
 	app.remote_id = server.id
 	app.remote_name = server.name
 	app.remote_host = server.ssh_host
@@ -37,11 +38,69 @@ fn (mut app Workshop) load_server_form(server host.RemoteServer) {
 	app.remote_message = ''
 }
 
+fn (mut app Workshop) restore_server_session(id string) {
+	if app.server_snapshot.server_id == id { return }
+	app.server_snapshot = app.server_sessions[id] or { host.ServerSnapshot{server_id: id} }
+	app.server_busy = app.server_snapshot.busy
+}
+
+fn (app &Workshop) viewed_server_id() string {
+	if app.show_servers || app.component_deploy_connection_active() { return app.remote_id }
+	if app.show_runtime && app.runtime_server_id != '' { return app.runtime_server_id }
+	if app.environment_id != '' && !app.environment_id.starts_with('profile:') { return app.environment_id }
+	return app.server_snapshot.server_id
+}
+
+fn (mut app Workshop) remember_server_session(id string, status host.ServerSnapshot) {
+	previous := app.server_sessions[id]
+	if status.sequence < previous.sequence { return }
+	if previous.connected && previous.control_path != ''
+		&& (!status.connected || previous.control_path != status.control_path) {
+		$if macos { C.vhttpd_ssh_terminal_disconnect(previous.control_path.str) }
+		select {
+			app.remote_worker.commands <- host.RemoteCommand{action: .disconnect_host,
+				profile: host.RemoteProfile{server_id: id}, control_path: previous.control_path} {}
+			else {}
+		}
+	}
+	app.server_sessions[id] = status
+}
+
+fn (mut app Workshop) receive_server_sessions(update host.ServerSnapshot) ?host.ServerSnapshot {
+	if update.sessions.len == 0 {
+		app.remember_server_session(update.server_id, update)
+		if app.viewed_server_id() in ['', update.server_id] { return update }
+		return none
+	}
+	mut discovery_changed := false
+	for id, status in update.sessions {
+		if id != app.viewed_server_id() && id != '' && status.discovery_revision != app.server_sessions[id].discovery_revision {
+			discovery_changed = true
+		}
+		app.remember_server_session(id, status)
+		if status.mcp_relay_catalog_serial > app.development_relay_catalog_serials[id] {
+			app.development_relay_catalog_serials[id] = status.mcp_relay_catalog_serial
+			app.shared_relays = host.load_shared_relays() or { app.shared_relays }
+		}
+	}
+	if discovery_changed { app.reload_remote_profiles() }
+	if global_status := app.server_sessions[''] {
+		if global_status.mcp_registered_host.id != ''
+			&& !app.remote_servers.any(it.id == global_status.mcp_registered_host.id) {
+			app.remote_servers = host.load_remote_servers() or { app.remote_servers }
+		}
+	}
+	id := app.viewed_server_id()
+	if id != '' { return app.server_sessions[id] or { return none } }
+	return if app.environment_id == '' { app.server_sessions[''] } else { none }
+}
+
 fn (mut app Workshop) server_command(action host.ServerAction, archive string) {
 	next := app.server_sequence + 1
-	command := host.ServerCommand{initialize_environment: action == .install && app.server_snapshot.projects.len == 0, sequence: next, action: action, server: app.server_form(), password: if action == .connect { app.remote_password } else { '' },
+	runtime_id := if action == .create { app.selected_create_runtime() } else { app.selected_server_runtime() }
+	command := host.ServerCommand{initialize_environment: action == .install && !app.runtime_create_open && app.server_snapshot.projects.len == 0, sequence: next, action: action, server: app.server_form(), password: if action == .connect { app.remote_password } else { '' },
 		host_key_id: app.server_snapshot.host_key.id, archive: archive, release_tag: if action == .install { app.runtime_selected_tag } else { '' }, name: app.server_instance_name.trim_space(),
-		project_id: app.server_upgrade_project, runtime_id: app.selected_server_runtime(), template: host.project_templates()[app.server_template].id, web_port: app.server_web_port.int(), admin_port: app.server_admin_port.int()}
+		project_id: app.server_upgrade_project, runtime_id: runtime_id, template: host.project_templates()[app.server_template].id, web_port: app.server_web_port.int(), admin_port: app.server_admin_port.int()}
 	select {
 		app.server_worker.commands <- command {
 			app.server_sequence = next
@@ -62,22 +121,15 @@ fn (mut app Workshop) server_command(action host.ServerAction, archive string) {
 
 fn (mut app Workshop) poll_server() {
 	select {
-		status := <-app.server_worker.snapshots {
-			if status.sequence < app.server_sequence { return }
-			discovered := status.discovery_revision != app.server_discovery_revision
+		update := <-app.server_worker.snapshots {
+			status := app.receive_server_sessions(update) or { return }
+			if status.sequence < app.server_snapshot.sequence
+				|| (app.server_busy && status.sequence < app.server_sequence) { return }
+			discovered := status.discovery_revision != app.server_snapshot.discovery_revision
 			completed := !status.busy && (app.server_busy || app.server_snapshot.busy || (status.connected && !app.server_snapshot.connected))
 			if completed || discovered { app.reload_remote_profiles() }
-			if discovered { app.server_discovery_revision = status.discovery_revision }
-			if status.mcp_registered_host.id != '' && !app.remote_servers.any(it.id == status.mcp_registered_host.id) { app.remote_servers = host.load_remote_servers() or { app.remote_servers } }
-			if status.mcp_relay_catalog_serial != app.development_relay_catalog_serial {
-				app.development_relay_catalog_serial = status.mcp_relay_catalog_serial
-				app.shared_relays = host.load_shared_relays() or { app.shared_relays }
-			}
 			app.server_snapshot = status
-			$if macos {
-				control := if status.connected { status.control_path } else { '' }
-				C.vhttpd_ssh_terminal_sync(control.str)
-			}
+			app.prefill_runtime_create()
 			app.sync_component_deploy_connection()
 			app.receive_application_variables(status.application_variables)
 			if app.shared_catalog_pending && !status.busy {
@@ -101,19 +153,26 @@ fn (mut app Workshop) poll_server() {
 					for profile in app.remote_profiles {
 						if profile.id == pending { app.select_remote_profile(profile); app.send_remote(.connect); break }
 					}
-				} else { app.remote_auto_open = false; app.remote_snapshot = host.RemoteSnapshot{profile_id: pending, message: status.message}; app.remote_message = status.message }
+				} else {
+					app.remote_auto_open = ''
+					app.remote_snapshot = host.RemoteSnapshot{profile_id: pending, message: status.message}
+					app.remote_sessions[pending] = app.remote_snapshot
+					app.remote_message = status.message
+				}
 			} else if discovered && app.show_remote && !app.show_servers && !app.show_runtime && !app.remote_edit_connection && !app.remote_snapshot.connected && !app.remote_snapshot.busy {
 				for profile in app.remote_profiles { if profile.id == app.remote_id { app.select_remote_profile(profile); break } }
 			}
 
-			if status.created.id != '' && status.created.id != app.server_created_id {
-				app.server_created_id = status.created.id
+			if status.created.id != '' && status.created.id != app.server_created_ids[status.server_id] {
+				app.server_created_ids[status.server_id] = status.created.id
 				app.reload_remote_profiles()
 				p := status.created
 				if app.show_component_install && app.component_deploy && p.id == app.component_target
 					&& p.server_id == app.component_deploy_server {
 					return
 				}
+				app.runtime_create_open = false
+				app.runtime_create_selection = ''
 				app.set_environment(profile_environment(p))
 				app.remote_id = p.id
 				app.remote_server_id = p.server_id
@@ -126,7 +185,9 @@ fn (mut app Workshop) poll_server() {
 				app.remote_identity = p.identity_file
 				app.remote_token = p.token
 				app.remote_connected_form = p
-				app.remote_auto_open = true
+				app.remote_connected_forms[p.id] = p
+				app.restore_remote_session(p.id)
+				app.remote_auto_open = app.remote_id
 				app.show_runtime = false
 				app.show_remote = true
 				app.show_servers = false
@@ -149,7 +210,73 @@ fn (app &Workshop) selected_server_runtime() string {
 	return ''
 }
 
+fn (app &Workshop) selected_create_runtime() string {
+	if app.server_snapshot.runtimes.any(it.id == app.runtime_create_selection) {
+		return app.runtime_create_selection
+	}
+	if app.server_snapshot.runtimes.len == 1 { return app.server_snapshot.runtimes[0].id }
+	return ''
+}
+
+fn (mut app Workshop) open_runtime_create() {
+	if app.runtime_create_open { return }
+	app.runtime_create_selection = app.selected_server_runtime()
+	app.runtime_create_open = true
+	app.runtime_create_needs_defaults = true
+	app.server_instance_name = ''
+	app.server_web_port = ''
+	app.server_admin_port = ''
+	app.runtime_form_error = ''
+	app.prefill_runtime_create()
+}
+
+fn suggested_environment_port(preferred int, used map[int]bool) int {
+	min_port := 1024
+	port_count := 65535 - min_port + 1
+	for offset in 0 .. port_count {
+		port := min_port + (preferred - min_port + offset) % port_count
+		if port !in used { return port }
+	}
+	return 0
+}
+
+fn (mut app Workshop) prefill_runtime_create() {
+	state := app.server_snapshot
+	if !app.runtime_create_open || !app.runtime_create_needs_defaults || !state.connected
+		|| state.busy || state.discovery_revision == 0 || state.server_id != app.runtime_server_id { return }
+
+	mut names := state.creation_names.clone()
+	mut ports := map[int]bool{}
+	for port in state.creation_ports { ports[port] = true }
+	for project in state.projects {
+		names << project.name
+		ports[project.admin_port] = true
+	}
+	for profile in app.remote_profiles {
+		if profile.server_id == state.server_id {
+			names << profile.name
+			ports[profile.admin_port] = true
+		}
+	}
+	base_name := 'my-vhttpd'
+	mut name := base_name
+	mut suffix := 2
+	for names.contains(name) {
+		name = '${base_name}-${suffix}'
+		suffix++
+	}
+
+	admin := suggested_environment_port(2018, ports)
+	ports[admin] = true
+	web := suggested_environment_port(19881, ports)
+	app.server_instance_name = name
+	app.server_admin_port = if admin > 0 { admin.str() } else { '' }
+	app.server_web_port = if web > 0 { web.str() } else { '' }
+	app.runtime_create_needs_defaults = false
+}
+
 fn (app &Workshop) can_upgrade_selected_project() bool {
+ if app.runtime_create_open { return false }
  if app.server_snapshot.server_id != app.runtime_server_id || app.server_snapshot.server != app.server_form() || app.server_busy || app.server_snapshot.busy || !app.server_snapshot.connected || app.server_snapshot.upgrades.any(!it.finished()) || app.deployment_running() { return false }
  selected := app.managed_runtime_projects().filter(it.id == app.selected_upgrade_project())
  return selected.len == 1 && selected[0].runtime_id != '' && app.selected_server_runtime() != '' && selected[0].runtime_id != app.selected_server_runtime() && selected[0].config_path == app.server_snapshot.root + '/instances/' + selected[0].name + '/vhttpd.toml'
@@ -157,14 +284,20 @@ fn (app &Workshop) can_upgrade_selected_project() bool {
 
 fn (mut app Workshop) handle_server_event(event string) bool {
  if event == 'server_upgrade_environment' {
-  if !app.server_busy && !app.server_snapshot.busy {
+  if !app.runtime_create_open && !app.server_busy && !app.server_snapshot.busy {
    for project in app.managed_runtime_projects() { if project.name == ui2.text(event) {app.server_upgrade_project=project.id;app.server_runtime_selection='';app.runtime_history_open=false;app.runtime_operation_sequence=0;app.runtime_form_error='';break} }
   }
   return true
  }
  if event == 'runtime_history_toggle' { app.runtime_history_open = !app.runtime_history_open; return true }
- if event == 'runtime_create_open' { app.runtime_create_open = true; app.runtime_form_error=''; return true }
- if event == 'runtime_create_back' { app.runtime_create_open = false; app.runtime_form_error=''; app.runtime_operation_sequence=0; return true }
+	if event == 'runtime_create_open' { app.open_runtime_create(); return true }
+	if event == 'runtime_create_back' {
+		app.runtime_create_open = false
+		app.runtime_create_selection = ''
+		app.runtime_form_error = ''
+		app.runtime_operation_sequence = 0
+		return true
+	}
  if event.starts_with('server_upgrade_project_') {
   if !app.server_busy && !app.server_snapshot.busy { app.server_upgrade_project = event.all_after('server_upgrade_project_') }
   return true
@@ -181,7 +314,15 @@ fn (mut app Workshop) handle_server_event(event string) bool {
 
 	if event.starts_with('server_runtime_choice_') {
 		id := event.all_after('server_runtime_choice_')
-		if !app.server_busy && !app.server_snapshot.busy && !app.server_snapshot.upgrades.any(!it.finished()) && app.server_snapshot.runtimes.any(it.id == id) { app.server_runtime_selection = id; app.runtime_operation_sequence=0; app.runtime_form_error='' }
+		if !app.server_busy && !app.server_snapshot.busy && !app.server_snapshot.upgrades.any(!it.finished()) && app.server_snapshot.runtimes.any(it.id == id) {
+			if app.runtime_create_open {
+				app.runtime_create_selection = id
+			} else {
+				app.server_runtime_selection = id
+			}
+			app.runtime_operation_sequence = 0
+			app.runtime_form_error = ''
+		}
 		return true
 	}
 
@@ -306,7 +447,7 @@ fn (mut app Workshop) handle_server_event(event string) bool {
 		'server_template_http' { app.server_template = 0 }
 		'server_template_api' { app.server_template = 1 }
 		'server_create' {
-			if app.server_busy || app.server_snapshot.busy { return true }
+			if !app.runtime_create_open || app.selected_create_runtime() == '' || app.server_busy || app.server_snapshot.busy { return true }
 			if !app.server_web_port.bytes().all(it.is_digit()) || !app.server_admin_port.bytes().all(it.is_digit()) { app.runtime_form_error = '监听和 Admin 端口请填写数字。'; return true }
 			app.server_command(.create, '')
 		}
@@ -338,7 +479,8 @@ fn remote_servers_view(app &Workshop, width f64) []ui2.Element {
 	busy := app.server_busy || app.server_snapshot.busy
 	mut selector := [button('server_new', '+ 添加服务器', 10, 10, list_width - 20, false, !busy)]
 	if app.remote_servers.len > 0 {
-		items := app.remote_servers.map(ui2.ListItem{id: 'server_select_' + it.id, title: it.name, enabled: !busy})
+		items := app.remote_servers.map(ui2.ListItem{id: 'server_select_' + it.id, title: it.name,
+			description: if app.server_sessions[it.id].connected { ui_text('已连接') } else { '' }, enabled: !busy})
 		if list := workbench_item_list('workbench_list_servers', ui_text('远端服务器'),
 			ui2.rect(6, 58, list_width - 12, 335), items, 'server_select_' + app.remote_id) {
 			selector << list

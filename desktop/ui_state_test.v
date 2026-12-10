@@ -943,10 +943,14 @@ fn test_remote_runtime_selection_is_explicit_and_does_not_rebind_instances() ! {
 	app.handle_server_event('server_runtime_choice_legacy')
 	assert app.selected_server_runtime() == 'legacy'
 	app.server_worker = host.ServerWorker{}
+	app.open_runtime_create()
+	app.handle_server_event('server_runtime_choice_' + app.server_snapshot.runtimes[1].id)
 	app.server_command(.create, '')
 	command := <-app.server_worker.commands
-	assert command.runtime_id == 'legacy'
+	assert command.runtime_id == app.server_snapshot.runtimes[1].id
 	app.server_busy = false
+	app.handle_server_event('runtime_create_back')
+	assert app.selected_server_runtime() == 'legacy'
 	app.server_runtime_selection = 'missing'
 	assert app.selected_server_runtime() == ''
 	for width in [360.0, 700.0] { ui2.validate_element_tree(ui2.screen(workbench_colors.paper, runtime_remote_view(app, width)))! }
@@ -1539,4 +1543,62 @@ fn test_cjk_wrapping_does_not_orphan_closing_punctuation() ! {
 		assert !wrapped.text.split('\n').any(it == punctuation)
 		for line in wrapped.text.split('\n') { assert workbench_label_width(line, style) <= width }
 	}
+}
+
+fn test_switching_hosts_restores_their_own_ssh_and_runtime_views() {
+	first := host.RemoteServer{id: 'first', name: 'first'}
+	second := host.RemoteServer{id: 'second', name: 'second'}
+	first_profile := host.RemoteProfile{id: 'first-runtime', server_id: first.id}
+	second_profile := host.RemoteProfile{id: 'second-runtime', server_id: second.id}
+	mut app := Workshop{
+		remote_servers: [first, second]
+		remote_profiles: [first_profile, second_profile]
+	}
+	app.select_remote_profile(first_profile)
+	first_ssh := host.ServerSnapshot{server: first, server_id: first.id, connected: true, control_path: '/fixture/first', sequence: 1}
+	second_ssh := host.ServerSnapshot{server: second, server_id: second.id, connected: true, control_path: '/fixture/second', sequence: 2}
+	app.server_snapshot = app.receive_server_sessions(host.ServerSnapshot{sessions: {
+		first.id: first_ssh
+		second.id: second_ssh
+	}}) or { panic('Selected host is missing') }
+	app.receive_remote_sessions(host.RemoteSnapshot{sessions: {
+		first_profile.id: host.RemoteSnapshot{profile_id: first_profile.id, connected: true, sequence: 3}
+		second_profile.id: host.RemoteSnapshot{profile_id: second_profile.id, connected: true, sequence: 4}
+	}})
+	assert app.server_snapshot.server_id == first.id && app.server_snapshot.connected
+	assert app.remote_snapshot.profile_id == first_profile.id && app.remote_snapshot.connected
+
+	app.select_remote_profile(second_profile)
+	assert app.server_snapshot.server_id == second.id && app.server_snapshot.connected
+	assert app.remote_snapshot.profile_id == second_profile.id && app.remote_snapshot.connected
+
+	app.select_remote_profile(first_profile)
+	select {
+		_ := <-app.server_worker.commands { assert false, 'Page selection queued a host action' }
+		else {}
+	}
+	select {
+		_ := <-app.remote_worker.commands { assert false, 'Page selection queued a runtime action' }
+		else {}
+	}
+	app.server_snapshot = app.receive_server_sessions(host.ServerSnapshot{sessions: {
+		first.id: first_ssh
+		second.id: host.ServerSnapshot{server_id: second.id, sequence: 5}
+	}}) or { panic('Background disconnect replaced the selected host') }
+	app.receive_remote_sessions(host.RemoteSnapshot{profile_id: second_profile.id, sequence: 6})
+	assert app.server_snapshot.server_id == first.id && app.server_snapshot.connected
+	assert app.remote_snapshot.profile_id == first_profile.id && app.remote_snapshot.connected
+	assert !app.server_sessions[second.id].connected
+	assert !app.remote_sessions[second_profile.id].connected
+	mut cleanup_seen := false
+	select {
+		action := <-app.remote_worker.commands {
+			assert action.action == .disconnect_host
+			assert action.profile.server_id == second.id
+			assert action.control_path == second_ssh.control_path
+			cleanup_seen = true
+		}
+		else {}
+	}
+	assert cleanup_seen
 }

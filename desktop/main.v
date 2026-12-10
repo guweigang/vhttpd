@@ -42,7 +42,7 @@ mut:
 	development_relay_id             string
 	development_relay_url            string
 	development_remote_hub           host.McpHubTarget
-	development_relay_catalog_serial u64
+	development_relay_catalog_serials map[string]u64
 	development_runtime_generation   u64
 	development_pending              bool
 	development_results              chan DevelopmentConnectionResult = chan DevelopmentConnectionResult{cap: 1}
@@ -93,13 +93,14 @@ mut:
 	show_servers bool
 	server_sequence u64
 	remote_server_id string
-	remote_auto_open bool
+	remote_auto_open string
 	remote_edit_connection bool
 	remote_edit_return_id string
 	remote_instances_return_to_servers bool
 	remote_servers []host.RemoteServer
 	server_worker host.ServerWorker
 	server_snapshot host.ServerSnapshot
+	server_sessions map[string]host.ServerSnapshot
 	server_monitor ServerMonitor
 	server_busy bool
 	runtime_server_id string
@@ -115,12 +116,14 @@ mut:
 	runtime_downloads []host.RuntimeDownload
 	runtime_catalog_job host.RuntimeJob
 	runtime_catalog_results chan RuntimeCatalogResult = chan RuntimeCatalogResult{cap: 1}
-	server_instance_name string = 'hello-vjsx'
-	server_web_port string = '19881'
-	server_admin_port string = '2018'
+	server_instance_name string
+	server_web_port string
+	server_admin_port string
 	server_upgrade_project string
 	runtime_history_open bool
 	runtime_create_open bool
+	runtime_create_needs_defaults bool
+	runtime_create_selection string
 	runtime_operation_sequence u64
 	runtime_operation_server string
 	runtime_operation_install bool
@@ -128,13 +131,14 @@ mut:
 	runtime_upgrade_before []string
 	server_runtime_selection string
 	server_template int = 2
-	server_created_id string
-	server_discovery_revision u64
+	server_created_ids map[string]string
 	remote_pending_connect string
 	remote_sequence u64
 	show_remote bool
 	remote_worker host.RemoteWorker
 	remote_connected_form host.RemoteProfile
+	remote_sessions map[string]host.RemoteSnapshot
+	remote_connected_forms map[string]host.RemoteProfile
 	remote_snapshot host.RemoteSnapshot
 	remote_profiles_error string
 	remote_profiles []host.RemoteProfile
@@ -469,15 +473,13 @@ fn poll_worker() {
  select { progress := <-app.worker.takeover_progress { app.takeover_progress = progress } else {} }
 	select {
 		status := <-app.remote_worker.snapshots {
-			if status.sequence >= app.remote_sequence && app.remote_pending_connect == '' {
-				app.remote_snapshot = status
-			}
+			app.receive_remote_sessions(status)
 		}
 		else {
 		}
 	}
-	if app.remote_auto_open && app.remote_snapshot.connected && !app.remote_snapshot.busy && app.remote_snapshot.profile_id == app.remote_id {
-		app.remote_auto_open = false
+	if app.remote_auto_open != '' && app.remote_auto_open == app.remote_id && app.remote_snapshot.connected && !app.remote_snapshot.busy && app.remote_snapshot.profile_id == app.remote_id {
+		app.remote_auto_open = ''
 		app.send_remote(.open_admin)
 	}
 	app.poll_runtime()
@@ -549,6 +551,20 @@ fn poll_worker() {
 		}
 		else {
 		}
+	}
+}
+
+fn (mut app Workshop) receive_remote_sessions(update host.RemoteSnapshot) {
+	if update.sessions.len > 0 {
+		for id, status in update.sessions {
+			if status.sequence >= app.remote_sessions[id].sequence { app.remote_sessions[id] = status }
+		}
+	} else if update.profile_id != '' && update.sequence >= app.remote_sessions[update.profile_id].sequence {
+		app.remote_sessions[update.profile_id] = update
+	}
+	if app.remote_pending_connect != '' { return }
+	if status := app.remote_sessions[app.remote_id] {
+		if app.remote_snapshot.profile_id != app.remote_id || status.sequence >= app.remote_snapshot.sequence { app.remote_snapshot = status }
 	}
 }
 
@@ -706,6 +722,7 @@ fn handle_event(event string) {
 			'remote_edit_cancel' { 'remote_edit' }
 			'shared_new' { 'shared_name' }
 			'server_password_mode' { 'server_password' }
+			'runtime_create_open' { 'server_instance_name' }
 			'remote_auth_password' { 'remote_password' }
 			else { '' }
 		}

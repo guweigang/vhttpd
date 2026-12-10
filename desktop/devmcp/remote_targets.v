@@ -10,7 +10,23 @@ pub:
 	servers  []host.RemoteServer
 	profiles []host.RemoteProfile
 	server   host.ServerSnapshot
+	server_sessions map[string]host.ServerSnapshot
+	runtime_sessions map[string]host.RemoteSnapshot
 	runtime  host.RemoteSnapshot
+}
+
+fn (inventory &ManagementTargets) server_session(id string) host.ServerSnapshot {
+	return inventory.server_sessions[id] or {
+		if inventory.server.server_id == id || inventory.server_sessions.len == 0 {
+			inventory.server
+		} else {
+			host.ServerSnapshot{}
+		}
+	}
+}
+
+fn (inventory &ManagementTargets) server_states() []host.ServerSnapshot {
+	return if inventory.server_sessions.len > 0 { inventory.server_sessions.values() } else { [inventory.server] }
 }
 
 struct ManagementInventory {
@@ -60,17 +76,18 @@ struct ManagementApplication {
 }
 
 fn (inventory &ManagementTargets) target(profile host.RemoteProfile) ManagementTarget {
-	host_connected := profile.server_id != '' && inventory.server.connected
-		&& inventory.server.server_id == profile.server_id
-	runtime_connected := inventory.runtime.connected && inventory.runtime.profile_id == profile.id
-	known := runtime_connected && inventory.runtime.workspace.applications_available()
+	server := inventory.server_session(profile.server_id)
+	runtime := inventory.runtime_sessions[profile.id] or { inventory.runtime }
+	host_connected := profile.server_id != '' && server.connected && server.server_id == profile.server_id
+	runtime_connected := runtime.connected && runtime.profile_id == profile.id
+	known := runtime_connected && runtime.workspace.applications_available()
 	mut version := ''
 	if runtime_connected {
-		version = inventory.runtime.instance.version
+		version = runtime.instance.version
 	} else if host_connected {
-		for runtime in inventory.server.runtimes {
-			if runtime.id == profile.runtime_id {
-				version = runtime.version
+		for installed in server.runtimes {
+			if installed.id == profile.runtime_id {
+				version = installed.version
 				break
 			}
 		}
@@ -83,16 +100,16 @@ fn (inventory &ManagementTargets) target(profile host.RemoteProfile) ManagementT
 		runtime_id:         profile.runtime_id
 		runtime_version:    version
 		runtime_packages:   if host_connected {
-			inventory.server.runtimes.map(ManagementRuntimePackage{ id: it.id, version: it.version, release_tag: it.release_tag })
+			server.runtimes.map(ManagementRuntimePackage{ id: it.id, version: it.version, release_tag: it.release_tag })
 		} else {
 			[]ManagementRuntimePackage{}
 		}
 		host_connected:     host_connected
 		runtime_connected:  runtime_connected
-		ready:              runtime_connected && inventory.runtime.instance.ready
+		ready:              runtime_connected && runtime.instance.ready
 		applications_known: known
 		applications:       if known {
-			inventory.runtime.workspace.applications.map(ManagementApplication{ id: it.id, label: it.label })
+			runtime.workspace.applications.map(ManagementApplication{ id: it.id, label: it.label })
 		} else {
 			[]ManagementApplication{}
 		}
@@ -112,7 +129,7 @@ fn (inventory &ManagementTargets) report(tool string, target_id string) !string 
 		hosts:   inventory.servers.map(ManagementHost{
 			id:        it.id
 			name:      it.name
-			connected: inventory.server.connected && inventory.server.server_id == it.id
+			connected: inventory.server_session(it.id).connected && inventory.server_session(it.id).server_id == it.id
 		})
 		targets: inventory.profiles.map(inventory.target(it))
 	})
@@ -121,11 +138,12 @@ fn (inventory &ManagementTargets) report(tool string, target_id string) !string 
 // The server worker discovers persisted status records after reconnecting.
 fn (inventory &ManagementTargets) operations(profile host.RemoteProfile) []ManagementOperation {
 	mut result := []ManagementOperation{}
-	if !inventory.server.connected || profile.server_id == ''
-		|| profile.server_id != inventory.server.server_id || profile.config_path == '' {
+	server := inventory.server_session(profile.server_id)
+	if !server.connected || profile.server_id == ''
+		|| profile.server_id != server.server_id || profile.config_path == '' {
 		return result
 	}
-	for deployment in inventory.server.deployments {
+	for deployment in server.deployments {
 		if deployment.config_path == profile.config_path && deployment.id != '' {
 			result << ManagementOperation{
 				id:        deployment.id
@@ -137,7 +155,7 @@ fn (inventory &ManagementTargets) operations(profile host.RemoteProfile) []Manag
 			}
 		}
 	}
-	for upgrade in inventory.server.upgrades {
+	for upgrade in server.upgrades {
 		if upgrade.config_path == profile.config_path && upgrade.id != '' {
 			result << ManagementOperation{
 				id:        upgrade.id
