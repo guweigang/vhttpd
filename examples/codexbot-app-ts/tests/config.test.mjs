@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { loadBotConfig } from "../config/loader.mjs";
 
 const template = JSON.parse(fs.readFileSync(new URL("../config/bot.example.json", import.meta.url), "utf8"));
+const manifest = JSON.parse(fs.readFileSync(new URL("../app.json", import.meta.url), "utf8"));
 function fixture(run) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codexbot-config-"));
   fs.mkdirSync(path.join(root, "config"));
@@ -47,6 +48,40 @@ test("template fallback allows an unconfigured install, local config is authorit
     assert.equal(loadBotConfig(path.join(root, "app.mts")).adminToken, "");
     fs.writeFileSync(path.join(root, "config/bot.local.json"), "{invalid");
     assert.throws(() => loadBotConfig(path.join(root, "app.mts")), /cannot read valid JSON/);
+  });
+});
+
+test("declared application variables override only the default Feishu instance", () => {
+  fixture((root, value, write) => {
+    value.feishu.default_instance = "primary";
+    value.feishu.instances.main.app_id = "secondary-id";
+    value.feishu.instances.main.app_secret = "secondary-secret";
+    value.feishu.instances.primary = {
+      app_id: "local-id",
+      app_secret: "local-secret",
+      verification_token: "local-verification",
+      encrypt_key: "local-encryption",
+    };
+    write(value);
+    const variables = {
+      FEISHU_APP_ID: "managed-id",
+      FEISHU_APP_SECRET: "managed-secret",
+      FEISHU_VERIFICATION_TOKEN: "",
+    };
+    const result = loadBotConfig(path.join(root, "app.mts"), name => variables[name]);
+    const instances = result.providerConfig.providers.feishu.instances;
+    assert.equal(instances.primary.app_id, "managed-id");
+    assert.equal(instances.primary.app_secret, "managed-secret");
+    assert.equal(instances.primary.verification_token, "");
+    assert.equal(instances.primary.encrypt_key, "local-encryption");
+    assert.equal(instances.main.app_id, "secondary-id");
+    assert.equal(instances.main.app_secret, "secondary-secret");
+    assert.deepEqual(manifest.variables, {
+      FEISHU_APP_ID: { secret: false },
+      FEISHU_APP_SECRET: { secret: true },
+      FEISHU_VERIFICATION_TOKEN: { secret: true },
+      FEISHU_ENCRYPT_KEY: { secret: true },
+    });
   });
 });
 

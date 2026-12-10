@@ -4,7 +4,7 @@ import { loadBotConfig } from "./loader.mjs";
 
 // vhttpd supplies the original entry, even when modules run from a build mirror.
 const entry = process.argv[0];
-const config = loadBotConfig(entry);
+const config = loadBotConfig(entry, (name: string) => globalThis.vhttpdHost?.getVar?.(name));
 
 export function botDefaults() {
   return config.defaults;
