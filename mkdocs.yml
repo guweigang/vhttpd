@@ -3,6 +3,7 @@ site_url: https://guweigang.github.io/vhttpd/
 theme:
   name: material
   language: zh
+  favicon: assets/vhttpd-favicon.png
 plugins:
   - search
 markdown_extensions:
