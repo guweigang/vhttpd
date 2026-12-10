@@ -44,12 +44,15 @@ fn (mut app Workshop) apply_application_variable(action string) {
 		return
 	}
 	if action == 'copy' && !editor.entries.any(it.name == editor.name && it.configured) { return }
+	changing_to_plain := action == 'set' && !editor.secret
+		&& editor.entries.any(it.name == editor.name && it.secret && it.configured)
+	change_action := if changing_to_plain { 'set_with_secret' } else { action }
 	request := host.ApplicationVariableRequest{
 		include_import_status: true
 		app_id:                editor.application.identity.app_id
 		installation_id:       editor.application.identity.installation_id
 		change:                app_variables.Change{
-			action: action
+			action: change_action
 			name:   editor.name
 			value:  if action == 'set' {
 				editor.value
@@ -57,6 +60,7 @@ fn (mut app Workshop) apply_application_variable(action string) {
 				''
 			}
 			secret: editor.secret
+			keep_value: changing_to_plain && editor.value == ''
 		}
 	}
 	if app.environment_id == '' {
@@ -75,7 +79,6 @@ fn (mut app Workshop) apply_application_variable(action string) {
 			return
 		}
 		app.apply_application_variable_view(view, action)
-		app.variable_editor.value = ''
 		return
 	}
 	if !app.server_snapshot.connected || app.server_snapshot.server_id != app.environment_id {
@@ -97,7 +100,6 @@ fn (mut app Workshop) apply_application_variable(action string) {
 			app.variable_editor.sequence = next
 			app.variable_editor.pending_action = action
 			app.variable_editor.message = ''
-			if action != 'copy' { app.variable_editor.value = '' }
 		}
 		else {
 			app.variable_editor.message = '操作队列繁忙，请稍候。'
@@ -143,9 +145,19 @@ fn (mut app Workshop) receive_application_variables(result host.ApplicationVaria
 fn (mut app Workshop) apply_application_variable_view(view app_variables.View, action string) {
 	app.variable_editor.entries = view.entries
 	app.variable_editor.can_import_credentials = view.can_import_credentials
+	if action == 'set' {
+		for entry in view.entries {
+			if entry.name != app.variable_editor.name { continue }
+			app.variable_editor.secret = entry.secret
+			app.variable_editor.value = if entry.secret { '' } else { entry.value }
+			break
+		}
+	} else if action == 'delete' {
+		app.variable_editor.value = ''
+	}
 	app.variable_editor.message = match action {
 		'list' { '' }
-		'import_credentials' { '变量已导入。' }
+		'import_scoped_credentials' { '变量已导入。' }
 		else { '变量已保存。' }
 	}
 }
@@ -171,12 +183,16 @@ fn (mut app Workshop) handle_application_variable_event(event string) bool {
 	match event {
 		'application_variable_name' { app.variable_editor.name = ui2.text(event) }
 		'application_variable_value' { app.variable_editor.value = ui2.text(event) }
-		'application_variable_secret' { app.variable_editor.secret = !app.variable_editor.secret }
+		'application_variable_secret' {
+			if !app.variable_editor.entries.any(it.name == app.variable_editor.name && it.secret_required) {
+				app.variable_editor.secret = !app.variable_editor.secret
+			}
+		}
 		'application_variable_refresh' { app.apply_application_variable('list') }
 		'application_variable_import' {
 			if app.variable_editor.can_import_credentials && app.variable_editor.sequence == 0
-				&& ui_confirm('导入应用变量', '发现 .runtime/credentials.json。要将变量导入当前应用吗？已有变量值会保留，导入项按密钥处理。') {
-				app.apply_application_variable('import_credentials')
+				&& ui_confirm('导入应用变量', '将在当前应用的目录中读取 .runtime/credentials.json。已有变量值会保留，导入项按密钥处理。') {
+				app.apply_application_variable('import_scoped_credentials')
 			}
 		}
 		'application_variable_save' { app.apply_application_variable('set') }
@@ -193,11 +209,24 @@ fn (mut app Workshop) handle_application_variable_event(event string) bool {
 
 const application_variables_list_id = 'application_variables_list'
 
+fn (editor &ApplicationVariableEditor) value_placeholder(focused bool) string {
+	if focused || editor.value != '' { return '' }
+	for entry in editor.entries {
+		if entry.name != editor.name || !entry.configured { continue }
+		if entry.secret {
+			return if editor.secret { '密钥已设置（值已隐藏）' } else { '留空以保留原值' }
+		}
+		return '空值'
+	}
+	return '变量值'
+}
+
 fn application_variables_view(app &Workshop, width f64) []ui2.Element {
 	editor := app.variable_editor
 	ready := editor.sequence == 0
 	name := editor.name
 	configured := editor.entries.any(it.name == name && it.configured)
+	secret_required := editor.entries.any(it.name == name && it.secret_required)
 	title := if editor.application.label == '' {
 		editor.application.id
 	} else {
@@ -264,16 +293,20 @@ fn application_variables_view(app &Workshop, width f64) []ui2.Element {
 	rows << label('application_variable_name_label', '变量名', x, y + 38, form_width, 12, workbench_colors.muted)
 	rows << input('application_variable_name', name, '例如 API_TOKEN', x, y + 62, form_width, ready)
 	rows << label('application_variable_value_label', '变量值', x, y + 109, form_width, 12, workbench_colors.muted)
+	value_id := 'application_variable_value'
+	value_hint := editor.value_placeholder(ui2.focused_id() == value_id)
 	rows << ui2.Element{
-		...input('application_variable_value', editor.value, if editor.secret && configured { '输入新值以替换密钥' } else { '变量值' },
+		...input(value_id, editor.value, value_hint,
 			x, y + 133, form_width - 124, ready)
 		secure: editor.secret
+		accessibility_label: '变量值'
 	}
 	rows << button('application_variable_copy', '复制已保存值', x + form_width - 112, y + 133, 112, false, ready && configured)
 	rows << ui2.Element{
-		...ui2.checkbox('application_variable_secret', ui_text('设为密钥'), editor.secret,
+		...ui2.checkbox('application_variable_secret', ui_text(if secret_required { '应用声明为密钥' } else { '设为密钥' }),
+			editor.secret || secret_required,
 			ui2.rect(x, y + 178, form_width, 34), ui2.TextStyle{size: 13, color: workbench_colors.ink})
-		enabled: ready
+		enabled: ready && !secret_required
 	}
 	rows << button('application_variable_delete', '删除变量', x, y + 226, 112, false, ready && configured)
 	rows << button('application_variable_save', '保存变量', x + form_width - 112, y + 226, 112, true,

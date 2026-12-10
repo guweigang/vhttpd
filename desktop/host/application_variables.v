@@ -28,7 +28,9 @@ fn (mut s ServerSession) edit_remote_application_variables(command ServerCommand
 	if result.trim_space().starts_with('[') {
 		return app_variables.View{ entries: json.decode[[]app_variables.Entry](result)! }
 	}
-	return json.decode[app_variables.View](result) or { error('远端运行包未返回有效的变量列表。') }
+	view := json.decode[app_variables.View](result) or { return error('远端运行包未返回有效的变量列表。') }
+	// Older runtimes advertised the same environment file for every app.
+	return app_variables.View{ ...view, can_import_credentials: view.scoped_credentials && view.can_import_credentials }
 }
 
 fn (mut s ServerSession) copy_remote_application_variable(command ServerCommand) !string {
@@ -70,6 +72,9 @@ fn (mut s ServerSession) remote_application_variable_request(command ServerComma
 		shell_quote(profile.config_path) + ' ' + shell_quote(command.name) +
 		" <<'VHTTPD_VARIABLE_REQUEST'\n" + input + '\nVHTTPD_VARIABLE_REQUEST\n'
 	return s.shell_limited(script, 8000, 2097152) or {
+		if request.change.action == 'set_with_secret' {
+			return error('远端变量类型切换失败，请更新运行包或刷新变量后重试。')
+		}
 		return error('远端变量操作失败，请确认目标运行包支持应用变量，并检查应用安装状态。')
 	}
 }

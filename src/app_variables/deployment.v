@@ -48,8 +48,6 @@ pub fn (p Provision) apply() ! {
 	mut store := p.store.open()!
 	store.update('apps', p.store.key, fn [p] (raw string) !string {
 		mut state := decode_state(raw)!
-		needs_migration := state.credentials
-		if needs_migration { state = p.store.import_credentials(state)! }
 		before_count := state.values.len
 		for name, declaration in p.manifest.variables {
 			if !declaration.required || declaration.default_value != none || name in state.values {
@@ -58,7 +56,7 @@ pub fn (p Provision) apply() ! {
 			value := p.values[name] or { return error('application_variables_target_changed') }
 			state.values[name] = StoredValue{ value: value, secret: declaration.secret, deployment: p.operation }
 		}
-		if state.values.len == before_count && !needs_migration { return raw }
+		if state.values.len == before_count { return raw }
 		if state.values.len > 256 { return error('application_variables_limit') }
 		return json.encode(state)
 	})!

@@ -72,7 +72,8 @@ fn test_credentials_are_imported_once_and_edits_use_managed_file() {
 	defer { os.rmdir_all(root) or {} }
 	os.mkdir_all(os.join_path(root, '.runtime'))!
 	app := app_bundle.ApplicationIdentity{ app_id: '11111111-1111-1111-1111-111111111111' }
-	store := for_application(os.join_path(root, 'vhttpd.toml'), app)!
+	store := Store{ ...for_application(os.join_path(root, 'vhttpd.toml'), app)!,
+		legacy_path: os.join_path(root, '.runtime', 'credentials.json') }
 	mut file := os.open_file(store.legacy_path, 'wx', 0o600)!
 	file.write_string('{"TOKEN":"legacy","COUNT":3}')!
 	file.close()
@@ -96,9 +97,10 @@ fn test_legacy_binding_migrates_without_losing_deployment_overrides() {
 	root := fixture_root() + '-binding'
 	defer { os.rmdir_all(root) or {} }
 	os.mkdir_all(os.join_path(root, '.runtime'))!
-	store := for_application(os.join_path(root, 'vhttpd.toml'), app_bundle.ApplicationIdentity{
+	unscoped := for_application(os.join_path(root, 'vhttpd.toml'), app_bundle.ApplicationIdentity{
 		app_id: '11111111-1111-1111-1111-111111111111'
 	})!
+	store := Store{ ...unscoped, legacy_path: os.join_path(root, '.runtime', 'credentials.json') }
 	mut file := os.open_file(store.legacy_path, 'wx', 0o600)!
 	file.write_string('{"TOKEN":"old","COUNT":3}')!
 	file.close()
@@ -108,10 +110,72 @@ fn test_legacy_binding_migrates_without_losing_deployment_overrides() {
 			'TOKEN': StoredValue{ value: 'deployment', secret: true }
 		} })
 	})!
+	assert unscoped.lookup('COUNT') == none
 	assert store.lookup('TOKEN')? == 'deployment'
 	assert store.lookup('COUNT')? == '3'
 	assert !store.state()!.credentials
 	assert !store.can_import_credentials()!
 	os.rm(store.legacy_path)!
 	assert store.lookup('COUNT')? == '3'
+}
+
+fn test_credential_import_uses_only_the_owning_app_directory() ! {
+	root := fixture_root() + '-scoped-import'
+	defer { os.rmdir_all(root) or {} }
+	wechat := root + '/apps/wechat'
+	meetup := root + '/apps/meetup'
+	for path in [root, wechat, meetup] { os.mkdir_all(path + '/.runtime')! }
+	wechat_manifest := app_meta.initialize(wechat, 'wechat', 'component.toml')!
+	meetup_manifest := app_meta.initialize(meetup, 'meetup', 'component.toml')!
+	config_path := root + '/vhttpd.toml'
+	os.write_file(config_path, 'version = 2\ninclude = ["apps/wechat/component.toml", "apps/meetup/component.toml"]\n')!
+	os.write_file(wechat + '/component.toml', '[engines.wechat]\nkind = "vjsx"\nentry = "main.mjs"\n')!
+	os.write_file(meetup + '/component.toml', '[engines.meetup]\nkind = "vjsx"\nentry = "main.mjs"\n')!
+	for path in [root, wechat] {
+		mut file := os.open_file(path + '/.runtime/credentials.json', 'wx', 0o600)!
+		file.write_string(if path == root { '{"SHARED_FIXTURE":"shared"}' } else { '{"WECHAT_FIXTURE":"owned"}' })!
+		file.close()
+	}
+	meetup_list := Request{app_id: meetup_manifest.id, change: Change{action: 'list'}}
+	assert !apply_for_engine(config_path, 'meetup', meetup_list)!.can_import_credentials
+	mut refused := false
+	apply_for_engine(config_path, 'meetup', Request{
+		...meetup_list
+		change: Change{action: 'import_scoped_credentials'}
+	}) or {
+		assert err.msg() == 'application_variables_unsafe_credentials'
+		refused = true
+		View{}
+	}
+	assert refused
+	assert apply_for_engine(config_path, 'meetup', meetup_list)!.entries.len == 0
+	wechat_view := apply_for_engine(config_path, 'wechat', Request{
+		app_id: wechat_manifest.id
+		change: Change{action: 'import_scoped_credentials'}
+	})!
+	assert wechat_view.scoped_credentials
+	assert wechat_view.entries.map(it.name) == ['WECHAT_FIXTURE']
+	assert wechat_view.entries[0].secret && wechat_view.entries[0].value == ''
+}
+
+fn test_explicit_type_change_keeps_the_saved_value_and_respects_app_declarations() ! {
+	root := fixture_root() + '-classification'
+	defer { os.rmdir_all(root) or {} }
+	base := for_application(root + '/vhttpd.toml', app_bundle.ApplicationIdentity{
+		app_id: '11111111-1111-1111-1111-111111111111'
+	})!
+	store := Store{ ...base, declarations: {'LOCKED': app_meta.Variable{secret: true}} }
+	store.apply(Change{action: 'set', name: 'TOKEN', value: 'fixture', secret: true})!
+	plain := store.apply(Change{action: 'set_with_secret', name: 'TOKEN', keep_value: true})!
+	assert plain.any(it.name == 'TOKEN' && !it.secret && it.value == 'fixture')
+	store.apply(Change{action: 'set', name: 'TOKEN', value: 'fixture', secret: true})!
+	replaced := store.apply(Change{action: 'set_with_secret', name: 'TOKEN', value: 'replacement'})!
+	assert replaced.any(it.name == 'TOKEN' && !it.secret && it.value == 'replacement')
+	store.apply(Change{action: 'set', name: 'LOCKED', value: 'enforced'})!
+	store.apply(Change{action: 'set_with_secret', name: 'LOCKED', keep_value: true}) or {
+		assert err.msg() == 'application_variable_requires_secret'
+		assert store.list()!.any(it.name == 'LOCKED' && it.secret && it.secret_required && it.value == '')
+		return
+	}
+	return error('a declared secret could be downgraded')
 }

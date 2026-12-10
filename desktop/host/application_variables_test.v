@@ -29,7 +29,7 @@ fn test_remote_variable_list_refreshes_stale_runtime_binding() ! {
 		fixture := '#!/bin/sh\ncase "$(cat)" in\n' +
 			'*VHTTPD_PLATFORM*) printf "%s\\n" VHTTPD_PLATFORM:linux-amd64 VHTTPD_ROOT:${base64.encode_str(root)} VHTTPD_RUNTIME:${current}:MC45LjM=: ;;\n' +
 			'*VHTTPD_PROJECT*) printf "%s\\n" VHTTPD_PROJECT:${base64.encode_str(config_path)}:${project_id}:${current} ;;\n' +
-			'*${current}*--workbench-application-variables*) printf \'%s\\n\' \'{"entries":[{"name":"TOKEN","secret":true,"configured":true}]}\' ;;\n' +
+			'*${current}*--workbench-application-variables*) printf \'%s\\n\' \'{"entries":[{"name":"TOKEN","secret":true,"configured":true}],"can_import_credentials":true}\' ;;\n' +
 			'*--workbench-application-variables*) exit 1 ;;\n' +
 			'*base64*) printf "%s\\n" ${config} ;;\n' +
 			'*) exit 1 ;; esac\n'
@@ -54,6 +54,7 @@ fn test_remote_variable_list_refreshes_stale_runtime_binding() ! {
 			application_variables: app_variables.Request{ change: app_variables.Change{ action: 'list' } }
 		})!
 		assert session.state.projects[0].runtime_id == current
+		assert !variables.can_import_credentials
 		assert variables.entries == [app_variables.Entry{ name: 'TOKEN', secret: true, configured: true }]
 	}
 }
