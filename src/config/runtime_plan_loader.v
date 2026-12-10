@@ -572,6 +572,18 @@ fn resolve_v2_config_variables_and_paths(mut cfg V2Config, config_path string) !
 		}
 		cfg.engines[id] = engine
 	}
+	for id, mut relay in cfg.relays {
+		if token := relay.options['token'] {
+			if token.starts_with('\${env.') && token.ends_with('}') {
+				relay.options['token'] = resolve_v2_value_string(token, 'relays.${id}', vars, env_map)!
+				cfg.relays[id] = relay
+			}
+		} else if relay.token.starts_with('\${env.') && relay.token.ends_with('}') {
+			relay.token = resolve_v2_value_string(relay.token, 'relays.${id}', vars, env_map)!
+			cfg.relays[id] = relay
+		}
+	}
+
 	for id, mut adapter in cfg.adapters {
 		adapter.document_root = resolve_v2_path_string(adapter.document_root, base_dir,
 			'adapters.${id}', vars, env_map)!
