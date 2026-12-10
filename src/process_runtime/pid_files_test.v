@@ -30,7 +30,7 @@ fn test_pid_acquisition_preserves_regular_files_and_dangling_symlinks() {
 	path := pid_owner_path()
 	defer { os.rm(path) or {} }
 	mut owner := PidFiles{}
-	for content in ['another process', '${os.getpid()}'] {
+	for content in ['', 'another process', '0', '4294967297', '${os.getpid()}'] {
 		os.write_file(path, content) or { panic(err) }
 		mut rejected := false
 		owner.acquire([path]) or { rejected = true }
@@ -45,6 +45,53 @@ fn test_pid_acquisition_preserves_regular_files_and_dangling_symlinks() {
 	owner.close()
 	assert (os.lstat(path) or { panic(err) }).get_filetype() == .symbolic_link
 	assert !os.exists('${path}.missing')
+}
+
+fn testsuite_begin() {
+	if os.args.len != 3 || os.args[1] != '--pid-file-owner' { return }
+	mut owner := PidFiles{}
+	owner.acquire([os.args[2]]) or { panic(err) }
+	time.sleep(10 * time.second)
+	owner.close()
+	exit(0)
+}
+
+fn test_pid_file_is_recovered_after_forced_termination() {
+	path := pid_owner_path()
+	defer { os.rm(path) or {} }
+	mut child := os.new_process(os.executable())
+	child.set_args(['--pid-file-owner', path])
+	child.run()
+	defer {
+		if child.is_alive() { child.signal_kill() }
+		child.wait()
+		child.close()
+	}
+	pid := child.pid.str()
+	deadline := time.now().add(5 * time.second)
+	for (os.read_file(path) or { '' }) != pid && child.is_alive() && time.now() < deadline {
+		time.sleep(time.millisecond)
+	}
+	assert (os.read_file(path) or { '' }) == pid
+
+	mut rejected := false
+	mut contender := PidFiles{}
+	contender.acquire([path]) or { rejected = true }
+	assert rejected
+	assert (os.read_file(path) or { '' }) == pid
+
+	child.signal_kill()
+	child.wait()
+	assert (os.read_file(path) or { '' }) == pid
+	link := '${path}.link'
+	os.link(path, link) or { panic(err) }
+	defer { os.rm(link) or {} }
+	rejected = false
+	contender.acquire([path]) or { rejected = true }
+	assert rejected
+	assert (os.read_file(link) or { '' }) == pid
+	os.rm(link) or { panic(err) }
+	assert_pid_file_has_one_winner(path)
 }
 
 fn test_failed_pid_batch_rolls_back_only_new_files() {
@@ -110,7 +157,10 @@ fn pid_compete(mut owner PidFiles, path string, gate chan bool, done chan bool) 
 }
 
 fn test_independent_pid_owners_compete_without_overwriting_each_other() {
-	path := pid_owner_path()
+	assert_pid_file_has_one_winner(pid_owner_path())
+}
+
+fn assert_pid_file_has_one_winner(path string) {
 	gate := chan bool{cap: 12}
 	done := chan bool{cap: 12}
 	mut owners := []&PidFiles{}
@@ -123,6 +173,7 @@ fn test_independent_pid_owners_compete_without_overwriting_each_other() {
 	mut winners := 0
 	for _ in 0 .. 12 { if <-done { winners++ } }
 	assert winners == 1
+	assert (os.read_file(path) or { '' }) == os.getpid().str()
 	for mut owner in owners { owner.close() }
 	assert !os.exists(path)
 }

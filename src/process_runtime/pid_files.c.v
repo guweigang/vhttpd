@@ -2,16 +2,22 @@ module process_runtime
 
 $if !windows {
 import os
+import strconv
 import sync
 
+#include <errno.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
 fn C.open(&char, int, ...int) int
 fn C.write(int, voidptr, uint) int
+fn C.pread(int, voidptr, uint, i64) int
 fn C.close(int) int
 fn C.fstat(int, &C.stat) int
+fn C.flock(int, int) int
+fn C.geteuid() u32
 
 __global (
 	g_pid_files PidFiles
@@ -47,8 +53,49 @@ fn (file PidFile) dispose(check_contents bool) {
 	C.close(file.fd)
 }
 
+fn read_pid_file(fd int) !string {
+	mut bytes := [16]u8{}
+	n := C.pread(fd, &bytes[0], bytes.len, 0)
+	if n <= 0 || n >= bytes.len { return error('unreadable or invalid PID') }
+	return bytes[..n].bytestr()
+}
+
+fn remove_stale_pid_file(path string) ! {
+	// O_NONBLOCK also prevents a path replaced with a FIFO from blocking open.
+	fd := C.open(&char(path.str), C.O_RDONLY | C.O_NOFOLLOW | C.O_CLOEXEC | C.O_NONBLOCK)
+	if fd < 0 {
+		if C.errno == C.ENOENT { return }
+		return os.last_error()
+	}
+	defer { C.close(fd) }
+	mut stat := C.stat{}
+	if C.fstat(fd, &stat) != 0 { return os.last_error() }
+	if stat.st_mode & C.S_IFMT != C.S_IFREG || stat.st_uid != C.geteuid() || stat.st_nlink != 1 {
+		return error('expected a regular PID file owned by the current user with one link')
+	}
+	// Serialize recovery on the old inode. After a peer removes it, an
+	// already-open descriptor must never authorize removing its replacement.
+	if C.flock(fd, C.LOCK_EX | C.LOCK_NB) != 0 { return os.last_error() }
+	file := PidFile{path: path, fd: fd, identity: os.Stat{dev: u64(stat.st_dev), inode: u64(stat.st_ino)}}
+	contents := read_pid_file(fd)!
+	text := contents.trim_space()
+	pid := strconv.atoi(text) or { return error('invalid PID') }
+	if pid <= 0 || pid.str() != text { return error('invalid PID') }
+	if C.kill(pid, 0) == 0 { return error('PID ${pid} is still in use') }
+	if C.errno != C.ESRCH { return error('cannot confirm that PID ${pid} has exited: ${os.last_error()}') }
+	if !file.matches() || read_pid_file(fd)! != contents { return error('PID file changed during recovery') }
+	os.rm(path)!
+}
+
 fn create_pid_file(path string) !PidFile {
-	fd := C.open(&char(path.str), C.O_WRONLY | C.O_CREAT | C.O_EXCL | C.O_CLOEXEC, 0o644)
+	flags := C.O_WRONLY | C.O_CREAT | C.O_EXCL | C.O_CLOEXEC
+	mut fd := C.open(&char(path.str), flags, 0o644)
+	if fd < 0 && C.errno == C.EEXIST {
+		remove_stale_pid_file(path) or {
+			return error('cannot acquire PID file ${path}: ${err.msg()}')
+		}
+		fd = C.open(&char(path.str), flags, 0o644)
+	}
 	if fd < 0 { return error('cannot acquire PID file ${path}: ${os.last_error()}') }
 	mut native := C.stat{}
 	if C.fstat(fd, &native) != 0 {
@@ -69,8 +116,8 @@ fn create_pid_file(path string) !PidFile {
 	return file
 }
 
-// Acquire all distinct listener paths as one batch. Failure rolls back only
-// files created by this attempt; existing files (including stale PIDs) survive.
+// Acquire all distinct listener paths as one batch. Rollback removes files
+// published by this attempt. Recovery only removes confirmed stale files.
 pub fn (mut owner PidFiles) acquire(paths []string) ! {
 	owner.mu.@lock()
 	defer { owner.mu.unlock() }
