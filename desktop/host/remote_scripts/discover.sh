@@ -1,7 +1,22 @@
 set -eu
 root="$HOME/.local/share/vhttpd-workbench/instances"
+# Numeric local socket ports only. Reserve IPv4/IPv6 and TCP/UDP alike.
+printf 'VHTTPD_PORTS:'
+for table in /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6; do
+  if [ -r "$table" ]; then
+    awk 'NR > 1 { sub(/^.*:/, "", $2); print $2 }' "$table"
+  fi
+done | sort -u | tr '\n' ' '
+printf '\n'
 count=0
 for target in "$root"/*; do
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    name=${target##*/}
+    case "$name" in
+      [!a-zA-Z0-9]*|*[!a-zA-Z0-9_-]*) ;;
+      *) if [ "${#name}" -le 64 ]; then printf 'VHTTPD_ENVIRONMENT_NAME:%s\n' "$name"; fi ;;
+    esac
+  fi
   [ -d "$target" ] && [ ! -L "$target" ] && [ -f "$target/vhttpd.toml" ] || continue
   count=$((count + 1))
   [ "$count" -le 128 ] || { echo 'VHTTPD_ERROR:远端项目超过 128 个，请缩小管理范围。'; exit 1; }

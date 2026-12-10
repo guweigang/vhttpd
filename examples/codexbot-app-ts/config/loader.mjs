@@ -1,6 +1,13 @@
 import fs from "fs";
 import * as path from "path";
 
+const feishuVariables = {
+  app_id: "FEISHU_APP_ID",
+  app_secret: "FEISHU_APP_SECRET",
+  verification_token: "FEISHU_VERIFICATION_TOKEN",
+  encrypt_key: "FEISHU_ENCRYPT_KEY",
+};
+
 function object(value, field) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`codexbot config: ${field} must be an object`);
@@ -36,7 +43,7 @@ function choice(value, fallback, values, field) {
   return result;
 }
 
-export function loadBotConfig(appEntry) {
+export function loadBotConfig(appEntry, getVar = () => undefined) {
   if (typeof appEntry !== "string" || !path.isAbsolute(appEntry)) {
     throw new Error("codexbot config: an absolute application entry is required");
   }
@@ -101,7 +108,11 @@ export function loadBotConfig(appEntry) {
         spec.approval_policy = choice(spec.approval_policy, defaults.approvalPolicy, ["never", "untrusted", "on-request", "on-failure"], "codex.approval_policy");
         spec.sandbox = choice(spec.sandbox, defaults.sandbox, ["read-only", "workspace-write", "danger-full-access"], "codex.sandbox");
       } else {
-        for (const field of ["app_id", "app_secret", "verification_token", "encrypt_key"]) {
+        for (const [field, variable] of Object.entries(feishuVariables)) {
+          if (name === defaults.defaultFeishuInstance) {
+            const value = getVar(variable);
+            if (value !== undefined) spec[field] = value;
+          }
           if (spec[field] !== undefined && typeof spec[field] !== "string") throw new Error(`codexbot config: feishu.${field} must be a string`);
         }
         if (!!spec.app_id !== !!spec.app_secret) throw new Error("codexbot config: Feishu app_id and app_secret must be configured together");

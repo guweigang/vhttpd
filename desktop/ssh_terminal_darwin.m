@@ -32,7 +32,7 @@ static const NSUInteger VHInputLimit = 256 * 1024;
 @property(nonatomic) BOOL english;
 @end
 
-static VHTerminalWindow *vhTerminal;
+static NSMutableDictionary<NSString *, VHTerminalWindow *> *vhTerminals;
 
 static void vh_reap_terminal(pid_t pid) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -76,6 +76,7 @@ static void vh_reap_terminal(pid_t pid) {
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
+    [self retain];
     [self stopSSH];
     [NSEvent removeMonitor:self.clipboardMonitor];
     self.clipboardMonitor = nil;
@@ -84,10 +85,8 @@ static void vh_reap_terminal(pid_t pid) {
     self.window.delegate = nil;
     self.window.contentView = nil;
     self.web = nil;
-    if (vhTerminal == self) {
-        vhTerminal = nil;
-        [self autorelease];
-    }
+    if (vhTerminals[controlPath] == self) [vhTerminals removeObjectForKey:controlPath];
+    [self autorelease];
 }
 
 - (void)copySelection {
@@ -275,12 +274,13 @@ int vhttpd_ssh_terminal_open(const char *control, const char *host,
                             const char *user, int port, const char *title, int english) {
     NSString *path = [NSString stringWithUTF8String:control];
     if (!path.length) return 0;
-    if (vhTerminal && !vhTerminal->ended && [vhTerminal->controlPath isEqualToString:path]) {
-        [vhTerminal.window makeKeyAndOrderFront:nil];
-        [vhTerminal.web evaluateJavaScript:@"window.focusTerminal?.()" completionHandler:nil];
+    VHTerminalWindow *previous = vhTerminals[path];
+    if (previous && !previous->ended) {
+        [previous.window makeKeyAndOrderFront:nil];
+        [previous.web evaluateJavaScript:@"window.focusTerminal?.()" completionHandler:nil];
         return 1;
     }
-    vhttpd_ssh_terminal_close();
+    [previous.window close];
 
     NSURL *assets = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"ssh-terminal" isDirectory:YES];
     for (NSString *file in @[@"index.html", @"terminal.js", @"ghostty-web.js"]) {
@@ -289,8 +289,9 @@ int vhttpd_ssh_terminal_open(const char *control, const char *host,
         }
     }
 
-    VHTerminalWindow *session = [[VHTerminalWindow alloc] init];
-    vhTerminal = session;
+    if (!vhTerminals) vhTerminals = [[NSMutableDictionary alloc] init];
+    VHTerminalWindow *session = [[[VHTerminalWindow alloc] init] autorelease];
+    vhTerminals[path] = session;
     session.master = -1;
     session->controlPath = [path copy];
     session.english = english != 0;
@@ -332,12 +333,13 @@ int vhttpd_ssh_terminal_open(const char *control, const char *host,
     return 1;
 }
 
-void vhttpd_ssh_terminal_sync(const char *active_control) {
-    if (vhTerminal && ![vhTerminal->controlPath isEqualToString:[NSString stringWithUTF8String:active_control]]) {
-        vhttpd_ssh_terminal_close();
-    }
+void vhttpd_ssh_terminal_disconnect(const char *control) {
+    NSString *path = [NSString stringWithUTF8String:control];
+    if (path.length) [vhTerminals[path].window close];
 }
 
 void vhttpd_ssh_terminal_close(void) {
-    [vhTerminal.window close];
+    for (VHTerminalWindow *terminal in vhTerminals.allValues) [terminal.window close];
+    [vhTerminals release];
+    vhTerminals = nil;
 }

@@ -149,6 +149,7 @@ fn remote_failed_startup_snapshot(profile_id string, instance RemoteInstance, st
 
 pub struct RemoteSnapshot {
 pub:
+	sessions map[string]RemoteSnapshot
 	workspace RuntimeWorkspace
 	admin_url string
 	sequence      u64
@@ -168,6 +169,7 @@ pub enum RemoteAction {
 	connect
 	confirm_host_key
 	disconnect
+	disconnect_host
 	open_admin
 	restart
 	check
@@ -213,6 +215,7 @@ struct RemoteBrowserEndpoint {
 @[heap]
 struct RemoteManager {
 mut:
+	sequence u64
 	workspace RuntimeWorkspace
 	workspace_next_probe i64
 	profile           RemoteProfile
@@ -309,6 +312,15 @@ fn (mut m RemoteManager) connect_with_session(profile RemoteProfile, password st
 		if profile.identity_file != '' { args << ['-i', profile.identity_file] }
 	}
 	if control_path == '' { m.askpass = new_remote_prompts(password, profile.auth_method == 'password')! }
+	mut proxy := SshProxyRoute{}
+	if !can_mux {
+		mut destination := []string{}
+		if profile.ssh_port > 0 { destination << ['-p', profile.ssh_port.str()] }
+		if profile.ssh_user != '' { destination << ['-l', profile.ssh_user] }
+		destination << profile.ssh_host
+		proxy = ssh_proxy_route(m.ssh_executable, destination, profile.ssh_host, profile.ssh_port)!
+		args << proxy.options
+	}
 	args << profile.ssh_host
 	if can_mux {
 		// A mux client with -N exits after creating forwards. Own the forward
@@ -326,7 +338,7 @@ fn (mut m RemoteManager) connect_with_session(profile RemoteProfile, password st
 		mut ssh := os.new_process(m.ssh_executable)
 		ssh.set_args(args)
 		ssh.set_redirect_stdio()
-		if !isnil(m.askpass) { ssh.set_environment(m.askpass.environment()) }
+		if !isnil(m.askpass) { ssh.set_environment(proxy.environment(m.askpass.environment())) }
   $if windows {
    ssh.create_no_window = true
    ssh.set_work_folder(os.dir(os.executable()))
@@ -527,12 +539,32 @@ fn (mut m RemoteManager) tick() {
 }
 
 fn remote_supervise(worker RemoteWorker) {
-	mut manager := &RemoteManager{}
-	mut sequence := u64(0)
+	mut managers := map[string]&RemoteManager{}
+	mut selected := ''
+	defer {
+		for _, mut manager in managers {
+			manager.disconnect()
+			for endpoint in manager.browser_endpoints { mut server := endpoint.server; server.stop() }
+		}
+		worker.done <- true
+	}
 	for {
 		select {
 			command := <-worker.commands {
-				sequence = command.sequence
+				if command.action == .shutdown { return }
+				if command.action == .disconnect_host {
+					for _, mut related in managers {
+						if related.profile.server_id == command.profile.server_id
+							&& related.control_path == command.control_path {
+							related.disconnect()
+						}
+					}
+					continue
+				}
+				selected = command.profile.id
+				mut manager := managers[selected] or { &RemoteManager{} }
+				managers[selected] = manager
+				manager.sequence = command.sequence
 				match command.action {
 					.attach_shared_relay {
 						if !manager.snapshot.connected || manager.snapshot.busy || manager.profile.id != command.profile.id || manager.snapshot.instance.config_path != command.profile.config_path {
@@ -568,21 +600,24 @@ fn remote_supervise(worker RemoteWorker) {
 						manager.restart() or { manager.snapshot = RemoteSnapshot{ ...manager.snapshot, message: err.msg() } }
 					}
 					.check { manager.next_probe = 0 }
-					.shutdown {
-						manager.disconnect()
-						for endpoint in manager.browser_endpoints { mut server := endpoint.server; server.stop() }
-						worker.done <- true
-						return
-					}
+					.shutdown, .disconnect_host {}
 				}
 			}
 			else {
 			}
 		}
-		manager.tick()
-		manager.poll_workspace()
+		mut snapshots := map[string]RemoteSnapshot{}
+		for id, mut manager in managers {
+			manager.tick()
+			manager.poll_workspace()
+			snapshots[id] = RemoteSnapshot{ ...manager.snapshot, profile_id: id, workspace: manager.workspace,
+				sequence: manager.sequence, admin_url: if manager.snapshot.connected && !isnil(manager.proxy) {
+					manager.proxy.origin + '/admin/ui/'
+				} else { '' }}
+		}
+		active := snapshots[selected]
 		select {
-			worker.snapshots <- RemoteSnapshot{ ...manager.snapshot, workspace: manager.workspace, sequence: sequence, admin_url: if manager.snapshot.connected && !isnil(manager.proxy) { manager.proxy.origin + '/admin/ui/' } else { '' } } {
+			worker.snapshots <- RemoteSnapshot{ ...active, sessions: snapshots } {
 			}
 			else {
 			}

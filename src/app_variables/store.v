@@ -19,6 +19,7 @@ pub:
 	name       string
 	value      string
 	secret     bool
+	secret_required bool
 	configured bool
 	required   bool
 }
@@ -27,6 +28,7 @@ pub struct View {
 pub:
 	entries                []Entry
 	can_import_credentials bool
+	scoped_credentials bool
 }
 
 pub struct CopyResponse {
@@ -48,6 +50,7 @@ pub:
 	name   string
 	value  string
 	secret bool
+	keep_value bool
 }
 
 struct StoredValue {
@@ -79,7 +82,7 @@ pub fn apply_for_engine(config_path string, engine_id string, request Request) !
 		request.change
 	}
 	entries := store.apply(change)!
-	return View{ entries: entries, can_import_credentials: store.can_import_credentials()! }
+	return View{ entries: entries, can_import_credentials: store.can_import_credentials()!, scoped_credentials: true }
 }
 
 pub fn copy_for_engine(config_path string, engine_id string, request Request) !string {
@@ -97,9 +100,21 @@ fn request_store(config_path string, engine_id string, request Request) !Store {
 
 fn with_engine_declarations(config_path string, engine_id string, identity app_bundle.ApplicationIdentity) !Store {
 	store := for_application(config_path, identity)!
-	manifest := app_bundle.engine_manifest(config_path, engine_id)!
+	root := app_bundle.engine_source_root(config_path, engine_id)!
+	manifest := app_meta.read(root)!
 	if manifest.id != identity.app_id { return error('application_variables_target_changed') }
-	return Store{ ...store, declarations: manifest.variables }
+	// The environment may contain unrelated apps. Never fall back to its
+	// credentials file for a component with a different owning directory.
+	boundary := os.abs_path(os.dir(config_path))
+	mut directory := root
+	for directory != boundary {
+		if os.is_link(directory) || os.dir(directory) == directory {
+			return Store{ ...store, declarations: manifest.variables }
+		}
+		directory = os.dir(directory)
+	}
+	return Store{ ...store, declarations: manifest.variables,
+		legacy_path: os.join_path(root, '.runtime', 'credentials.json') }
 }
 
 pub fn for_application(config_path string, identity app_bundle.ApplicationIdentity) !Store {
@@ -113,7 +128,6 @@ pub fn for_application(config_path string, identity app_bundle.ApplicationIdenti
 		root:        os.join_path(os.dir(config_file), '.runtime', app_bundle.private_variables_dir,
 			sha256.hexhash(os.file_name(config_file))[..16])
 		key:         key
-		legacy_path: os.join_path(os.dir(config_file), '.runtime', 'credentials.json')
 	}
 }
 
@@ -142,7 +156,7 @@ fn (s Store) state() !StoredState {
 		return err
 	}
 	state := decode_state(entry.value)!
-	if !state.credentials { return state }
+	if !state.credentials || !s.private_credentials_exists() { return state }
 	store.update('apps', s.key, fn [s] (raw string) !string {
 		current := decode_state(raw)!
 		if !current.credentials { return raw }
@@ -201,6 +215,7 @@ pub fn (s Store) list() ![]Entry {
 				declaration.default_value or { '' }
 			}
 			secret:     secret
+			secret_required: declaration.secret
 			configured: name in values || declaration.default_value != none
 			required:   declaration.required
 		}
@@ -218,7 +233,8 @@ pub fn missing_requirements(config_path string, identity app_bundle.ApplicationI
 
 pub fn (s Store) apply(change Change) ![]Entry {
 	if change.action == 'list' { return s.list() }
-	if change.action in ['import_credentials', 'bind_credentials'] {
+	if change.action in ['import_scoped_credentials', 'import_credentials', 'bind_credentials'] {
+		if !s.private_credentials_exists() { return error('application_variables_unsafe_credentials') }
 		mut store := s.open()!
 		store.update('apps', s.key, fn [s] (raw string) !string {
 			state := decode_state(raw)!
@@ -227,14 +243,20 @@ pub fn (s Store) apply(change Change) ![]Entry {
 		})!
 		return s.list()
 	}
-	if !valid_name(change.name) || change.value.len > 8192 || change.action !in ['set', 'delete'] {
+	// Older clients use "set" for value updates and preserve existing secrecy.
+	explicit_type := change.action == 'set_with_secret'
+	if !valid_name(change.name) || change.value.len > 8192
+		|| change.action !in ['set', 'set_with_secret', 'delete'] || (change.keep_value && !explicit_type) {
 		return error('application_variables_invalid_change')
 	}
-	mut store := s.open()!
 	declaration := s.declarations[change.name] or { app_meta.Variable{} }
-	store.update('apps', s.key, fn [s, change, declaration] (raw string) !string {
+	if explicit_type && !change.secret && declaration.secret {
+		return error('application_variable_requires_secret')
+	}
+	mut store := s.open()!
+	store.update('apps', s.key, fn [s, change, declaration, explicit_type] (raw string) !string {
 		mut state := decode_state(raw)!
-		if state.credentials { state = s.import_credentials(state)! }
+		if state.credentials && s.private_credentials_exists() { state = s.import_credentials(state)! }
 		mut values := state.values.clone()
 		if change.action == 'delete' {
 			values.delete(change.name)
@@ -242,8 +264,14 @@ pub fn (s Store) apply(change Change) ![]Entry {
 			if values.len >= 256 && change.name !in values {
 				return error('application_variables_limit')
 			}
-			previous := values[change.name] or { StoredValue{} }
-			values[change.name] = StoredValue{ value: change.value, secret: declaration.secret || change.secret || previous.secret }
+			previous := values[change.name] or {
+				if change.keep_value { return error('application_variable_unavailable') }
+				StoredValue{}
+			}
+			values[change.name] = StoredValue{
+				value: if change.keep_value { previous.value } else { change.value }
+				secret: declaration.secret || change.secret || (!explicit_type && previous.secret)
+			}
 		}
 		return json.encode(StoredState{ ...state, values: values }, escape_unicode: true)
 	})!
@@ -255,6 +283,7 @@ fn decode_legacy(raw string) !map[string]json.Any {
 }
 
 fn (s Store) private_credentials_exists() bool {
+	if s.legacy_path == '' { return false }
 	info := os.lstat(s.legacy_path) or { return false }
 	if info.get_filetype() != .regular || info.size > 1048576 || os.is_link(os.dir(s.legacy_path)) {
 		return false

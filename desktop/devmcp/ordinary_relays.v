@@ -83,7 +83,7 @@ fn (s &Service) queue_ordinary_relay(call RelayCall, local host.Worker, inventor
 	}
 	s.check_management_binding(call)!
 	select {
-		inventory.worker.commands <- host.ServerCommand{ action: .mcp_ordinary_relay, mcp_ordinary_relay: host.McpOrdinaryRelayRequest{ tool: call.tool, target_id: a.target_id, hub_target_id: a.hub_target_id, connection_id: a.connection_id, source_connection_id: a.source_connection_id, relay_id: a.relay_id, name: a.name, mode: if call.tool == 'relay_config_edit_prepare' { 'edit' } else if call.tool == 'relay_agent_control_prepare' {
+		inventory.worker.commands <- host.ServerCommand{ action: .mcp_ordinary_relay, server: inventory.server.server, mcp_ordinary_relay: host.McpOrdinaryRelayRequest{ tool: call.tool, target_id: a.target_id, hub_target_id: a.hub_target_id, connection_id: a.connection_id, source_connection_id: a.source_connection_id, relay_id: a.relay_id, name: a.name, mode: if call.tool == 'relay_config_edit_prepare' { 'edit' } else if call.tool == 'relay_agent_control_prepare' {
 			a.action
 		} else {
 			a.mode

@@ -11,7 +11,7 @@ fn menu_row(action string, title string, enabled bool, shortcut string) ui2.Menu
 
 fn (app &Workshop) can_open_new_project() bool {
 	return !app.creating && if app.environment_id != '' { !app.server_busy && !app.remote_snapshot.busy } else {
-		!app.runtime_busy && app.snapshot.pid == 0 && app.snapshot.phase !in [.starting, .stopping]
+		!app.runtime_busy && !app.restart_after && app.snapshot.sequence >= app.sequence
 	}
 }
 

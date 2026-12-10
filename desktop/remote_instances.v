@@ -3,6 +3,15 @@ module main
 import host
 import ui2
 
+fn (mut app Workshop) restore_remote_session(id string) {
+	if app.remote_snapshot.profile_id != id {
+		app.remote_snapshot = app.remote_sessions[id] or { host.RemoteSnapshot{} }
+	}
+	if app.remote_connected_form.id != id {
+		app.remote_connected_form = app.remote_connected_forms[id] or { host.RemoteProfile{} }
+	}
+}
+
 fn (app &Workshop) remote_form() host.RemoteProfile {
 	mut config_path := ''
 	for profile in app.remote_profiles { if profile.id == app.remote_id { config_path = profile.config_path; break } }
@@ -18,7 +27,13 @@ fn (mut app Workshop) send_remote(action host.RemoteAction) {
 	select {
 		app.remote_worker.commands <- command {
 			app.remote_sequence = next
-			if action == .connect { app.remote_edit_connection = false; app.remote_connected_form = app.remote_form(); app.remote_password = '' }
+			app.remote_snapshot = host.RemoteSnapshot{...app.remote_snapshot, profile_id: app.remote_id, sequence: next}
+			if action == .connect {
+				app.remote_edit_connection = false
+				app.remote_connected_form = command.profile
+				app.remote_connected_forms[command.profile.id] = command.profile
+				app.remote_password = ''
+			}
 			if action == .disconnect {
 				app.remote_password = ''
 				if app.remote_snapshot.host_key.id != '' {
@@ -43,6 +58,7 @@ fn (mut app Workshop) send_remote(action host.RemoteAction) {
 					}
 				}
 			}
+			app.remote_sessions[app.remote_id] = app.remote_snapshot
 		}
 		else {
 			app.remote_message = '操作正在处理，请稍候。'
@@ -113,9 +129,9 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 	}
 	if event == 'remote_start' {
 		if !app.can_start_remote_project() { return true }
-		app.server_created_id = ''
+		app.server_created_ids.delete(app.server_snapshot.server_id)
 		app.server_sequence++
-		app.server_worker.commands <- host.ServerCommand{sequence: app.server_sequence, action: .start, project_id: app.remote_id}
+		app.server_worker.commands <- host.ServerCommand{sequence: app.server_sequence, action: .start, server: app.server_snapshot.server, project_id: app.remote_id}
 		app.server_busy = true
 		app.remote_message = '正在通过 SSH 启动运行环境…'
 		return true
@@ -215,7 +231,7 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 		}
 		'remote_open' {
 			app.remote_message = ''
-			if app.remote_snapshot.connected && app.remote_snapshot.profile_id == app.remote_id { app.send_remote(.open_admin) } else { app.remote_auto_open = true; app.connect_remote_project(app.remote_form()) }
+			if app.remote_snapshot.connected && app.remote_snapshot.profile_id == app.remote_id { app.send_remote(.open_admin) } else { app.remote_auto_open = app.remote_id; app.connect_remote_project(app.remote_form()) }
 		}
 		'remote_check' {
 			app.remote_message = ''

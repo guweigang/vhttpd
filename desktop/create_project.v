@@ -16,7 +16,7 @@ fn (mut app Workshop) show_new_project() {
 		app.show_runtime = true
 		return
 	}
-	if app.snapshot.pid != 0 || app.snapshot.phase in [.starting, .stopping] { return }
+	if !app.can_open_new_project() { return }
 	app.new_project = true
 	app.new_name = 'my-vhttpd'
 	app.new_template = 2
@@ -75,6 +75,7 @@ fn (mut app Workshop) poll_creation() {
 				return
 			}
 			app.projects << result.project
+			app.request_open = false
 			app.selected = app.projects.len - 1
 			app.snapshot = host.Snapshot{}
 			app.show_history = false

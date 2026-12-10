@@ -355,6 +355,17 @@ fn test_discovered_profile_uses_remote_sources_without_local_files() ! {
 	assert profile.config_path == path
 }
 
+fn test_configured_ports_include_stopped_listeners_and_legacy_sites() {
+	mut ports := {2018: true}
+	collect_configured_ports({
+		'/remote/vhttpd.toml': 'version = 2\ninclude = ["app.toml"]\n[listeners.admin]\nport = 2020\n'
+		'/remote/app.toml': '[listeners.web]\nport = 19881\n'
+		'/remote/legacy.toml': '[server]\nport = 18081\n[sites.legacy]\nport = 19981\n'
+	}, mut ports)
+	assert ports.len == 5
+	assert [2018, 2020, 19881, 18081, 19981].all(it in ports)
+}
+
 fn test_process_discovery_and_cache_reconciliation_preserve_project_identity() ! {
 	candidate := running_project_candidate('/remote/a folder', 'vhttpd\x00--config\x00config.toml\x00--admin-token\x00live-token\x00')!
 	assert candidate.path == '/remote/a folder/config.toml' && candidate.token == 'live-token'

@@ -6,7 +6,7 @@ import json2 as json
 fn lifecycle_tool_specs(revision string) []ToolSpec {
 	mut specs := [
 		ToolSpec{ name: 'host_register', description: 'After Workbench confirmation, register a key-authenticated SSH host. No connection is opened. Omit credential_host_id to use local SSH configuration; provide a saved host ID to reuse its key reference. Never accepts passwords or private-key paths. Repeating the exact endpoint and name returns the same host ID.', properties: revision + ',"name":{"type":"string","maxLength":64},"ssh_host":{"type":"string"},"ssh_user":{"type":"string"},"ssh_port":{"type":"integer","minimum":1,"maximum":65535},"credential_host_id":{"type":"string"}', required: '"binding_revision","name","ssh_host"' },
-		ToolSpec{ name: 'host_disconnect', description: 'After Workbench confirmation, disconnect this host SSH control session. Does not stop remote instances. Rejects unfinished operations or another connected host. Repeating a disconnect is safe.', properties: revision + ',"host_id":{"type":"string"}', required: '"binding_revision","host_id"' },
+		ToolSpec{ name: 'host_disconnect', description: 'After Workbench confirmation, disconnect this host SSH control session. Does not stop remote instances. Rejects unfinished operations on that host. Repeating a disconnect is safe.', properties: revision + ',"host_id":{"type":"string"}', required: '"binding_revision","host_id"' },
 		ToolSpec{ name: 'environment_discover', description: 'Refresh environments discovered from managed directories and running processes on the connected saved host. Workbench discovery caches profiles automatically. Returns safe candidate IDs and whether runtime bindings are managed; no paths or credentials. Use environment_adopt_prepare/apply to verify live Admin identity before using an existing environment.', properties: revision + ',"host_id":{"type":"string"}', required: '"binding_revision","host_id"', read_only: true },
 		ToolSpec{ name: 'environment_adopt_prepare', description: 'Preflight an existing discovered environment: pin configuration revision and authenticated Admin boot identity. Requires its Admin API to be running. Does not rewrite config, add ownership markers, restart or convert externally managed instances.', properties: revision + ',"host_id":{"type":"string"},"target_id":{"type":"string"}', required: '"binding_revision","host_id","target_id"' },
 		ToolSpec{ name: 'environment_adopt_apply', description: 'After Workbench confirmation, recheck and persist the verified discovered target. Uses the five-minute preflight plan and returns an operation ID. Poll host_operation_get, then verify business HTTP. Repeating the same current plan is idempotent.', properties: revision + ',"host_id":{"type":"string"},"plan_id":{"type":"string"}', required: '"binding_revision","host_id","plan_id"' },
@@ -59,10 +59,15 @@ fn (s &Service) queue_lifecycle(call RelayCall, inventory ManagementTargets, app
 		return
 	}
 	if call.tool == 'host_operation_get' {
-		found := inventory.server.mcp_host_operations.filter(it.operation_id == a.operation_id && it.generation == a.binding_revision)
-		if found.len != 1 { return error('unknown_host_operation_retry_status') }
-		call.reply <- host.DevelopmentReply{ value: json.encode(found[0]) }
-		return
+		for state in inventory.server_states() {
+			for operation in state.mcp_host_operations {
+				if operation.operation_id == a.operation_id && operation.generation == a.binding_revision {
+					call.reply <- host.DevelopmentReply{value: json.encode(operation)}
+					return
+				}
+			}
+		}
+		return error('unknown_host_operation_retry_status')
 	}
 	mut host_id := a.host_id
 	if call.tool.starts_with('instance_') && !call.tool.ends_with('_apply') {
@@ -72,12 +77,13 @@ fn (s &Service) queue_lifecycle(call RelayCall, inventory ManagementTargets, app
 	}
 	servers := inventory.servers.filter(it.id == host_id)
 	if servers.len != 1 { return error('unknown_host: call targets_list') }
-	if call.tool !in ['host_connect', 'host_disconnect'] && (!inventory.server.connected || inventory.server.server_id != host_id) {
+	state := inventory.server_session(host_id)
+	if call.tool !in ['host_connect', 'host_disconnect'] && (!state.connected || state.server_id != host_id) {
 		return error('connect_registered_host_first')
 	}
 	if call.tool == 'host_disconnect' {
-		if inventory.server.busy || (inventory.server.connected && inventory.server.server_id != host_id) {
-			return error('host_worker_busy_or_wrong_host')
+		if state.busy {
+			return error('host_worker_busy')
 		}
 		if !approve('断开 SSH 主机 → ${servers[0].name}\n只关闭 Workbench 的主机管理连接；远端实例继续运行。') {
 			return error('host_disconnect_denied')
@@ -87,7 +93,7 @@ fn (s &Service) queue_lifecycle(call RelayCall, inventory ManagementTargets, app
 			return error('host_connection_denied')
 		}
 	} else if call.tool.ends_with('_apply') {
-		p := inventory.server.mcp_lifecycle_preview
+		p := state.mcp_lifecycle_preview
 		if p.plan_id != a.plan_id || p.plan_id == '' || p.host_id != host_id || p.generation != a.binding_revision || p.action != call.tool.all_before('_apply').all_after('instance_').replace('environment_', '') {
 			return error('invalid_lifecycle_plan')
 		}

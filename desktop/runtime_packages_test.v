@@ -63,6 +63,10 @@ fn test_runtime_page_defaults_to_current_binding_and_hides_history() ! {
 		root := ui2.screen(workbench_colors.paper, runtime_remote_view(app, width))
 		ui2.validate_element_tree(root)!
 		text := runtime_element_text(root)
+		install := runtime_element(root, 'server_install_container') or { panic('missing download action') }
+		remove := runtime_element(root, 'remove_remote_runtime_old_container') or { panic('missing remove action') }
+		assert install.frame.width < width / 2
+		assert remove.frame.width < width / 2
 		assert text.contains('此环境正在使用')
 		assert !text.contains('升级成功')
 		assert !text.contains('远端连接库已刷新')
@@ -78,6 +82,10 @@ fn test_package_selection_only_changes_the_preview_until_confirmed() {
 	assert app.server_sequence == 0
 	root := ui2.screen(workbench_colors.paper, runtime_remote_view(app, 488))
 	assert runtime_element_action(root, 'server_upgrade')
+	switch_action := runtime_element(root, 'server_upgrade_container') or { panic('missing switch action') }
+	preview := runtime_element(root, 'runtime_switch_preview') or { panic('missing switch preview') }
+	assert switch_action.frame.y >= preview.frame.y + preview.frame.height
+	assert switch_action.frame.x + switch_action.frame.width == 488
 	text := runtime_element_text(root)
 	assert text.contains('当前：vhttpd 0.1.0 · build-old')
 	assert text.contains('目标：vhttpd 0.1.0 · build-new')
@@ -111,11 +119,60 @@ fn test_current_package_is_visible_first_and_creation_feedback_does_not_overlap(
 	root := ui2.screen(workbench_colors.paper, runtime_remote_view(app, 488))
 	library := runtime_element(root, 'workbench_list_installed_packages') or { panic('missing package library') }
 	assert all_focus_targets(library)[0].action == 'server_runtime_choice_old'
-	app.runtime_create_open = true
+	app.handle_server_event('runtime_create_open')
 	app.runtime_form_error = '端口请填写数字'
 	create := ui2.screen(workbench_colors.paper, runtime_remote_view(app, 488))
 	ui2.validate_element_tree(create)!
+	create_library := runtime_element(create, library.id) or { panic('missing shared package library') }
+	assert create_library.frame == library.frame
+	assert runtime_element(create, 'server_upgrade_environment') == none
+	name := runtime_element(create, 'server_instance_name') or { panic('missing name input') }
+	assert name.kind == .text_field && name.enabled && name.frame.y < create_library.frame.y
+	text := runtime_element_text(create)
+	assert text.contains('1. 新建运行环境') && text.contains('3. 配置新运行环境')
+	assert !runtime_element_action(create, 'server_upgrade')
+	assert runtime_element(create, 'remove_remote_runtime_old_container') == none
 	button := runtime_element(create, 'server_create_container') or { panic('missing create action') }
 	feedback := runtime_element(create, 'runtime_operation_error') or { panic('missing error feedback') }
 	assert feedback.frame.y >= button.frame.y + button.frame.height
+}
+
+fn test_runtime_create_prefill_uses_the_target_host_inventory() {
+	mut app := runtime_flow_fixture()
+	app.server_snapshot = host.ServerSnapshot{
+		...app.server_snapshot
+		discovery_revision: 1
+		creation_names: ['my-vhttpd', 'my-vhttpd-2']
+		creation_ports: [2019, 19881, 19882]
+	}
+	app.remote_profiles = [
+		host.RemoteProfile{server_id: 'bullsoft', name: 'my-vhttpd-3', admin_port: 2020},
+		host.RemoteProfile{server_id: 'other', name: 'my-vhttpd-4', admin_port: 2021},
+	]
+	app.open_runtime_create()
+	assert app.server_instance_name == 'my-vhttpd-4'
+	assert app.server_admin_port == '2021'
+	assert app.server_web_port == '19883'
+	app.server_instance_name = 'custom'
+	app.prefill_runtime_create()
+	assert app.server_instance_name == 'custom'
+}
+
+fn test_runtime_creation_reuses_the_package_selection_without_changing_switch_preview() ! {
+	mut app := runtime_flow_fixture()
+	for width in [320.0, 488.0] {
+		root := ui2.screen(workbench_colors.paper, runtime_remote_view(app, width))
+		entry := runtime_element(root, 'runtime_create_open_container') or { panic('missing create entry') }
+		library := runtime_element(root, 'workbench_list_installed_packages') or { panic('missing package library') }
+		assert entry.frame.y + entry.frame.height < library.frame.y
+		assert entry.frame.x + entry.frame.width <= width
+	}
+	app.handle_server_event('server_runtime_choice_new')
+	app.handle_server_event('runtime_create_open')
+	assert app.selected_create_runtime() == 'new'
+	app.handle_server_event('server_runtime_choice_old')
+	assert app.selected_create_runtime() == 'old'
+	app.handle_server_event('runtime_create_back')
+	assert app.selected_upgrade_project() == 'bodytest'
+	assert app.selected_server_runtime() == 'new'
 }

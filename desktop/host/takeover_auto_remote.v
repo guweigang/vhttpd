@@ -18,6 +18,7 @@ pub:
 pub struct AutoTakeoverRemoteRequest {
 pub:
 	action string
+	resources []string
 	id     string
 	target AutoTakeoverTarget
 	reply  chan AutoTakeoverRemoteReply = chan AutoTakeoverRemoteReply{cap: 1}
@@ -35,6 +36,7 @@ struct AutoTakeoverRemotePlan {
 	profile           RemoteProfile
 	changes           []admin_state_store.ConfigFileChange
 	baseline_revision string
+	forward_key string
 }
 
 fn matches_takeover_installation(application RuntimeApplication, binding ApplicationBinding) bool {
@@ -45,7 +47,11 @@ fn matches_takeover_installation(application RuntimeApplication, binding Applica
 }
 
 fn (t AutoTakeoverTarget) request(action string, id string) !AutoTakeoverRemoteReply {
-	r := AutoTakeoverRemoteRequest{ action: action, id: id, target: t }
+	return t.request_with_resources(action, id, [])
+}
+
+fn (t AutoTakeoverTarget) request_with_resources(action string, id string, resources []string) !AutoTakeoverRemoteReply {
+	r := AutoTakeoverRemoteRequest{ action: action, id: id, target: t, resources: resources }
 	select {
 		t.worker.commands <- ServerCommand{ action: .takeover_auto, server: t.server, takeover_auto: r } {
 		}
@@ -82,6 +88,10 @@ fn (mut s ServerSession) auto_takeover_remote(r AutoTakeoverRemoteRequest) !Auto
 		s.takeover_plans.delete(r.id)
 		return AutoTakeoverRemoteReply{}
 	}
+	if r.action == 'database_release' {
+		s.release_takeover_database(r.id)!
+		return AutoTakeoverRemoteReply{}
+	}
 	if r.action == 'restore' {
 		pending := s.takeover_plans[r.id] or { return error('Relay 恢复记录已失效，请检查远端 Admin UI 变更记录。') }
 		mut manager := &RemoteManager{}
@@ -98,8 +108,8 @@ fn (mut s ServerSession) auto_takeover_remote(r AutoTakeoverRemoteRequest) !Auto
 		s.takeover_plans.delete(r.id)
 		return AutoTakeoverRemoteReply{}
 	}
-	if r.action != 'prepare' { return error('未知自动接管操作。') }
-	if s.takeover_plans.len > 0 {
+	if r.action !in ['prepare', 'database_prepare'] { return error('未知自动接管操作。') }
+	if s.takeover_plans.values().any(it.profile.server_id == s.server.id && it.profile.config_path == r.target.binding.config_path) {
 		return error('上次 Relay 准备尚未确认，请先检查其配置状态。')
 	}
 	s.inspect()!
@@ -135,8 +145,16 @@ fn (mut s ServerSession) auto_takeover_remote(r AutoTakeoverRemoteRequest) !Auto
 	// The OS chooses a free loopback port; a later bind race fails the restart
 	// check and restores the original project, rather than picking a public port.
 	port := s.shell("python3 - <<'PY'\nimport socket\ns=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1]); s.close()\nPY\n", 5000)!.trim_space().int()
-	hub := takeover_hub_config(workspace, takeover_link_id(r.target.binding), port, rand.bytes(32)!.hex())!
-	id := 'desktop-takeover-' + new_remote_id()!
+	database := r.action == 'database_prepare'
+	id := (if database { 'desktop-database-' } else { 'desktop-takeover-' }) + new_remote_id()!
+	token := rand.bytes(32)!.hex()
+	hub := if database {
+		if matches.len != 1 || r.resources.len == 0 { return error('无法确认数据库所属的远端安装。') }
+		takeover_database_export(workspace, application_with_bindings(matches[0], apps.apps), r.resources,
+			'desktop_db_' + rand.bytes(12)!.hex(), port, token)!
+	} else {
+		takeover_hub_config(workspace, takeover_link_id(r.target.binding), port, token)!
+	}
 	if hub.changes.len > 0 {
 		takeover_publish(manager, workspace, hub.changes, id) or {
 			// Reconcile ambiguous publish responses before deciding to restore.
@@ -169,6 +187,41 @@ fn (mut s ServerSession) auto_takeover_remote(r AutoTakeoverRemoteRequest) !Auto
 		}
 		s.takeover_forwards[key] = forward
 	}
-	s.takeover_plans[id] = AutoTakeoverRemotePlan{ profile: profile, changes: hub.changes, baseline_revision: takeover_workspace_revision(workspace, []) }
-	return AutoTakeoverRemoteReply{ id: id, relay: SharedRelay{ id: profile.id, name: '自动本地接管', relay_id: hub.relay_id, url: forward.proxy.target.replace('http://', 'ws://') + hub.path, token: hub.token } }
+	s.takeover_plans[id] = AutoTakeoverRemotePlan{ profile: profile, changes: hub.changes, baseline_revision: takeover_workspace_revision(workspace, []), forward_key: if database { key } else { '' } }
+	return AutoTakeoverRemoteReply{ id: id, relay: SharedRelay{ id: profile.id, name: if database { '数据库 Relay' } else { '自动本地接管' }, relay_id: hub.relay_id, url: forward.proxy.target.replace('http://', 'ws://') + hub.path, token: hub.token } }
+}
+
+fn (mut s ServerSession) release_takeover_database(id string) ! {
+	pending := s.takeover_plans[id] or { return error('远端回收记录不在此会话，请在 Admin UI 检查变更记录：' + id) }
+	if pending.forward_key == '' { return error('此配置不属于临时数据库 Relay。') }
+	if mut forward := s.takeover_forwards[pending.forward_key] {
+		close_takeover_transport(mut forward)
+		s.takeover_forwards.delete(pending.forward_key)
+	}
+	if pending.profile.server_id != s.server.id { return error('请重新连接数据库 Relay 所在服务器。') }
+	mut manager := &RemoteManager{}
+	manager.connect_with_session(pending.profile, '', s.session_reference())!
+	defer { close_takeover_transport(mut manager) }
+	workspace := shared_config_workspace(manager, pending.profile.config_path)!
+	mut inverse := []admin_state_store.ConfigFileChange{}
+	for change in pending.changes {
+		files := workspace.files.filter(it.source.path == change.path)
+		if files.len != 1 { return error('数据库 Relay 配置来源已变化：' + id) }
+		current := files[0].value
+		if current == change.original { continue }
+		// The generated configuration is a single appended block. Remove
+		// only that block so other configuration edits can survive cleanup.
+		fragment := change.value[change.original.len..]
+		at := current.index(fragment) or { return error('数据库 Relay 配置已另外编辑，请检查变更记录：' + id) }
+		value := current[..at] + current[at + fragment.len..]
+		inverse << admin_state_store.ConfigFileChange{path: change.path, original: current, value: value}
+	}
+	if inverse.len > 0 {
+		takeover_publish(manager, workspace, inverse, id + '-release')!
+	}
+	instance := shared_config_instance(manager)!
+	if instance.effective_revision != instance.disk_revision {
+		manager.configuration_restart(takeover_workspace_revision(workspace, inverse))!
+	}
+	s.takeover_plans.delete(id)
 }

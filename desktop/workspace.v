@@ -129,6 +129,11 @@ fn (mut app Workshop) handle_workspace_event(event string) bool {
 		return true
 	}
 	match event {
+		'workspace_startup_logs' {
+			if app.environment_id == '' && app.snapshot.phase == .failed {
+				app.open_local_process_logs()
+			}
+		}
 		'workspace_relay_library' {
 			app.open_relay_catalog()
 			app.shared_picker = true
@@ -365,6 +370,11 @@ fn workspace_environment_details(app &Workshop, data host.RuntimeWorkspace, widt
 		rows << detail
 		y = detail.frame.y + detail.frame.height
 	}
+	if !remote && app.snapshot.phase == .failed {
+		action := button('workspace_startup_logs', '查看启动日志', 0, y + 8, 176, false, true)
+		rows << action
+		y = action.frame.y + action.frame.height
+	}
 
 	process := if remote {
 		instance := app.remote_snapshot.instance
@@ -474,6 +484,7 @@ fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width 
    if !remote {
     header_actions << button('workspace_app_deploy_'+application.id,ui_text('部署…'),0,0,76,true,application.identity.app_id != '' && application.identity_error == '' && !app.server_busy && !app.server_snapshot.busy && !app.deployment_running())
     header_actions << button('takeover_open',ui_text('本地接管…'),0,0,76,false,application.engines.any(it.kind == 'vjsx') && !app.removal_busy())
+    header_actions << button('takeover_database_open',ui_text('数据库 Relay…'),0,0,112,false,application.engines.any(it.kind == 'vjsx') && !app.removal_busy())
    }
    header_actions << button('workspace_app_logs_'+application.id,ui_text('日志'),0,0,76,false,true)
    heading := label('workspace_application_name',title,0,0,detail_width,22,workbench_colors.ink)
@@ -712,6 +723,10 @@ fn (mut app Workshop) focus_request_logs() {
 	app.show_shared_relays = false
 	app.show_deployment = false
 	app.close_auxiliary_project_views()
+	app.open_local_process_logs()
+}
+
+fn (mut app Workshop) open_local_process_logs() {
 	app.workspace_page = .logs
 	app.workspace_log_source = 'stdout'
 	app.workspace_log_application = ''

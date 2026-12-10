@@ -108,6 +108,12 @@ fn relay_overview_view(app &Workshop, width f64, remote bool) []ui2.Element {
 		button('workspace_relay_library','从已保存连接选择…',width-184,160,184,false,true),
 		label('relay_overview_hint','运行中的服务与连接状态 · 自动刷新',0,194,width,12,workbench_colors.muted)]
 	mut origin := 232.0
+	if !remote {
+		selected := app.selected_workspace_application(data)
+		rows << button('takeover_database_open', '数据库 Relay…', 0, origin, 152, false,
+			data.applications.any(it.id == selected && it.engines.any(it.kind == 'vjsx')))
+		origin += 54
+	}
 	if app.relay_attach_message != '' && app.relay_attach_target == app.relay_picker_target() {
 		config_status := if remote { app.remote_snapshot.config_status } else { app.snapshot.config_status }
 		running := if remote { app.remote_snapshot.connected } else { app.snapshot.phase == .running }

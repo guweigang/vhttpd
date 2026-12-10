@@ -122,6 +122,7 @@ fn remote_runtime_id_valid(id string) bool {
 
 pub struct ServerSnapshot {
 pub:
+	sessions map[string]ServerSnapshot
 	application_variables ApplicationVariableResult
 	mcp_relay_previews []McpRelayPreview
 	mcp_relay_preview McpRelayPreview
@@ -162,6 +163,8 @@ pub:
 	// Creation remains visible until the UI acknowledges it with inspect.
 	created RemoteProfile
 	projects []RemoteProfile
+	creation_names []string
+	creation_ports []int
 	discovery_revision u64
 	discovery_message string
 }
@@ -174,13 +177,14 @@ pub:
 }
 pub fn new_server_worker() ServerWorker {
 	w := ServerWorker{}
-	spawn server_supervise(w)
+	spawn server_supervise(w, ssh_tool('ssh'))
 	return w
 }
 
 @[heap]
 struct ServerSession {
 mut:
+	sequence u64
  takeover_plans map[string]AutoTakeoverRemotePlan
  takeover_forwards map[string]&RemoteManager
 	ssh_executable string = ssh_tool('ssh')
@@ -221,7 +225,10 @@ mut:
 fn (mut s ServerSession) close() {
  for key in s.takeover_forwards.keys() { mut forward := s.takeover_forwards[key] or { continue }; close_takeover_transport(mut forward) }
  s.takeover_forwards.clear()
- s.takeover_plans.clear()
+ // Keep temporary database cleanup records across reconnects.
+ for id, plan in s.takeover_plans {
+     if plan.forward_key == '' { s.takeover_plans.delete(id) }
+ }
 	if s.pending_deployment.id!='' && s.state.connected { s.discard_deployment() or {} }
 	s.pending_deployment=runtime_upgrade.DeploymentRequest{}
 	s.deployment_fingerprint=''
@@ -261,6 +268,7 @@ fn (mut s ServerSession) connect(server RemoteServer, password string) ! {
 	if server.auth_method == 'key' && server.identity_file != '' && !os.is_file(server.identity_file) { return error('SSH 私钥不存在。') }
 	s.close()
 	s.server = server
+	proxy := ssh_proxy_route(s.ssh_executable, s.destination_args(), server.ssh_host, server.ssh_port)!
 	s.directory = os.join_path($if windows { os.temp_dir() } $else { '/tmp' }, 'vh-host-' + new_remote_id()!)
 	os.mkdir(s.directory, mode: 0o700)!
 	mut args := ['-N', '-T', '-M', '-S', s.directory + '/control', '-o', 'ControlPersist=no',
@@ -274,6 +282,7 @@ fn (mut s ServerSession) connect(server RemoteServer, password string) ! {
 		args << ['-o', 'BatchMode=no', '-o', 'PasswordAuthentication=no', '-o', 'KbdInteractiveAuthentication=no']
 		if server.identity_file != '' { args << ['-i', server.identity_file] }
 	}
+	args << proxy.options
 	s.prompts = new_remote_prompt_session(password, server.auth_method == 'password', os.user_os() == 'windows')!
  $if windows { s.windows_ticket = register_windows_session(server, s.prompts)! }
 	args << s.destination_args()
@@ -282,7 +291,7 @@ fn (mut s ServerSession) connect(server RemoteServer, password string) ! {
 	s.process.set_args(args)
 	s.process.set_redirect_stdio()
  $if windows { s.process.create_no_window = true }
-	s.process.set_environment(s.prompts.environment())
+	s.process.set_environment(proxy.environment(s.prompts.environment()))
  $if windows { s.process.set_work_folder(os.dir(os.executable())) }
 	s.process.run()
 	s.diagnostics = ''
@@ -486,18 +495,55 @@ fn validate_remote_archive(path string, platform string, job RuntimeJob) ! {
 	if types.split_into_lines().any(it.len > 0 && it[0] !in [u8(`-`), `d`]) { return error('运行包包含链接或特殊文件，无法安装。') }
 }
 
-fn server_supervise(w ServerWorker) {
-	mut s := &ServerSession{job: w.job}
-	mut sequence := u64(0)
-	defer { s.clear_mcp_downloads() }
+fn (command ServerCommand) session_id() string {
+	if command.server.id != '' { return command.server.id }
+	return match command.action {
+		.mcp_lifecycle { command.mcp_lifecycle.server.id }
+		.mcp_package { command.mcp_package.host_id }
+		.mcp_inspect { command.mcp_inspect.server_id }
+		.mcp_shared_config { command.mcp_shared_config.server_id }
+		.mcp_runtime_upgrade { command.mcp_runtime_upgrade.server_id }
+		.mcp_release { command.mcp_release.server_id }
+		else { '' }
+	}
+}
+
+fn (mut s ServerSession) session_snapshot(id string) ServerSnapshot {
+	return ServerSnapshot{...s.state, server_id: id, sequence: s.sequence,
+		mcp_host_operations: s.mcp_host_operations.clone(), mcp_package_preview: s.mcp_package_plan.preview,
+		mcp_package_operations: s.mcp_package_operations.clone(), mcp_relay_operations: s.mcp_relay_operations.clone(),
+		mcp_relay_catalog_serial: s.mcp_relay_catalog_serial}
+}
+
+fn server_supervise(w ServerWorker, ssh_executable string) {
+	mut sessions := map[string]&ServerSession{}
+	mut global_session := &ServerSession{job: w.job}
+	mut selected := ''
+	defer {
+		for _, mut session in sessions { session.close() }
+		global_session.clear_mcp_downloads()
+		global_session.close()
+		w.done <- true
+	}
 	for {
 		select {
 			command := <-w.commands {
+				if command.action == .shutdown { return }
+				id := command.session_id()
+				mut s := global_session
+				if id != '' {
+					s = sessions[id] or { &ServerSession{job: w.job, server: command.server, ssh_executable: ssh_executable} }
+					sessions[id] = s
+					selected = id
+				}
 				if command.action == .mcp_ordinary_relay {
 					s.handle_ordinary_relay(command.mcp_ordinary_relay, w)
 					continue
 				}
 				if command.action == .mcp_package {
+					if id != '' && command.mcp_package.tool == 'runtime_install_prepare' {
+						s.mcp_package_artifacts = global_session.mcp_package_artifacts.clone()
+					}
 					s.handle_mcp_package(command.mcp_package, w)
 					continue
 				}
@@ -571,8 +617,9 @@ fn server_supervise(w ServerWorker) {
 					command.relay_probe_reply <- result
 					continue
 				}
-				sequence = command.sequence
-				s.state = ServerSnapshot{...s.state, sequence: command.sequence}
+				sequence := if command.sequence > 0 { command.sequence } else { s.sequence }
+				s.sequence = sequence
+				s.state = ServerSnapshot{...s.state, sequence: sequence, server_id: id}
 				if command.action == .start { s.state = ServerSnapshot{ ...s.state, created: RemoteProfile{} } }
 				if command.action in [.relay_load, .relay_save, .relay_delete, .install, .create, .start, .upgrade, .inspect, .prepare_deploy, .deploy, .discard_deploy, .uninstall_application, .remove_environment, .remove_runtime] {
 					s.state = ServerSnapshot{...s.state, busy: true}
@@ -636,7 +683,7 @@ fn server_supervise(w ServerWorker) {
 					}
 					.create { s.create(command) or { failure = err.msg() } }
 					.start { s.start_project(command) or { failure = err.msg() } }
-					.shutdown { s.clear_mcp_downloads(); s.close(); w.done <- true; return }
+					.shutdown {}
 				}
 				if failure != '' { s.state = ServerSnapshot{...s.state, server_id: s.server.id, error: true, busy: false, message: failure} }
 				if command.action in [.prepare_deploy, .deploy] {
@@ -649,10 +696,16 @@ fn server_supervise(w ServerWorker) {
 			}
 			else {}
 		}
-		s.tick()
-		s.tick_mcp_connect()
-		s.state = ServerSnapshot{...s.state, sequence: sequence, mcp_host_operations: s.mcp_host_operations.clone(), mcp_package_preview: s.mcp_package_plan.preview, mcp_package_operations: s.mcp_package_operations.clone(), mcp_relay_operations: s.mcp_relay_operations.clone(), mcp_relay_catalog_serial: s.mcp_relay_catalog_serial}
-		select { w.snapshots <- s.state {} else {} }
+		mut snapshots := map[string]ServerSnapshot{}
+		for id, mut session in sessions {
+			session.tick()
+			session.tick_mcp_connect()
+			snapshots[id] = session.session_snapshot(id)
+		}
+		// Local/global MCP operations retain their own state.
+		snapshots[''] = global_session.session_snapshot('')
+		foreground := snapshots[selected]
+		select { w.snapshots <- ServerSnapshot{...foreground, sessions: snapshots} {} else {} }
 		time.sleep(80 * time.millisecond)
 	}
 }

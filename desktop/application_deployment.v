@@ -6,7 +6,7 @@ import ui2
 fn (mut app Workshop) deployment_command(action host.ServerAction) {
 	if app.deployment_local < 0 || app.deployment_local >= app.projects.len { return }
 	next := app.server_sequence + 1
-	command := host.ServerCommand{ sequence: next, action: action, project_id: app.deployment_remote, local_project: app.projects[app.deployment_local], deployment_id: app.server_snapshot.deployment_preview.id }
+	command := host.ServerCommand{ sequence: next, action: action, server: app.server_snapshot.server, project_id: app.deployment_remote, local_project: app.projects[app.deployment_local], deployment_id: app.server_snapshot.deployment_preview.id }
 	select {
 		app.server_worker.commands <- command {
 			app.server_sequence = next

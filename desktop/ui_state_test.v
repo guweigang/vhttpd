@@ -1,6 +1,7 @@
 module main
 
 import host
+import app_bundle
 import app_variables
 import math
 import os
@@ -943,10 +944,14 @@ fn test_remote_runtime_selection_is_explicit_and_does_not_rebind_instances() ! {
 	app.handle_server_event('server_runtime_choice_legacy')
 	assert app.selected_server_runtime() == 'legacy'
 	app.server_worker = host.ServerWorker{}
+	app.open_runtime_create()
+	app.handle_server_event('server_runtime_choice_' + app.server_snapshot.runtimes[1].id)
 	app.server_command(.create, '')
 	command := <-app.server_worker.commands
-	assert command.runtime_id == 'legacy'
+	assert command.runtime_id == app.server_snapshot.runtimes[1].id
 	app.server_busy = false
+	app.handle_server_event('runtime_create_back')
+	assert app.selected_server_runtime() == 'legacy'
 	app.server_runtime_selection = 'missing'
 	assert app.selected_server_runtime() == ''
 	for width in [360.0, 700.0] { ui2.validate_element_tree(ui2.screen(workbench_colors.paper, runtime_remote_view(app, width)))! }
@@ -1244,6 +1249,8 @@ fn test_variable_list_omits_secret_values_and_preserves_selection() ! {
 		entries: [
 			app_variables.Entry{name: 'VISIBLE', value: 'normal', configured: true},
 			app_variables.Entry{name: 'TOKEN', value: 'private-fixture', secret: true, configured: true},
+			app_variables.Entry{name: 'EMPTY', configured: true},
+			app_variables.Entry{name: 'MISSING', secret: true},
 		]
 	}}
 	root := ui2.screen(workbench_colors.paper, application_variables_view(&app, 488))
@@ -1267,8 +1274,18 @@ fn test_variable_list_omits_secret_values_and_preserves_selection() ! {
 		rows := application_variables_view(&app, width)
 		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, rows))!
 		assert rows.any(it.id == 'application_variables_subtitle')
-		assert rows.filter(it.id == 'application_variable_value')[0].text == ''
+		field := rows.filter(it.id == 'application_variable_value')[0]
+		assert field.text == ''
+		assert field.placeholder == '密钥已设置（值已隐藏）'
 	}
+	assert app.variable_editor.value_placeholder(true) == ''
+	app.variable_editor.value = 'replacement'
+	assert app.variable_editor.value_placeholder(false) == ''
+	assert app.handle_application_variable_event('application_variable_pick_EMPTY')
+	assert app.variable_editor.value_placeholder(false) == '空值'
+	assert app.variable_editor.value_placeholder(true) == ''
+	assert app.handle_application_variable_event('application_variable_pick_MISSING')
+	assert app.variable_editor.value_placeholder(false) == '变量值'
 }
 
 fn test_long_variable_list_has_a_taller_viewport_and_visible_scroll_hint() ! {
@@ -1291,6 +1308,35 @@ fn test_long_variable_list_has_a_taller_viewport_and_visible_scroll_hint() ! {
 			assert form.frame.y > panel.frame.y + panel.frame.height
 		}
 	}
+}
+
+fn test_disabling_secret_sends_an_explicit_type_change_without_clearing_the_value() ! {
+	mut app := Workshop{
+		workspace_page: .variables
+		environment_id: 'remote'
+		server_snapshot: host.ServerSnapshot{server_id: 'remote', connected: true}
+		variable_editor: ApplicationVariableEditor{
+			application: host.RuntimeApplication{
+				identity: app_bundle.ApplicationIdentity{app_id: 'fixture'}
+				engines: [host.ApplicationItem{id: 'app', kind: 'vjsx'}]
+			}
+			entries: [app_variables.Entry{name: 'TOKEN', secret: true, configured: true}]
+		}
+	}
+	assert app.handle_application_variable_event('application_variable_pick_TOKEN')
+	assert app.handle_application_variable_event('application_variable_secret')
+	assert app.handle_application_variable_event('application_variable_save')
+	command := <-app.server_worker.commands
+	assert command.application_variables.change == app_variables.Change{
+		action: 'set_with_secret'
+		name: 'TOKEN'
+		keep_value: true
+	}
+	app.receive_application_variables(host.ApplicationVariableResult{
+		sequence: command.sequence
+		view: app_variables.View{entries: [app_variables.Entry{name: 'TOKEN', configured: true, value: 'retained'}]}
+	})
+	assert !app.variable_editor.secret && app.variable_editor.value == 'retained'
 }
 
 fn test_sidebar_reveals_restored_and_appended_environments_without_resetting_manual_scroll() ! {
@@ -1490,11 +1536,32 @@ fn test_arrowing_runtime_list_never_stops_the_running_process() {
 	workbench_physical_key(ui2.KeyEvent{code: .down})
 	assert app.keyboard_navigation_focus == ui2.list_row_action(sidebar_environments_id, 'project_1')
 	assert app.selected == 0 && app.snapshot.pid == 123 && app.snapshot.phase == .running
-	assert app.sequence == 0 && app.pending_project == -1
+	assert app.sequence == 0
 	select {
 		_ := <-app.worker.commands { assert false, 'arrow navigation dispatched a lifecycle command' }
 		else {}
 	}
+}
+
+fn test_selecting_another_local_environment_only_selects_its_manager() {
+	first := host.Project{name: 'A', config_path: '/fixture/a.toml'}
+	second := host.Project{name: 'B', config_path: '/fixture/b.toml'}
+	mut app := Workshop{
+		projects: [first, second]
+		snapshot: host.Snapshot{phase: .running, pid: 123, project: first.config_path}
+		local_processes: {first.config_path: host.Phase.running}
+	}
+	app.choose_project(1)
+	assert app.selected == 1
+	command := <-app.worker.commands
+	assert command.action == .select_project && command.project == second
+	select {
+		_ := <-app.worker.commands { assert false, 'switch dispatched an extra command' }
+		else {}
+	}
+	config, _, _, _ := app.sidebar_environment_list(ui2.rect(0, 0, 220, 300))
+	assert config.items[0].description.contains(ui_text('运行中'))
+	assert !app.can_change_default_runtime()
 }
 
 fn test_standalone_trailing_button_grows_left_and_preserves_full_title() ! {
@@ -1539,4 +1606,62 @@ fn test_cjk_wrapping_does_not_orphan_closing_punctuation() ! {
 		assert !wrapped.text.split('\n').any(it == punctuation)
 		for line in wrapped.text.split('\n') { assert workbench_label_width(line, style) <= width }
 	}
+}
+
+fn test_switching_hosts_restores_their_own_ssh_and_runtime_views() {
+	first := host.RemoteServer{id: 'first', name: 'first'}
+	second := host.RemoteServer{id: 'second', name: 'second'}
+	first_profile := host.RemoteProfile{id: 'first-runtime', server_id: first.id}
+	second_profile := host.RemoteProfile{id: 'second-runtime', server_id: second.id}
+	mut app := Workshop{
+		remote_servers: [first, second]
+		remote_profiles: [first_profile, second_profile]
+	}
+	app.select_remote_profile(first_profile)
+	first_ssh := host.ServerSnapshot{server: first, server_id: first.id, connected: true, control_path: '/fixture/first', sequence: 1}
+	second_ssh := host.ServerSnapshot{server: second, server_id: second.id, connected: true, control_path: '/fixture/second', sequence: 2}
+	app.server_snapshot = app.receive_server_sessions(host.ServerSnapshot{sessions: {
+		first.id: first_ssh
+		second.id: second_ssh
+	}}) or { panic('Selected host is missing') }
+	app.receive_remote_sessions(host.RemoteSnapshot{sessions: {
+		first_profile.id: host.RemoteSnapshot{profile_id: first_profile.id, connected: true, sequence: 3}
+		second_profile.id: host.RemoteSnapshot{profile_id: second_profile.id, connected: true, sequence: 4}
+	}})
+	assert app.server_snapshot.server_id == first.id && app.server_snapshot.connected
+	assert app.remote_snapshot.profile_id == first_profile.id && app.remote_snapshot.connected
+
+	app.select_remote_profile(second_profile)
+	assert app.server_snapshot.server_id == second.id && app.server_snapshot.connected
+	assert app.remote_snapshot.profile_id == second_profile.id && app.remote_snapshot.connected
+
+	app.select_remote_profile(first_profile)
+	select {
+		_ := <-app.server_worker.commands { assert false, 'Page selection queued a host action' }
+		else {}
+	}
+	select {
+		_ := <-app.remote_worker.commands { assert false, 'Page selection queued a runtime action' }
+		else {}
+	}
+	app.server_snapshot = app.receive_server_sessions(host.ServerSnapshot{sessions: {
+		first.id: first_ssh
+		second.id: host.ServerSnapshot{server_id: second.id, sequence: 5}
+	}}) or { panic('Background disconnect replaced the selected host') }
+	app.receive_remote_sessions(host.RemoteSnapshot{profile_id: second_profile.id, sequence: 6})
+	assert app.server_snapshot.server_id == first.id && app.server_snapshot.connected
+	assert app.remote_snapshot.profile_id == first_profile.id && app.remote_snapshot.connected
+	assert !app.server_sessions[second.id].connected
+	assert !app.remote_sessions[second_profile.id].connected
+	mut cleanup_seen := false
+	select {
+		action := <-app.remote_worker.commands {
+			assert action.action == .disconnect_host
+			assert action.profile.server_id == second.id
+			assert action.control_path == second_ssh.control_path
+			cleanup_seen = true
+		}
+		else {}
+	}
+	assert cleanup_seen
 }

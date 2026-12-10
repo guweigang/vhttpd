@@ -631,3 +631,37 @@ fn test_load_runtime_plan_file_compiles_wordpress_paseo_admin_stack_example() {
 	assert !plan.pipelines.any(it.id == 'woocommerce.checkout-page')
 	assert !plan.pipelines.any(it.id == 'woocommerce.account-page')
 }
+
+
+fn test_v2_relay_token_resolves_environment_and_rejects_missing_variables() ! {
+	key := 'VHTTPD_TEST_RELAY_TOKEN_LOAD_PLAN'
+	previous := os.getenv_opt(key)
+	defer {
+		if value := previous {
+			os.setenv(key, value, true)
+		} else {
+			os.unsetenv(key)
+		}
+	}
+	os.setenv(key, 'isolated-relay-test-token', true)
+	text := 'version = 2
+[relays.edge]
+mode = "agent"
+carrier = "websocket"
+url = "ws://127.0.0.1:19898/relay"
+node_id = "edge"
+autostart = true
+token = "\${env.VHTTPD_TEST_RELAY_TOKEN_LOAD_PLAN}"
+'
+	plan := load_runtime_plan_text(text, '')!
+	assert plan.relays['edge'].options.strings['token'] == 'isolated-relay-test-token'
+	assert plan.relays['edge'].options.bools['autostart']
+	os.unsetenv(key)
+	if _ := load_runtime_plan_text(text, '') {
+		assert false, 'Expected a missing Relay Token environment variable to fail validation'
+	} else {
+		assert err.msg().contains(key)
+	}
+	fallback := load_runtime_plan_text(text.replace(key, key + ':-fixture-fallback'), '')!
+	assert fallback.relays['edge'].options.strings['token'] == 'fixture-fallback'
+}

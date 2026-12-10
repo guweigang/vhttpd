@@ -12,7 +12,7 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 				app.launch()
 			}
 		}
-		'takeover_open' {
+		'takeover_open', 'takeover_database_open' {
 			if app.environment_id != '' || app.selected < 0 || app.selected >= app.projects.len {
 				return true
 			}
@@ -46,6 +46,9 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 			targets := app.takeover_targets()
 			if targets.len == 1 {
 				app.takeover_binding_id = targets[0].key()
+			} else if app.snapshot.database_relay_installation != '' {
+				owned_targets := targets.filter(it.binding.installation_id == app.snapshot.database_relay_installation)
+				if owned_targets.len == 1 { app.takeover_binding_id = owned_targets[0].key() }
 			} else if app.snapshot.takeover_status.active {
 				owned_targets := targets.filter(it.binding.installation_id == app.snapshot.takeover_status.installation_id && it.binding.app_id == app.snapshot.takeover_status.application_id)
 				if owned_targets.len == 1 { app.takeover_binding_id = owned_targets[0].key() }
@@ -58,10 +61,12 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 				}
 			}
 			app.show_takeover = true
+			app.show_database_relay = event == 'takeover_database_open'
 			app.notice = ''
 		}
 		'takeover_close' {
 			app.show_takeover = false
+			app.show_database_relay = false
 			app.show_relay_monitor = false
 		}
 		'takeover_monitor', 'takeover_monitor_all' { app.show_relay_monitor = true }
@@ -86,11 +91,13 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 				}
 			}
 		}
-		'takeover_start', 'takeover_stop', 'takeover_status', 'takeover_prepare' {
+		'takeover_start', 'takeover_stop', 'takeover_status', 'takeover_prepare', 'takeover_database_start', 'takeover_database_stop' {
 			action := match event {
 				'takeover_start' { host.Action.takeover_auto_start }
 				'takeover_stop' { host.Action.takeover_stop }
 				'takeover_prepare' { host.Action.takeover_prepare }
+				'takeover_database_start' { host.Action.database_relay_start }
+				'takeover_database_stop' { host.Action.database_relay_stop }
 				else { host.Action.takeover_status }
 			}
 			target := app.selected_takeover_target()
@@ -98,7 +105,7 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 				app.notice = '应用选择或身份已变化，请返回应用详情重新打开本地接管。'
 				return true
 			}
-			if event in ['takeover_start', 'takeover_prepare'] && target.binding.installation_id == '' {
+			if event in ['takeover_start', 'takeover_prepare', 'takeover_database_start'] && target.binding.installation_id == '' {
 				app.notice = '请先关联当前应用的远端安装，再配置或开启接管。'
 				return true
 			}
@@ -107,18 +114,21 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 				return true
 			}
             servers := app.remote_servers.filter(it.id == target.binding.server_id)
-            if event == 'takeover_start' && (servers.len != 1 || !app.server_snapshot.connected || app.server_snapshot.server_id != target.binding.server_id) {
-                app.notice = '请先在「连接与服务器」连接目标主机，再回来开启接管；无需配置 Relay。'
+            if event in ['takeover_start', 'takeover_database_start'] && (servers.len != 1 || !app.server_snapshot.connected || app.server_snapshot.server_id != target.binding.server_id) {
+                app.notice = '请先在「连接与服务器」连接目标主机。'
                 return true
             }
 			open_app_id := target.open_app_id
-            automatic := if servers.len == 1 { host.AutoTakeoverTarget{worker:app.server_worker,server:servers[0],binding:target.binding,open_app_id:open_app_id} } else {host.AutoTakeoverTarget{}}
+            automatic := if servers.len == 1 { host.AutoTakeoverTarget{worker:app.server_worker,server:servers[0],binding:target.binding,open_app_id:if event == 'takeover_database_start' { '' } else { open_app_id }} } else {host.AutoTakeoverTarget{}}
 			next := app.sequence + 1
 			select {
 			app.worker.commands <- host.Command{ action: action, sequence: next, project: app.projects[app.selected], binary: app.binary, auto_takeover: automatic, takeover: host.TakeoverSelection{ application_id: target.binding.app_id, installation_id: target.binding.installation_id, component: target.binding.component, local_engine_id: target.local_engine, relay_id: app.takeover_relay.trim_space(), open_app_id: open_app_id, accounts: [app.takeover_account.trim_space()] } } {
 					app.sequence = next
                     app.notice = ''
-                    if event == 'takeover_start' { app.takeover_auto_sequence = next; app.takeover_progress = '正在准备自动接管…' }
+                    if event in ['takeover_start', 'takeover_stop', 'takeover_database_start', 'takeover_database_stop'] {
+						app.takeover_auto_sequence = next
+						app.takeover_progress = if event.ends_with('stop') { '正在结束并回收本次 Relay…' } else { '正在准备 Relay…' }
+					}
 				}
 				else {
 					app.notice = '工作台正在处理操作，请稍后重试。'
@@ -143,7 +153,7 @@ fn takeover_view(app &Workshop, width f64) []ui2.Element {
 	busy := app.takeover_auto_sequence > 0 || app.snapshot.sequence < app.sequence
  can_start := !busy && app.snapshot.phase !in [.starting,.stopping] && !status.active && status.local_in_flight == 0
 		&& target.open_app_id != '' && app.takeover_account.trim_space() != ''
-		&& context_valid && target.binding.installation_id != ''
+		&& context_valid && target.binding.installation_id != '' && app.snapshot.database_relay_installation == ''
 	mut elements := [
 		label('takeover_title', '远端调试 / 本地接管', 0, 26, width - 120, 24, workbench_colors.ink),
 		back_button('takeover_close', '返回应用', width - 100, 26, 100, !busy),
@@ -206,6 +216,10 @@ fn takeover_view(app &Workshop, width f64) []ui2.Element {
 	}
 	elements << label('takeover_open_app_id', open_app_label, 0, 378, width, 12, workbench_colors.muted)
 
+	if app.show_database_relay {
+		elements = database_relay_elements(app, target, app.snapshot.takeover_status, context_valid, busy, width)
+	}
+
 	targets := app.takeover_targets()
 	scope_offset := if targets.len == 1 { 176.0 } else { 272.0 }
 	mut scoped := []ui2.Element{}
@@ -257,7 +271,7 @@ fn takeover_view(app &Workshop, width f64) []ui2.Element {
 	}
 	elements = scoped.clone()
 
-	if !ready {
+	if !ready && !app.show_database_relay {
 		mut shifted := []ui2.Element{}
 		for element in elements {
 			shifted << if element.frame.y >= (148.0 + scope_offset) {
@@ -302,4 +316,38 @@ fn (app &Workshop) selected_takeover_target() host.TakeoverApplicationTarget {
 
 fn takeover_matches_target(status host.TakeoverStatus, target host.TakeoverApplicationTarget) bool {
 	return target.binding.installation_id != '' && status.application_id == target.binding.app_id && status.installation_id == target.binding.installation_id
+}
+
+fn database_relay_elements(app &Workshop, target host.TakeoverApplicationTarget, status host.TakeoverStatus, valid bool, busy bool, width f64) []ui2.Element {
+	installation := app.snapshot.database_relay_installation
+	opened := installation != ''
+	owned := opened && installation == target.binding.installation_id
+	temporary := app.snapshot.database_relay_takeover
+	return [
+		label('database_relay_title', '数据库 Relay', 0, 26, width - 120, 24, workbench_colors.ink),
+		back_button('takeover_close', '返回', width - 100, 26, 100, !busy),
+		ui2.label('database_relay_intro', '通过 SSH，把当前应用的 MySQL 绑定到所选远端安装。开启期间可读写远端数据，启停会短暂重启两端运行环境。', ui2.rect(0, 82, width, 54), ui2.TextStyle{size: 12, color: workbench_colors.muted, lines: 3}),
+		state_notice('database_relay_state', if busy { '正在处理' } else if owned && temporary {
+			'由本地接管管理'
+		} else if owned {
+			'数据库 Relay 已创建'
+		} else if opened {
+			'其他应用已创建数据库 Relay'
+		} else {
+			'数据库 Relay 未开启'
+		}, if busy { app.takeover_progress } else if app.notice != '' { app.notice } else if owned && temporary {
+			'结束本地接管即可关闭数据库 Relay。'
+		} else if opened && !owned {
+			'请选择打开该连接的应用和远端安装。'
+		} else {
+			'关闭时恢复原本的本地数据库绑定。'
+		}, ui2.rect(0, 148, width, 100), 'info'),
+		button(if opened { 'takeover_database_stop' } else { 'takeover_database_start' },
+			if opened { '关闭数据库 Relay' } else { '开启数据库 Relay' }, 0, 264, 184, true,
+			valid && !busy && target.binding.installation_id != '' && if opened {
+				owned && (!temporary || !status.active)
+			} else {
+				!status.active && app.snapshot.phase !in [.starting, .stopping]
+			}),
+	]
 }

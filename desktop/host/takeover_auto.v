@@ -11,6 +11,7 @@ fn (mut m Manager) auto_takeover_start(command Command, progress chan string) ! 
 		return error('所选应用已变化，请重新打开接管。')
 	}
 	selection := command.takeover
+	if m.database_relay.id != '' { return error('请先关闭当前数据库 Relay。') }
 	validate_takeover_application_selection(m.project.config_path, selection)!
 	if m.takeover_status.active || m.takeover_status.local_in_flight > 0 || m.phase in [
 		.starting,
@@ -25,6 +26,7 @@ fn (mut m Manager) auto_takeover_start(command Command, progress chan string) ! 
 	if t.binding.application_identity_mismatch(selection) {
 		return error('远端安装目标已变化。')
 	}
+	resources := takeover_database_resources(m.project.config_path, selection.local_engine_id)!
 	m.auto_takeover_progress(progress, '正在检查本地运行环境和应用身份…')
 	if isnil(m.process) {
 		m.start(m.project, command.binary)!
@@ -43,6 +45,10 @@ fn (mut m Manager) auto_takeover_start(command Command, progress chan string) ! 
 		return error(reason + '；本次远端配置已恢复。')
 	}
 	t.request('commit', link.id) or { return error('两端配置已生效，但服务器连接已断开。请重连后重试；未开启接管。') }
+	if resources.len > 0 {
+		m.auto_takeover_progress(progress, '正在建立 MySQL Relay 并检查远端数据库连接…')
+		m.start_managed_database(command, resources, true)!
+	}
 	prepared := TakeoverSelection{ ...selection, relay_id: link.relay.relay_id }
 	m.takeover_selection = prepared
 	m.auto_takeover_progress(progress, '两端配置已生效，正在确认 Relay 连接和指定账号接管…')
@@ -59,12 +65,21 @@ fn (mut m Manager) auto_takeover_start(command Command, progress chan string) ! 
 		break
 	}
 	if !connected {
-		return error('两端配置已生效，Relay 连接尚未确认。请检查 SSH 连接后重试；无需重新填写 Relay。')
+		m.close_managed_database(true)!
+		return error('接管 Relay 连接尚未确认，请检查 SSH 连接后重试。')
 	}
 	if m.takeover_status.active {
+		m.close_managed_database(true)!
 		return error('此连接已有接管租约，请先确认并结束原接管。')
 	}
-	m.control_takeover('start', prepared) or { return error('Relay 已就绪，账号接管未确认。请检查应用认证标识和接管状态后重试；配置已保留，无需重复设置。') }
+	m.control_takeover('start', prepared) or {
+		// A lost response may still mean an active lease. Reconcile
+		// before switching away from the database that lease will use.
+		m.control_takeover('status', prepared) or { return error('接管状态待确认，请检查连接。数据库 Relay 仍保持连接。') }
+		if m.takeover_status.active { return }
+		m.close_managed_database(true)!
+		return error('账号接管未开启。')
+	}
 }
 
 fn (b ApplicationBinding) application_identity_mismatch(s TakeoverSelection) bool {
@@ -88,6 +103,11 @@ fn (mut m Manager) auto_takeover_local(relay SharedRelay, engine string, binary 
 	}
 	root := m.project.config_path
 	bundle := takeover_local_config(root, relay, engine)!
+	m.apply_takeover_local(bundle, binary)!
+}
+
+fn (mut m Manager) apply_takeover_local(bundle SharedRelayChangeset, binary string) ! {
+	root := bundle.config_path
 	if bundle.files.len == 0 { return }
 	mut changes := []admin_state_store.ConfigFileChange{}
 	for file in bundle.files {
@@ -155,4 +175,46 @@ fn (mut m Manager) auto_takeover_local(relay SharedRelay, engine string, binary 
 	m.start(project, binary) or { return error('原配置已恢复，本地启动仍失败，请查看日志。') }
 	m.installation_ready() or { return error('原配置已恢复，本地仍未就绪，请查看日志。') }
 	return error('本地配置启动失败，已恢复原配置并重新启动。')
+}
+
+fn (mut m Manager) database_relay_start(command Command, progress chan string) ! {
+	selection := command.takeover
+	if command.project.config_path != m.project.config_path || command.auto_takeover.binding.application_identity_mismatch(selection) {
+		return error('所选应用或远端安装已变化。')
+	}
+	validate_takeover_application_selection(m.project.config_path, selection)!
+	if m.database_relay.id != '' || m.takeover_status.active || m.takeover_status.local_in_flight > 0 || m.phase in [.starting, .stopping] {
+		return error('请先结束当前 Relay 操作。')
+	}
+	resources := takeover_database_resources(m.project.config_path, selection.local_engine_id)!
+	if resources.len == 0 { return error('所选应用未声明可转发的 MySQL 资源。') }
+	m.auto_takeover_progress(progress, '正在建立数据库 Relay，远端和本地环境将重启…')
+	if isnil(m.process) {
+		m.start(m.project, command.binary)!
+		m.installation_ready()!
+	}
+	m.refresh_config_status()
+	if m.config_status.state != .effective { return error('请先让本地配置生效。') }
+	m.start_managed_database(command, resources, false)!
+}
+
+fn (mut m Manager) stop_takeover_and_database(selection TakeoverSelection) ! {
+	if m.database_relay.id == '' {
+		m.control_takeover('stop', selection)!
+		return
+	}
+	if !m.database_relay.with_takeover || m.database_relay.target.binding.application_identity_mismatch(selection) {
+		return error('数据库 Relay 归属其他操作。')
+	}
+	if !m.takeover_status.known { m.control_takeover('status', selection)! }
+	if m.takeover_status.active { m.control_takeover('stop', selection)! }
+	deadline := time.ticks() + 12000
+	for m.takeover_status.local_in_flight > 0 && time.ticks() < deadline {
+		time.sleep(250 * time.millisecond)
+		m.control_takeover('status', selection)!
+	}
+	if m.takeover_status.local_in_flight > 0 {
+		return error('本地请求仍在收尾，数据库 Relay 将在处理完毕后关闭。')
+	}
+	m.close_managed_database(true)!
 }

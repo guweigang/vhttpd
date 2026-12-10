@@ -42,7 +42,7 @@ mut:
 	development_relay_id             string
 	development_relay_url            string
 	development_remote_hub           host.McpHubTarget
-	development_relay_catalog_serial u64
+	development_relay_catalog_serials map[string]u64
 	development_runtime_generation   u64
 	development_pending              bool
 	development_results              chan DevelopmentConnectionResult = chan DevelopmentConnectionResult{cap: 1}
@@ -93,13 +93,14 @@ mut:
 	show_servers bool
 	server_sequence u64
 	remote_server_id string
-	remote_auto_open bool
+	remote_auto_open string
 	remote_edit_connection bool
 	remote_edit_return_id string
 	remote_instances_return_to_servers bool
 	remote_servers []host.RemoteServer
 	server_worker host.ServerWorker
 	server_snapshot host.ServerSnapshot
+	server_sessions map[string]host.ServerSnapshot
 	server_monitor ServerMonitor
 	server_busy bool
 	runtime_server_id string
@@ -115,12 +116,14 @@ mut:
 	runtime_downloads []host.RuntimeDownload
 	runtime_catalog_job host.RuntimeJob
 	runtime_catalog_results chan RuntimeCatalogResult = chan RuntimeCatalogResult{cap: 1}
-	server_instance_name string = 'hello-vjsx'
-	server_web_port string = '19881'
-	server_admin_port string = '2018'
+	server_instance_name string
+	server_web_port string
+	server_admin_port string
 	server_upgrade_project string
 	runtime_history_open bool
 	runtime_create_open bool
+	runtime_create_needs_defaults bool
+	runtime_create_selection string
 	runtime_operation_sequence u64
 	runtime_operation_server string
 	runtime_operation_install bool
@@ -128,13 +131,14 @@ mut:
 	runtime_upgrade_before []string
 	server_runtime_selection string
 	server_template int = 2
-	server_created_id string
-	server_discovery_revision u64
+	server_created_ids map[string]string
 	remote_pending_connect string
 	remote_sequence u64
 	show_remote bool
 	remote_worker host.RemoteWorker
 	remote_connected_form host.RemoteProfile
+	remote_sessions map[string]host.RemoteSnapshot
+	remote_connected_forms map[string]host.RemoteProfile
 	remote_snapshot host.RemoteSnapshot
 	remote_profiles_error string
 	remote_profiles []host.RemoteProfile
@@ -150,6 +154,7 @@ mut:
 	remote_token string
 	remote_message string
 	config_statuses      map[string]host.ConfigStatus
+	local_processes      map[string]host.Phase
 	projects             []host.Project
 	selected             int
 	binary               string
@@ -168,7 +173,6 @@ mut:
 	snapshot             host.Snapshot
 	notice               string
 	request_open         bool
-	pending_project      int = -1
 	restart_after        bool
 	worker_started       bool
 	refresh_stop         chan bool = chan bool{cap: 1}
@@ -194,6 +198,7 @@ mut:
 	new_error            string
 	creation_results     chan CreationResult = chan CreationResult{cap: 1}
 	show_takeover bool
+	show_database_relay bool
 	show_relay_monitor bool
 	takeover_auto_sequence u64
  takeover_progress string
@@ -243,6 +248,15 @@ mut:
 const workshop = &Workshop{}
 
 fn main() {
+	$if !windows {
+		if os.args.len == 4 && os.args[1] == '--ssh-http-connect' {
+			host.run_ssh_http_connect(os.args[2], os.args[3].int()) or {
+				eprintln(err.msg())
+				exit(1)
+			}
+			exit(0)
+		}
+	}
 	if os.args.len == 2 && os.args[1] == '--version' && os.getenv('VHTTPD_SSH_ASKPASS') != '1' {
 		println('vhttpd workbench ' + desktop_version)
 		return
@@ -305,6 +319,10 @@ fn main() {
 		}
 		return
 	}
+	mut runtime_environment_error := ''
+	host.load_local_runtime_environment(host.workbench_data_dir()) or {
+		runtime_environment_error = err.msg()
+	}
 	mut app := unsafe { workshop }
 	app.owner_pid = os.getpid()
 	initialize_language()
@@ -349,6 +367,9 @@ fn main() {
 	app.worker_started = true
 	$if !linux {
 		if app.projects.len > 0 { app.select_current() }
+	}
+	if runtime_environment_error != '' {
+		app.notice = runtime_environment_error
 	}
 	C.atexit(cleanup)
 	$if windows {
@@ -428,6 +449,14 @@ fn cleanup() {
 		else {
 		}
 	}
+	app.worker.commands <- host.Command{ action: .shutdown }
+	select {
+		_ := <-app.worker.done {
+		}
+		240 * time.second {
+			eprintln('工作台退出收尾超时，请检查本次实例。')
+		}
+	}
 	app.server_worker.commands <- host.ServerCommand{action: .shutdown}
 	select {
 		_ := <-app.server_worker.done {
@@ -435,14 +464,7 @@ fn cleanup() {
 		5 * time.second {
 		}
 	}
-	app.worker.commands <- host.Command{ action: .shutdown }
-	select {
-		_ := <-app.worker.done {
-		}
-		10 * time.second {
-			eprintln('工作台退出收尾超时，请检查本次实例。')
-		}
-	}
+
 }
 
 fn poll_worker() {
@@ -460,15 +482,13 @@ fn poll_worker() {
  select { progress := <-app.worker.takeover_progress { app.takeover_progress = progress } else {} }
 	select {
 		status := <-app.remote_worker.snapshots {
-			if status.sequence >= app.remote_sequence && app.remote_pending_connect == '' {
-				app.remote_snapshot = status
-			}
+			app.receive_remote_sessions(status)
 		}
 		else {
 		}
 	}
-	if app.remote_auto_open && app.remote_snapshot.connected && !app.remote_snapshot.busy && app.remote_snapshot.profile_id == app.remote_id {
-		app.remote_auto_open = false
+	if app.remote_auto_open != '' && app.remote_auto_open == app.remote_id && app.remote_snapshot.connected && !app.remote_snapshot.busy && app.remote_snapshot.profile_id == app.remote_id {
+		app.remote_auto_open = ''
 		app.send_remote(.open_admin)
 	}
 	app.poll_runtime()
@@ -495,6 +515,7 @@ fn poll_worker() {
 			if s.sequence < app.sequence {
 				return
 			}
+			app.local_processes = s.local_processes.clone()
 			if s.project != '' {
 				if !app.projects.any(it.config_path == s.project) {
 					if !isnil(app.development_service) && app.development_service.selection().source_workspace && app.development_service.selection().project.config_path == s.project {
@@ -511,7 +532,7 @@ fn poll_worker() {
 				}
 				app.config_statuses[s.project] = s.config_status
 			}
-			if s.log_focus_serial > app.snapshot.log_focus_serial {
+			if s.project == app.snapshot.project && s.log_focus_serial > app.snapshot.log_focus_serial {
 				app.focus_request_logs()
 				app.show_details = false
 				app.show_history = false
@@ -525,21 +546,30 @@ fn poll_worker() {
                 app.takeover_auto_sequence = 0
                 app.takeover_progress = ''
                 app.takeover_relay = s.takeover_relay_id
-                app.notice = if s.takeover_status.active { '' } else { s.message }
+                app.notice = if s.takeover_status.active && !app.show_database_relay { '' } else { s.message }
             }
 			if app.shared_use_pending {
 				app.shared_message = s.message
 				app.shared_use_pending = false
 			}
-			if app.pending_project >= 0 && s.pid == 0 && s.phase !in [.starting, .stopping] {
-				index := app.pending_project
-				app.pending_project = -1
-				app.activate_project(index)
-			}
 			app.continue_lifecycle(s)
 		}
 		else {
 		}
+	}
+}
+
+fn (mut app Workshop) receive_remote_sessions(update host.RemoteSnapshot) {
+	if update.sessions.len > 0 {
+		for id, status in update.sessions {
+			if status.sequence >= app.remote_sessions[id].sequence { app.remote_sessions[id] = status }
+		}
+	} else if update.profile_id != '' && update.sequence >= app.remote_sessions[update.profile_id].sequence {
+		app.remote_sessions[update.profile_id] = update
+	}
+	if app.remote_pending_connect != '' { return }
+	if status := app.remote_sessions[app.remote_id] {
+		if app.remote_snapshot.profile_id != app.remote_id || status.sequence >= app.remote_snapshot.sequence { app.remote_snapshot = status }
 	}
 }
 
@@ -692,6 +722,7 @@ fn handle_event(event string) {
 			'new', 'empty_new' {
 				if app.environment_id == '' { 'new_name' } else { 'server_instance_name' }
 			}
+			'runtime_create_open' { 'server_instance_name' }
 			'server_new' { 'server_name' }
 			'remote_new', 'remote_edit' { 'remote_name' }
 			'remote_edit_cancel' { 'remote_edit' }
@@ -899,17 +930,14 @@ fn handle_event(event string) {
 		}
 		'import', 'empty_import' { app.import_project() }
 		'binary' {
-			if app.runtime_busy || app.snapshot.pid != 0 || app.snapshot.phase in [
-				.starting,
-				.stopping,
-			] {
+			if !app.can_change_default_runtime() {
 				return
 			}
 			files := ui2.open_file_dialog(
 				title:     ui_text('选择 vhttpd 可执行文件')
 				directory: os.dir(app.binary)
 			)
-			if files.len > 0 && app.snapshot.pid == 0 && !app.runtime_busy {
+			if files.len > 0 && app.can_change_default_runtime() {
 				app.inspect_binary(os.real_path(files[0]), true)
 			}
 		}
@@ -963,6 +991,7 @@ fn handle_event(event string) {
 
 fn (mut app Workshop) activate_project(index int) {
 	if index < 0 || index >= app.projects.len { return }
+	app.request_open = false
 	app.show_details = false
 	app.show_config_diff = false
 	app.show_rollback = false
@@ -978,30 +1007,15 @@ fn (mut app Workshop) activate_project(index int) {
 }
 
 fn (mut app Workshop) choose_project(index int) {
+	if app.new_project || app.restart_after || index < 0 || index >= app.projects.len { return }
 	app.set_environment('')
-	if app.new_project || index < 0 || index >= app.projects.len { return }
-	if index == app.selected && app.pending_project < 0 { return }
-	app.request_open = false
-	app.restart_after = false
-	if app.snapshot.pid > 0 || app.snapshot.phase in [.starting, .stopping] {
-		app.pending_project = index
-		app.notice = '正在停止当前实例，随后切换到 ${app.projects[index].name}…'
-		if app.snapshot.phase != .stopping {
-			app.send(.stop)
-			app.snapshot = host.Snapshot{ ...app.snapshot, phase: .stopping }
-		}
-	} else {
-		app.pending_project = -1
-		app.activate_project(index)
-	}
+	if index == app.selected { return }
+	app.activate_project(index)
 }
 
 fn (mut app Workshop) import_project() {
 	if app.new_project { return }
-	if app.snapshot.pid != 0 || app.snapshot.phase in [.starting, .stopping] {
-		app.notice = '请先停止实例，再导入和切换项目。'
-		return
-	}
+	if app.restart_after || app.snapshot.sequence < app.sequence { return }
 	files := ui2.open_file_dialog(
 		title:   ui_text('选择 vhttpd TOML 配置')
 		filters: [ui2.FileDialogFilter{
@@ -1027,10 +1041,8 @@ fn (mut app Workshop) import_project() {
 	}
 	for i, existing in app.projects {
 		if existing.config_path == project.config_path {
-			app.selected = i
-			app.snapshot = host.Snapshot{}
+			app.activate_project(i)
 			app.notice = '该项目已经登记，已选中。'
-			app.select_current()
 			return
 		}
 	}
@@ -1041,10 +1053,8 @@ fn (mut app Workshop) import_project() {
 		return
 	}
 	app.projects = next
-	app.selected = next.len - 1
-	app.snapshot = host.Snapshot{}
+	app.activate_project(next.len - 1)
 	app.notice = '项目已导入，配置文件未修改。'
-	app.select_current()
 }
 
 fn workbench_detail_font() string {

@@ -103,6 +103,10 @@ fn (app &Workshop) environment_version_label() string {
 }
 
 fn (mut app Workshop) set_environment(id string) {
+	if id != app.environment_id {
+		app.runtime_create_open = false
+		app.runtime_create_selection = ''
+	}
 	app.workspace_server_return_id = ''
 	app.remote_edit_return_id = ''
 	app.remote_instances_return_to_servers = false
@@ -112,6 +116,7 @@ fn (mut app Workshop) set_environment(id string) {
 	app.component_deploy_connection_open = false
 	app.show_component_install = false
 	app.environment_id = id
+	app.restore_server_session(if id.starts_with('profile:') { '' } else { id })
 	app.reset_workspace()
 	app.runtime_server_id = if id.starts_with('profile:') { '' } else { id }
 	app.show_runtime_downloads = false
@@ -125,6 +130,7 @@ fn (mut app Workshop) select_remote_profile(p host.RemoteProfile) {
 }
 
 fn (mut app Workshop) load_remote_profile_form(p host.RemoteProfile) {
+	app.restore_remote_session(p.id)
 	app.remote_edit_connection = false
 	app.remote_edit_return_id = ''
 	app.remote_id = p.id
@@ -168,6 +174,8 @@ fn (mut app Workshop) open_environment_projects(id string) {
 			mut selected_profile := profiles[0]
 			for profile in profiles { if profile.id == preferred { selected_profile = profile; break } }
 			app.select_remote_profile(selected_profile)
+		} else {
+			app.restore_remote_session('')
 		}
 	}
 }
@@ -232,7 +240,7 @@ fn (mut app Workshop) handle_environment_event(event string) bool {
 	}
 	if app.environment_id != '' && event in ['new', 'empty_new', 'remote_create_project'] {
 		app.open_environment_runtime()
-		app.runtime_create_open = true
+		app.open_runtime_create()
 		return true
 	}
 	if app.environment_id != '' && event in ['import', 'empty_import'] {

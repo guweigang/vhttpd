@@ -68,7 +68,7 @@ fn (mut app Workshop) poll_runtime_catalog() {
 }
 
 fn (app &Workshop) can_start_local_runtime_download() bool {
-	return !app.runtime_busy && app.snapshot.pid == 0 && app.snapshot.phase !in [.starting, .stopping]
+	return app.can_change_default_runtime()
 }
 
 fn (mut app Workshop) start_local_runtime_download(tag string) {

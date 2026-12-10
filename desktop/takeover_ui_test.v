@@ -162,3 +162,26 @@ fn test_auto_takeover_can_start_stopped_environment_without_manual_relay_input()
  assert !menu_button_enabled(busy,'takeover_close')
  assert takeover_test_text(busy).contains('正在准备自动接管')
 }
+
+fn test_database_relay_has_direct_entry_and_can_be_managed_without_a_takeover_account() ! {
+	previous := os.getenv_opt('VHTTPD_DESKTOP_DATA_DIR')
+	mut app, root, bindings := takeover_test_fixture()!
+	defer { restore_takeover_fixture(root, previous) }
+	os.write_file(root + '/data/application-bindings.json', json.encode([bindings[0]]))!
+	for width in [488.0, 708.0] {
+		overview := ui2.screen(workbench_colors.paper, relay_overview_view(&app, width, false))
+		ui2.validate_element_tree(overview)!
+		assert menu_button_enabled(overview, 'takeover_database_open')
+	}
+	assert app.handle_takeover_event('takeover_database_open')
+	assert app.show_takeover && app.show_database_relay
+	assert app.takeover_account == ''
+	page := ui2.screen(workbench_colors.paper, takeover_view(&app, 488))
+	ui2.validate_element_tree(page)!
+	assert menu_button_enabled(page, 'takeover_database_start')
+	assert !takeover_test_has_id(page, 'takeover_account')
+	app.snapshot = host.Snapshot{ ...app.snapshot, phase: .running, database_relay_installation: bindings[0].installation_id }
+	active := ui2.screen(workbench_colors.paper, takeover_view(&app, 488))
+	ui2.validate_element_tree(active)!
+	assert menu_button_enabled(active, 'takeover_database_stop')
+}

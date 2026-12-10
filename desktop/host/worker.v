@@ -6,6 +6,8 @@ import os
 pub enum Action {
 	attach_shared_relay
  takeover_auto_start
+ database_relay_start
+ database_relay_stop
  uninstall_application
  remove_environment
  remove_runtime
@@ -72,8 +74,22 @@ pub fn new_worker() Worker {
 	return w
 }
 
+fn local_processes(managers map[string]&Manager) map[string]Phase {
+	mut processes := map[string]Phase{}
+	for path, manager in managers {
+		if !isnil(manager.process) { processes[path] = manager.phase }
+	}
+	return processes
+}
+
+fn shutdown_local_manager(mut manager Manager) {
+	manager.shutdown()
+	manager.close_managed_database(false) or { eprintln(err.msg()) }
+}
+
 fn supervise(w Worker) {
 	mut manager := new_persistent_manager()
+	mut managers := map[string]&Manager{}
 	mut development := DevelopmentState{}
 	mut notice := ''
 	mut sequence := u64(0)
@@ -92,7 +108,24 @@ fn supervise(w Worker) {
 				req.reply <- DevelopmentReply{value: value}
 			}
 			call := <-w.development {
-				call.reply <- development.execute(mut manager, call)
+				if call.tool == '_runtime_package_select' && local_processes(managers).len > 0 {
+					call.reply <- DevelopmentReply{error: true, value: 'stop_local_runtime_before_package_selection'}
+					continue
+				}
+				previous := manager.project.config_path
+				result := development.execute(mut manager, call)
+				current := manager.project.config_path
+				if previous != current {
+					managers.delete(previous)
+					if current != '' {
+						if existing := managers[current] {
+							manager = existing
+						} else {
+							managers[current] = manager
+						}
+					}
+				}
+				call.reply <- result
 			}
 			command := <-w.commands {
 				sequence = command.sequence
@@ -109,13 +142,38 @@ fn supervise(w Worker) {
                         notice = ''
                         manager.auto_takeover_start(command,w.takeover_progress) or {notice=err.msg()}
                     }
+                    .database_relay_start {
+                        notice = ''
+                        manager.database_relay_start(command,w.takeover_progress) or {notice=err.msg()}
+                    }
+                    .database_relay_stop {
+                        notice = ''
+                        if manager.database_relay.id == '' {
+                            notice = '当前环境没有 Workbench 创建的数据库 Relay。'
+                        } else if manager.database_relay.target.binding.application_identity_mismatch(command.takeover) {
+                            notice = '此数据库 Relay 属于其他应用安装。'
+                        } else if manager.database_relay.with_takeover && !isnil(manager.process) && manager.takeover_selection.relay_id != '' {
+                            manager.stop_takeover_and_database(manager.takeover_selection) or {notice=err.msg()}
+                        } else {
+                            manager.close_managed_database(!isnil(manager.process)) or {notice=err.msg()}
+                        }
+                    }
                     .uninstall_application, .remove_environment, .remove_runtime {
                         notice = ''
                         target := manager.project.config_path
                         match command.action {
                          .uninstall_application {manager.uninstall_application(command.component_id, command.target_installation_id, command.binary) or {notice=err.msg()}}
-                         .remove_environment {manager.remove_environment(command.registry, command.project.config_path) or {notice=err.msg()}}
-                         .remove_runtime {manager.remove_runtime(command.version_id, os.executable(), '') or {notice=err.msg()}}
+                         .remove_environment {
+                             manager.remove_environment(command.registry, command.project.config_path) or {notice=err.msg()}
+                             if manager.project.config_path == '' { managers.delete(target) }
+                         }
+                         .remove_runtime {
+                             if local_processes(managers).len > 0 {
+                                 notice = '请先停止本机运行环境，再整理运行包。'
+                             } else {
+                                 manager.remove_runtime(command.version_id, os.executable(), '') or {notice=err.msg()}
+                             }
+                         }
                          else {}
                         }
                         component_result = OperationResult{sequence:command.sequence,action:command.action.str(),target:target,error:notice != '',message:if notice != '' {notice} else {manager.message}}
@@ -132,11 +190,22 @@ fn supervise(w Worker) {
                     }
 					.select_project {
 						notice = ''
-						manager.select_project(command.project) or { notice = err.msg() }
+						component_result = OperationResult{}
+						path := command.project.config_path
+						manager = managers[path] or { new_persistent_manager() }
+						if manager.project != command.project && isnil(manager.process) {
+							manager.select_project(command.project) or { notice = err.msg() }
+						}
+						if path != '' { managers[path] = manager }
 					}
 					.start {
 						notice = ''
+						path := command.project.config_path
+						if manager.project.config_path != path {
+							manager = managers[path] or { new_persistent_manager() }
+						}
 						manager.start(command.project, command.binary) or { notice = err.msg() }
+						if path != '' { managers[path] = manager }
 					}
 					.open_config {
 						notice = ''
@@ -153,7 +222,11 @@ fn supervise(w Worker) {
                     .takeover_start, .takeover_stop, .takeover_status {
                         notice = ''
                         action := if command.action == .takeover_start {'start'} else if command.action == .takeover_stop {'stop'} else {'status'}
-                        manager.control_takeover(action,command.takeover) or {notice=err.msg()}
+                        if action == 'stop' {
+                            manager.stop_takeover_and_database(command.takeover) or {notice=err.msg()}
+                        } else {
+                            manager.control_takeover(action,command.takeover) or {notice=err.msg()}
+                        }
                     }
                     .takeover_prepare {
                         notice = ''
@@ -172,8 +245,8 @@ fn supervise(w Worker) {
 						manager.restore_config_rollback(command.rollback_id) or { notice = err.msg() }
 					}
 					.check_config { manager.refresh_config_status() }
-					.stop { manager.stop() }
-					.force_stop { manager.force_stop() }
+					.stop { notice = ''; manager.stop() }
+					.force_stop { notice = ''; manager.force_stop() }
 					.clear_logs { manager.clear_logs() }
 					.show_all_logs { manager.log_filter = '' }
 					.open_admin {
@@ -183,7 +256,14 @@ fn supervise(w Worker) {
 						}
 					}
 					.shutdown {
-						manager.shutdown()
+						mut pending := []thread{}
+						for path, mut background in managers {
+							if path != manager.project.config_path {
+								pending << spawn shutdown_local_manager(mut background)
+							}
+						}
+						shutdown_local_manager(mut manager)
+						pending.wait()
 						w.done <- true
 						return
 					}
@@ -193,9 +273,16 @@ fn supervise(w Worker) {
 			}
 		}
 		manager.tick()
+		manager.poll_managed_database()
+		for path, mut background in managers {
+			if path != manager.project.config_path {
+				if !isnil(background.process) { background.tick() }
+				background.poll_managed_database()
+			}
+		}
 		s := manager.snapshot()
 		message := if notice != '' { notice } else { s.message }
-		snapshot := Snapshot{ ...s, sequence: sequence, message: message, component_result:component_result }
+		snapshot := Snapshot{ ...s, sequence: sequence, message: message, component_result:component_result, local_processes: local_processes(managers) }
 		select {
 			w.snapshots <- snapshot {
 			}
