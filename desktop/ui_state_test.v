@@ -1,6 +1,7 @@
 module main
 
 import host
+import app_bundle
 import app_variables
 import math
 import os
@@ -1248,6 +1249,8 @@ fn test_variable_list_omits_secret_values_and_preserves_selection() ! {
 		entries: [
 			app_variables.Entry{name: 'VISIBLE', value: 'normal', configured: true},
 			app_variables.Entry{name: 'TOKEN', value: 'private-fixture', secret: true, configured: true},
+			app_variables.Entry{name: 'EMPTY', configured: true},
+			app_variables.Entry{name: 'MISSING', secret: true},
 		]
 	}}
 	root := ui2.screen(workbench_colors.paper, application_variables_view(&app, 488))
@@ -1271,8 +1274,18 @@ fn test_variable_list_omits_secret_values_and_preserves_selection() ! {
 		rows := application_variables_view(&app, width)
 		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, rows))!
 		assert rows.any(it.id == 'application_variables_subtitle')
-		assert rows.filter(it.id == 'application_variable_value')[0].text == ''
+		field := rows.filter(it.id == 'application_variable_value')[0]
+		assert field.text == ''
+		assert field.placeholder == '密钥已设置（值已隐藏）'
 	}
+	assert app.variable_editor.value_placeholder(true) == ''
+	app.variable_editor.value = 'replacement'
+	assert app.variable_editor.value_placeholder(false) == ''
+	assert app.handle_application_variable_event('application_variable_pick_EMPTY')
+	assert app.variable_editor.value_placeholder(false) == '空值'
+	assert app.variable_editor.value_placeholder(true) == ''
+	assert app.handle_application_variable_event('application_variable_pick_MISSING')
+	assert app.variable_editor.value_placeholder(false) == '变量值'
 }
 
 fn test_long_variable_list_has_a_taller_viewport_and_visible_scroll_hint() ! {
@@ -1295,6 +1308,35 @@ fn test_long_variable_list_has_a_taller_viewport_and_visible_scroll_hint() ! {
 			assert form.frame.y > panel.frame.y + panel.frame.height
 		}
 	}
+}
+
+fn test_disabling_secret_sends_an_explicit_type_change_without_clearing_the_value() ! {
+	mut app := Workshop{
+		workspace_page: .variables
+		environment_id: 'remote'
+		server_snapshot: host.ServerSnapshot{server_id: 'remote', connected: true}
+		variable_editor: ApplicationVariableEditor{
+			application: host.RuntimeApplication{
+				identity: app_bundle.ApplicationIdentity{app_id: 'fixture'}
+				engines: [host.ApplicationItem{id: 'app', kind: 'vjsx'}]
+			}
+			entries: [app_variables.Entry{name: 'TOKEN', secret: true, configured: true}]
+		}
+	}
+	assert app.handle_application_variable_event('application_variable_pick_TOKEN')
+	assert app.handle_application_variable_event('application_variable_secret')
+	assert app.handle_application_variable_event('application_variable_save')
+	command := <-app.server_worker.commands
+	assert command.application_variables.change == app_variables.Change{
+		action: 'set_with_secret'
+		name: 'TOKEN'
+		keep_value: true
+	}
+	app.receive_application_variables(host.ApplicationVariableResult{
+		sequence: command.sequence
+		view: app_variables.View{entries: [app_variables.Entry{name: 'TOKEN', configured: true, value: 'retained'}]}
+	})
+	assert !app.variable_editor.secret && app.variable_editor.value == 'retained'
 }
 
 fn test_sidebar_reveals_restored_and_appended_environments_without_resetting_manual_scroll() ! {
@@ -1494,11 +1536,32 @@ fn test_arrowing_runtime_list_never_stops_the_running_process() {
 	workbench_physical_key(ui2.KeyEvent{code: .down})
 	assert app.keyboard_navigation_focus == ui2.list_row_action(sidebar_environments_id, 'project_1')
 	assert app.selected == 0 && app.snapshot.pid == 123 && app.snapshot.phase == .running
-	assert app.sequence == 0 && app.pending_project == -1
+	assert app.sequence == 0
 	select {
 		_ := <-app.worker.commands { assert false, 'arrow navigation dispatched a lifecycle command' }
 		else {}
 	}
+}
+
+fn test_selecting_another_local_environment_only_selects_its_manager() {
+	first := host.Project{name: 'A', config_path: '/fixture/a.toml'}
+	second := host.Project{name: 'B', config_path: '/fixture/b.toml'}
+	mut app := Workshop{
+		projects: [first, second]
+		snapshot: host.Snapshot{phase: .running, pid: 123, project: first.config_path}
+		local_processes: {first.config_path: host.Phase.running}
+	}
+	app.choose_project(1)
+	assert app.selected == 1
+	command := <-app.worker.commands
+	assert command.action == .select_project && command.project == second
+	select {
+		_ := <-app.worker.commands { assert false, 'switch dispatched an extra command' }
+		else {}
+	}
+	config, _, _, _ := app.sidebar_environment_list(ui2.rect(0, 0, 220, 300))
+	assert config.items[0].description.contains(ui_text('运行中'))
+	assert !app.can_change_default_runtime()
 }
 
 fn test_standalone_trailing_button_grows_left_and_preserves_full_title() ! {

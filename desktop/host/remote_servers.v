@@ -225,7 +225,10 @@ mut:
 fn (mut s ServerSession) close() {
  for key in s.takeover_forwards.keys() { mut forward := s.takeover_forwards[key] or { continue }; close_takeover_transport(mut forward) }
  s.takeover_forwards.clear()
- s.takeover_plans.clear()
+ // Keep temporary database cleanup records across reconnects.
+ for id, plan in s.takeover_plans {
+     if plan.forward_key == '' { s.takeover_plans.delete(id) }
+ }
 	if s.pending_deployment.id!='' && s.state.connected { s.discard_deployment() or {} }
 	s.pending_deployment=runtime_upgrade.DeploymentRequest{}
 	s.deployment_fingerprint=''

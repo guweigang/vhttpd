@@ -24,7 +24,13 @@ fn config_status_copy(snapshot host.Snapshot, status host.ConfigStatus) (string,
 	if snapshot.phase == .starting { return '正在启动项目', '就绪后自动检查整个项目，请稍候。', 'info' }
 	if snapshot.phase == .stopping { return '正在停止项目', '等待当前实例退出，请稍候。', 'info' }
 	if snapshot.phase == .failed {
-		detail := if snapshot.can_force { '实例尚未退出，请先强制停止后重试。' } else if snapshot.pid > 0 { '正在结束本次实例，可在下方查看日志。' } else { '查看下方日志定位原因，修正后点击“重新启动”。' }
+		detail := if snapshot.can_force {
+			'实例尚未退出，请先强制停止后重试。'
+		} else if snapshot.pid > 0 {
+			'正在结束本次实例，可点击“查看启动日志”。'
+		} else {
+			'点击“查看启动日志”定位原因，修正后再次启动。'
+		}
 		return '项目未能运行', detail, 'danger'
 	}
 	if status.state == .unavailable { return '生效状态未确认', '检查未成功，保留上次结果；稍后自动重试。', 'warning' }

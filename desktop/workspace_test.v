@@ -323,6 +323,28 @@ fn test_admin_request_focus_opens_local_logs_without_switching_process_owner() {
 	assert app.selected == 2 && app.snapshot.pid == 123 && app.sequence == 0
 }
 
+fn test_failed_local_workspace_opens_unfiltered_process_output() {
+	mut app := Workshop{
+		selected: 2
+		snapshot: host.Snapshot{ phase: .failed, logs: 'startup failed: PID file exists' }
+		workspace_log_source: 'relay'
+		workspace_log_application: 'wechat'
+		workspace_log_search: 'old search'
+		workspace_logs_text: 'old log'
+		workspace_logs_ready: true
+	}
+	assert app.handle_workspace_event('workspace_startup_logs')
+	assert app.workspace_page == .logs && app.workspace_log_source == 'stdout'
+	assert app.workspace_log_application == '' && app.workspace_log_search == ''
+	assert app.workspace_logs_follow && !app.workspace_logs_ready && app.workspace_logs_text == ''
+	assert app.selected == 2 && app.snapshot.logs == 'startup failed: PID file exists'
+
+	app.workspace_page = .environment
+	app.environment_id = 'fixture-server'
+	assert app.handle_workspace_event('workspace_startup_logs')
+	assert app.workspace_page == .environment
+}
+
 // Validate complete windows, including the sidebar: page-only validation cannot
 // catch a content action accidentally reusing a navigation control's ID.
 fn test_every_workspace_page_validates_with_sidebar_in_both_locations() ! {

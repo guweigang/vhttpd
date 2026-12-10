@@ -55,7 +55,7 @@ fn (app &Workshop) sidebar_environment_list(frame ui2.Rect) (ui2.ListConfig, str
 				.pending { '配置待生效' }
 				.unavailable { if status.pending { '待生效 · 检查失败' } else { '生效检查失败' } }
 				else {
-					if app.snapshot.project == project.config_path && app.snapshot.phase == .running { '运行中' } else { '配置入口' }
+					if app.local_processes[project.config_path] == .running || (app.snapshot.project == project.config_path && app.snapshot.phase == .running) { '运行中' } else { '配置入口' }
 				}
 			}
 			id := 'project_${i}'
@@ -63,7 +63,7 @@ fn (app &Workshop) sidebar_environment_list(frame ui2.Rect) (ui2.ListConfig, str
 				id: id
 				title: project.name
 				description: ui_text(environment_runtime_badge(app.local_environment_version(), state))
-				enabled: !app.new_project && !app.creating && app.snapshot.sequence >= app.sequence
+				enabled: !app.new_project && !app.creating && !app.restart_after && app.snapshot.sequence >= app.sequence
 			}
 			colors[id] = sidebar_environment_state_color(state)
 			if i == app.selected {

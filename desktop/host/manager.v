@@ -17,11 +17,14 @@ pub enum Phase {
 
 pub struct Snapshot {
 pub:
+	local_processes map[string]Phase
 	component_result OperationResult
 	component_preview ApplicationDeploymentPreview
 	workspace RuntimeWorkspace
 	relay_live RelayLiveStatus
 	takeover_relay_id string
+	database_relay_installation string
+	database_relay_takeover bool
 	takeover_status TakeoverStatus
 	mcp_takeover_preview McpTakeoverPreview
 	recovery_history []RecoveryVersionView
@@ -62,6 +65,8 @@ mut:
 	mcp_takeover_plan McpTakeoverPlan
 	takeover_selection TakeoverSelection
 	takeover_next_probe i64
+	database_relay ManagedDatabaseRelay
+	database_cleanup_attempted bool
 	recovery_history []RecoveryVersion
 	recovery_persisted_ids []string
 	recovery_disk_revision string
@@ -146,6 +151,7 @@ pub fn (mut m Manager) start(project Project, binary string) ! {
 	m.workspace_next_probe = 0
 	m.configured_workspace = configured_workspace(project.config_path)
 	m.lines = []string{}
+	m.reset_log_focus()
 	m.ready_event = false
 	m.startup_failure = false
 	m.can_force = false
@@ -161,10 +167,6 @@ fn (mut m Manager) prepare_start(project Project, binary string) ! {
 	if !os.is_executable(binary) { return error('vhttpd 可执行文件不可用，请点击左侧“选择 vhttpd…”重新选择。') }
 	if !os.is_dir(project.workdir) { return error('项目工作目录不存在，请确认目录未移动，或重新导入项目。') }
 	info := inspect_project(project)!
-	baseline := config_revisions(project.config_path)!
-	field_salt := crypto_rand.bytes(32)!.hex()
-	field_baseline := config_component_fields(project.config_path, baseline, field_salt)!
-	if config_revisions(project.config_path)! != baseline { return error('启动期间配置发生变化，请重试。') }
 	// Preflight improves diagnostics; the fresh per-launch credential below
 	// also prevents a racing unrelated server from satisfying readiness.
 	mut probe := net.listen_tcp(.ip, '${url_host(info.admin_host)}:${info.admin_port}') or {
@@ -177,6 +179,11 @@ fn (mut m Manager) prepare_start(project Project, binary string) ! {
 		}
 		business_probe.close()!
 	}
+	if m.database_relay.id == '' { recover_takeover_database(project.config_path)! }
+	baseline := config_revisions(project.config_path)!
+	field_salt := crypto_rand.bytes(32)!.hex()
+	field_baseline := config_component_fields(project.config_path, baseline, field_salt)!
+	if config_revisions(project.config_path)! != baseline { return error('启动期间配置发生变化，请重试。') }
 	m.project = project
 	m.info = info
 	m.open_recovery_version()
@@ -188,7 +195,6 @@ fn (mut m Manager) prepare_start(project Project, binary string) ! {
 	m.field_salt = field_salt
 	m.token = crypto_rand.bytes(32)!.hex()
 	m.lines = []string{}
-	m.reset_log_focus()
 	m.can_force = false
 	m.ready_event = false
 	m.config_status = ConfigStatus{state: .checking, message: '启动后自动检查配置生效状态…'}
@@ -280,7 +286,7 @@ pub fn (mut m Manager) tick() {
 				if m.startup_failure {
 					// Let initialization release its locks before normal shutdown.
 					m.phase = .failed
-					m.message = '执行器初始化失败，正在关闭本次实例；请修正下方日志中的问题后重新启动。'
+					m.message = '执行器初始化失败，正在关闭本次实例。'
 					process_runtime.request_owned_process_stop(mut m.process) or {
 						m.log('无法请求正常关闭：${err}；可等待后选择强制停止。')
 					}
@@ -313,7 +319,7 @@ fn (mut m Manager) read_output() {
 			if line.trim_space() != '' { m.log(line) }
 			// The control listener may survive an executor warmup failure.
 			if m.phase == .starting && executor_start_failure(line) {
-				m.message = '执行器初始化失败，正在完成启动收尾；请修正下方日志中的问题后重新启动。'
+				m.message = '执行器初始化失败，正在完成启动收尾。'
 				m.log(m.message)
 				m.startup_failure = true
 			}
@@ -361,8 +367,9 @@ fn (mut m Manager) finish(expected bool) {
 	m.can_force = false
 	m.ready_event = false
 	m.phase = if expected { Phase.stopped } else { Phase.failed }
+	if !expected { m.reset_log_focus() }
 	m.message = if !expected && m.message.starts_with('执行器初始化失败') {
-		'执行器初始化失败，请修正下方日志中的问题后重新启动。'
+		'执行器初始化失败，请查看启动日志。'
 	} else if expected {
 		'实例已停止。'
 	} else {
@@ -378,6 +385,8 @@ pub fn (m &Manager) snapshot() Snapshot {
 		relay_live: if m.phase == .running { m.relay_live } else { RelayLiveStatus{} }
 		takeover_status: if m.phase == .running {m.takeover_status} else {TakeoverStatus{}}
 		takeover_relay_id: m.takeover_selection.relay_id
+		database_relay_installation: m.database_relay.target.binding.installation_id
+		database_relay_takeover: m.database_relay.with_takeover
 		mcp_takeover_preview: m.mcp_takeover_plan.preview
 		recovery_history: m.recovery_history_views()
 		history_comparison: m.history_comparison
