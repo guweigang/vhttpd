@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/vhttpd_brand.png" alt="vhttpd brand" width="760" />
+  <img src="assets/vhttpd_app_icon.png" alt="vhttpd brand" />
 </p>
 
 # VHTTPD
