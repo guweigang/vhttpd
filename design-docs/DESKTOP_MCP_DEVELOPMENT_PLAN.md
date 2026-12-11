@@ -31,6 +31,15 @@ DSH 使用实际 Desktop 界面签发的 Bearer，在同一次会话中用两个
 
 自动回归覆盖跨环境计划拒绝、共享监听端口上的本机与 Relay 凭据隔离、切换界面目标时授权固定，以及撤销后旧 Bearer 失效。局域回环的 vhttpd Hub 和 WebSocket Agent 集成回归也已运行。公网域名和远端写操作本轮未重复验收。
 
+### 安装版本机授权验收（2026-12-11）
+
+新版 Desktop 已安装到 `/Applications/vhttpd-workbench.app`，安装二进制与通过发布校验的构建一致，代码签名检查通过。验收从该安装路径启动隔离数据目录，原有 Desktop 会话继续管理原业务进程。
+
+- 通过 Desktop 确认为 Alpha 签发只读 Bearer。DSH 以 Streamable HTTP 直连 `127.0.0.1` 上同一监听端口的限权入口。实际对话的 `context_get` 返回 Alpha，`files_list` 返回 Alpha 标记文件。检查发现只读目录未提供管理和写工具。
+- DSH 未把工具 schema 之外的目标字段发给服务器，因此单独向同一本机端点提交 Beta 的环境及应用 ID。服务器返回 `unexpected_tool_argument`，没有返回 Beta 文件。限权和全局 Bearer 在对方入口上均被拒绝。
+- 调用 `relay_revoke` 显示授权已回收。保留旧 Bearer 重试初始化和原 MCP 会话，两者均返回 HTTP 401。全局 Bearer 仍可初始化并返回 HTTP 200。DSH 使用原只读配置重新连接时显示 MCP 已断开。
+- 本轮只验收本机 Streamable HTTP。公网 HTTPS、网关及 WebSocket Relay 转发留待后续验收，期间未改系统网络配置。
+
 ## vhttpd 与 Desktop 的能力覆盖设计
 
 Agent 需要能发现目标版本提供的能力，查到使用契约，并在授权范围内完成配置、执行、验证和恢复。能力清单按实际入口维护。vhttpd 的 schema、运行时注册表和 Admin 操作描述运行时能力，Desktop 的 Host/Worker 操作描述工作区和主机管理能力。下面的状态按仓库当前 MCP 工具登记核对，区分工具已存在和工作流已验收。
