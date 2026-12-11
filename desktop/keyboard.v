@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 import os
 
 struct FocusTarget {
@@ -9,13 +9,13 @@ struct FocusTarget {
 	selected bool
 	choices []string
 	value string
-	kind ui2.Kind
+	kind ui.Kind
 	scroll string
-	frame ui2.Rect
+	frame ui.Rect
 }
 
-fn workbench_focus_outline(box ui2.BoxStyle, radius f64) ui2.BoxStyle {
-	return ui2.BoxStyle{
+fn workbench_focus_outline(box ui.BoxStyle, radius f64) ui.BoxStyle {
+	return ui.BoxStyle{
 		...box
 		radius: radius
 		border_color: workbench_colors.focus
@@ -27,14 +27,14 @@ fn workbench_focus_outline(box ui2.BoxStyle, radius f64) ui2.BoxStyle {
 }
 
 // Follow the actual rendered tree, so hidden/disabled controls never trap Tab.
-fn collect_focus_targets(element ui2.Element, scroll string, x f64, y f64, mut targets []FocusTarget) {
+fn collect_focus_targets(element ui.Element, scroll string, x f64, y f64, mut targets []FocusTarget) {
 	if !element.enabled || element.hidden || (element.kind == .button && element.accessibility_role == 'presentation') { return }
 	start := targets.len
 	if (element.id == sidebar_resize_id || element.kind in [.text_field, .text_area, .dropdown, .button, .checkbox] || (element.kind == .view && element.button_behavior)) && element.id != '' {
 		selected := element.accessibility_value == 'selected'
 			|| (element.accessibility_value == 'checked' && (element.accessibility_role == 'radio'
 				|| workbench_radio_focus_group(focus_selection_group(element.id))))
-		targets << FocusTarget{id: element.id, action: if element.action_id != '' { element.action_id } else { element.id }, selected: selected, choices: if element.kind == .dropdown { element.menu.map(it.title) } else { []string{} }, value: element.text, kind: if element.button_behavior { ui2.Kind.button } else { element.kind }, scroll: scroll, frame: ui2.rect(x + element.frame.x, y + element.frame.y, element.frame.width, element.frame.height)}
+		targets << FocusTarget{id: element.id, action: if element.action_id != '' { element.action_id } else { element.id }, selected: selected, choices: if element.kind == .dropdown { element.menu.map(it.title) } else { []string{} }, value: element.text, kind: if element.button_behavior { ui.Kind.button } else { element.kind }, scroll: scroll, frame: ui.rect(x + element.frame.x, y + element.frame.y, element.frame.width, element.frame.height)}
 	}
 	// Source declarations can put footer actions before header actions. Walk
 	// each container in visual order while retaining its column/list boundary.
@@ -65,7 +65,7 @@ fn collect_focus_targets(element ui2.Element, scroll string, x f64, y f64, mut t
 	}
 }
 
-fn all_focus_targets(root ui2.Element) []FocusTarget {
+fn all_focus_targets(root ui.Element) []FocusTarget {
 	mut targets := []FocusTarget{}
 	for child in root.children {
 		if child.id in [deployment_connection_modal_id, remote_connection_edit_modal_id, server_metrics_modal_id] {
@@ -79,7 +79,7 @@ fn all_focus_targets(root ui2.Element) []FocusTarget {
 
 // One Tab stop per list/tab strip; arrows move within that selection group.
 // This keeps a long project list from trapping users in dozens of Tab stops.
-fn focus_targets(root ui2.Element) []FocusTarget {
+fn focus_targets(root ui.Element) []FocusTarget {
 	all := all_focus_targets(root)
 	current := workbench_focused_id()
 	mut chosen := map[string]string{}
@@ -109,7 +109,7 @@ fn workbench_key(raw_key string) {
 		command := raw_key.all_after_last(':')
 		if command in ['tab', 'shift+tab'] {
 			workbench_key(command)
-			ui2.consume_text_key()
+			ui.consume_text_key()
 		}
 		return
 	}
@@ -118,25 +118,25 @@ fn workbench_key(raw_key string) {
 	mut app := unsafe { workshop }
 	if app.server_monitor_open() && key == 'escape' {
 		handle_event('server_metrics_close')
-		ui2.consume_key()
+		ui.consume_key()
 		return
 	}
 	if app.remote_connection_edit_active() && key == 'escape' {
 		handle_event('remote_edit_cancel')
-		ui2.consume_key()
+		ui.consume_key()
 		return
 	}
 	if app.component_deploy_connection_active() && key == 'escape' {
 		handle_event('component_deploy_connection_close')
-		ui2.consume_key()
+		ui.consume_key()
 		return
 	}
-	if route_workbench_menu_key(key) { ui2.consume_key(); return }
+	if route_workbench_menu_key(key) { ui.consume_key(); return }
 	if key in ['tab', 'shift+tab'] {
 		target := next_focus_target(focus_targets(build_window()), workbench_focused_id(), key == 'shift+tab') or { return }
-		ui2.consume_key()
+		ui.consume_key()
 		focus_workbench_target(target)
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	match key {
@@ -153,7 +153,7 @@ fn workbench_key(raw_key string) {
 			else if app.show_runtime { handle_event(if app.show_runtime_downloads { 'runtime_catalog_close' } else { 'runtime_close' }) }
 			else if app.show_shared_relays { handle_event('shared_close') }
 		}
-		'cmd+w' { if ui2.tray_visible() { hide_workbench_window() } else { handle_event('quit') } }
+		'cmd+w' { if ui.tray_visible() { hide_workbench_window() } else { handle_event('quit') } }
 		else {}
 	}
 }
@@ -173,13 +173,13 @@ fn workbench_radio_focus_group(group string) bool {
 		'shared_protocol_choices:', 'server_template_choices:', 'component_template_choices:']
 }
 
-fn next_selection_target(targets []FocusTarget, current string, key ui2.KeyCode) ?FocusTarget {
+fn next_selection_target(targets []FocusTarget, current string, key ui.KeyCode) ?FocusTarget {
 	group := focus_selection_group(current)
 	if group == '' { return none }
 	horizontal := group in ['workspace_tab_', 'workspace_source_tabs', 'runtime_channel_filter', 'shared_detail_tabs']
-	arrows := if horizontal { [ui2.KeyCode.left, .right] } else if workbench_radio_focus_group(group) {
-		[ui2.KeyCode.up, .down, .left, .right]
-	} else { [ui2.KeyCode.up, .down] }
+	arrows := if horizontal { [ui.KeyCode.left, .right] } else if workbench_radio_focus_group(group) {
+		[ui.KeyCode.up, .down, .left, .right]
+	} else { [ui.KeyCode.up, .down] }
 	if key !in arrows && key !in [.home, .end] { return none }
 	members := targets.filter(focus_selection_group(it.id) == group && it.kind == .button)
 	if members.len == 0 { return none }
@@ -196,7 +196,7 @@ fn next_selection_target(targets []FocusTarget, current string, key ui2.KeyCode)
 
 fn workbench_focused_id() string {
 	mut app := unsafe { workshop }
-	native := ui2.focused_id()
+	native := ui.focused_id()
 	if native != '' {
 		app.keyboard_navigation_focus = ''
 		return native
@@ -205,36 +205,36 @@ fn workbench_focused_id() string {
 }
 
 fn focus_workbench_target(target FocusTarget) {
-	if target.scroll != '' { ui2.scroll_to_rect(target.scroll, target.frame.x, target.frame.y - 12, target.frame.width, target.frame.height + 24) }
-	ui2.focus(target.id)
+	if target.scroll != '' { ui.scroll_to_rect(target.scroll, target.frame.x, target.frame.y - 12, target.frame.width, target.frame.height + 24) }
+	ui.focus(target.id)
 	mut app := unsafe { workshop }
 	app.keyboard_navigation_focus = ''
 	// The Linux immediate backend exposes native focus for editors only.
 	// Keep other focus stops in the host and clear the old editor so typing
 	// cannot accidentally continue in a field after tabbing onto a button.
-	if ui2.focused_id() != target.id {
-		ui2.dismiss_keyboard()
+	if ui.focused_id() != target.id {
+		ui.dismiss_keyboard()
 		app.keyboard_navigation_focus = target.id
 	}
 }
 
 // NSTextField handles Escape itself unless it is consumed before the field
-// editor. Tab keeps using ui2's text-command hook; editing keys remain native.
-fn workbench_physical_key(event ui2.KeyEvent) {
+// editor. Tab keeps using ui's text-command hook; editing keys remain native.
+fn workbench_physical_key(event ui.KeyEvent) {
 	$if macos { if event.code == .escape && C.vhttpd_workbench_menu_tracking() != 0 { return } }
 	mut app := unsafe { workshop }
-	if app.sidebar_resize_key(event) { ui2.consume_key(); return }
+	if app.sidebar_resize_key(event) { ui.consume_key(); return }
 	if app.handle_relay_picker_key(event) {
-		ui2.consume_key()
-		ui2.refresh()
+		ui.consume_key()
+		ui.refresh()
 		return
 	}
 	if app.environment_menu.open {
-		if step := ui2.dropdown_menu_key(app.environment_menu_items(), app.environment_menu, event) {
+		if step := ui.dropdown_menu_key(app.environment_menu_items(), app.environment_menu, event) {
 			if step.chosen { app.reload_remote_profiles() }
 			app.apply_environment_menu(step)
-			ui2.consume_key()
-			ui2.refresh()
+			ui.consume_key()
+			ui.refresh()
 		}
 		return
 	}
@@ -247,11 +247,11 @@ fn workbench_physical_key(event ui2.KeyEvent) {
 				mut index := target.choices.index(target.value)
 				if index < 0 { index = 0 }
 				next := if event.code == .home { 0 } else if event.code == .end { target.choices.len - 1 } else if event.code == .up { if index > 0 { index - 1 } else { 0 } } else { if index + 1 < target.choices.len { index + 1 } else { index } }
-				ui2.consume_key()
-				ui2.set_text(target.id, target.choices[next])
+				ui.consume_key()
+				ui.set_text(target.id, target.choices[next])
 				handle_event(target.action)
 				focus_workbench_target(target)
-				ui2.refresh()
+				ui.refresh()
 				return
 			}
 		}
@@ -262,7 +262,7 @@ fn workbench_physical_key(event ui2.KeyEvent) {
 	}
 	if !event.cmd && !event.ctrl && !event.alt {
 		if target := next_selection_target(all_focus_targets(build_window()), workbench_focused_id(), event.code) {
-			ui2.consume_key()
+			ui.consume_key()
 			// Changing a runtime registration can stop the current local process.
 			// Arrows only move focus in those lists; Enter/Space explicitly opens
 			// the row. Page tabs, app details and template choices can update immediately.
@@ -272,19 +272,19 @@ fn workbench_physical_key(event ui2.KeyEvent) {
 				handle_event(target.action)
 			}
 			focus_workbench_target(target)
-			ui2.refresh()
+			ui.refresh()
 			return
 		}
 	}
 	if event.code == .escape {
 		workbench_key('escape')
-		ui2.consume_key()
+		ui.consume_key()
 		return
 	}
 	if event.code in [.space, .enter] && !event.cmd && !event.ctrl && !event.alt {
 		for target in focus_targets(build_window()) {
 			if target.id != workbench_focused_id() || target.kind !in [.button, .checkbox] { continue }
-			ui2.consume_key()
+			ui.consume_key()
 			handle_workbench_input(target.action)
 			for next in focus_targets(build_window()) { if next.id == target.id { focus_workbench_target(next); break } }
 			return
@@ -311,12 +311,12 @@ fn submit_active_form() {
 // Retry only on the UI thread and only while the destination field remains on
 // the current page. focus() cannot target an immediate-mode field until the
 // previous render has registered it; the regular refresh supplies that frame.
-fn (mut app Workshop) restore_pending_form_focus(root ui2.Element) {
+fn (mut app Workshop) restore_pending_form_focus(root ui.Element) {
 	if app.pending_form_focus == '' { return }
 	if menu_focused_element(root, app.pending_form_focus) == none {
 		app.pending_form_focus = ''
 		return
 	}
-	ui2.focus(app.pending_form_focus)
-	if ui2.focused_id() == app.pending_form_focus { app.pending_form_focus = '' }
+	ui.focus(app.pending_form_focus)
+	if ui.focused_id() == app.pending_form_focus { app.pending_form_focus = '' }
 }

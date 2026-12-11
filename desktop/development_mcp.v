@@ -3,7 +3,7 @@ module main
 import devmcp
 import host
 import os
-import ui2
+import ui
 
 struct DevelopmentConnectionResult {
 	service     &devmcp.Service = unsafe { nil }
@@ -47,7 +47,7 @@ fn development_source_connect(worker host.Worker, directory string, binary strin
 fn (mut app Workshop) poll_development() {
 	if !app.development_pending && !isnil(app.development_service) && app.development_service.poll_relay() {
 		app.development_message = 'Relay 授权已过期或 Agent 已退出，发布已关闭。'
-		ui2.refresh()
+		ui.refresh()
 	}
 	if !app.development_pending && !isnil(app.development_service) {
 		selection := app.development_service.selection()
@@ -69,7 +69,7 @@ fn (mut app Workshop) poll_development() {
 		if app.development_service.poll_relay_calls(app.worker, desktop_version, target, app.development_relay_url.trim_space(), fn (message string) bool {
 			return ui_confirm('确认 Workbench MCP 操作', message)
 		}, devmcp.ManagementTargets{ local: app.snapshot, worker: app.server_worker, servers: app.remote_servers, profiles: app.remote_profiles, server: app.server_snapshot, runtime: app.remote_snapshot, server_sessions: app.server_sessions, runtime_sessions: app.remote_sessions }, app.development_remote_hub) {
-			ui2.refresh()
+			ui.refresh()
 		}
 	}
 	select {
@@ -166,7 +166,7 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 			app.refresh_development_apps()
 		}
 		'mcp_application' {
-			value := ui2.text(event)
+			value := ui.text(event)
 			for item in app.development_apps {
 				if development_app_title(item) == value {
 					if !isnil(app.development_service) {
@@ -180,7 +180,7 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 		}
 		'mcp_source_open' {
 			if !app.development_pending && isnil(app.development_service) && app.environment_id == '' {
-				dirs := ui2.open_folder_dialog(
+				dirs := ui.open_folder_dialog(
 					title:     ui_text('选择源码工作区（无需安装）')
 					directory: if app.development_project.workdir != '' {
 						app.development_project.workdir + os.path_separator
@@ -230,7 +230,7 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 			}
 		}
 		'mcp_relay_target' {
-			value := ui2.text(event)
+			value := ui.text(event)
 			for relay in app.development_relay_choices {
 				if development_relay_title(relay) == value {
 					app.development_remote_hub = host.McpHubTarget{}
@@ -239,7 +239,7 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 				}
 			}
 		}
-		'mcp_relay_url' { app.development_relay_url = ui2.text(event) }
+		'mcp_relay_url' { app.development_relay_url = ui.text(event) }
 		'mcp_relay_read', 'mcp_relay_edit' {
 			if app.development_pending || isnil(app.development_service) { return true }
 			targets := app.development_relay_choices.filter(it.id == app.development_relay_id)
@@ -286,7 +286,7 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 	return true
 }
 
-fn development_mcp_view(app &Workshop, width f64) []ui2.Element {
+fn development_mcp_view(app &Workshop, width f64) []ui.Element {
 	running := !isnil(app.development_service)
 	source_mode := running && app.development_service.selection().source_workspace
 	busy := app.development_pending
@@ -326,7 +326,7 @@ fn development_mcp_view(app &Workshop, width f64) []ui2.Element {
 		}
 		return rows
 	}
-	rows << form_select('mcp_application', title, choices, ui2.rect(0, 194, width - 150, 36), !source_mode && !busy && app.development_apps.len > 0 && app.environment_id == '')
+	rows << form_select('mcp_application', title, choices, ui.rect(0, 194, width - 150, 36), !source_mode && !busy && app.development_apps.len > 0 && app.environment_id == '')
 	rows << button('mcp_refresh', '刷新应用', width - 135, 194, 135, false, !busy)
 	rows << button('mcp_new_application', '新建应用…', 0, 248, 150, false, !source_mode && !busy && (app.projects.len > 0 || app.remote_id != ''))
 	rows << button(if running { 'mcp_stop' } else { 'mcp_start' }, if running {
@@ -374,8 +374,8 @@ fn development_mcp_view(app &Workshop, width f64) []ui2.Element {
 		details_y += 34
 		rows << label('mcp_credentials_note', '连接配置含访问凭据，仅粘贴到受信任的 MCP 客户端。', 0, details_y, width, 12, workbench_colors.ink)
 		details_y += 36
-		config := ui2.text_area('mcp_connection_config', app.development_service.connection_config(), ui2.rect(0, details_y, width, 230), ui2.BoxStyle{ bg: workbench_colors.sidebar }, ui2.TextStyle{ font_family: workbench_mono_font, size: 12 })
-		rows << ui2.Element{ ...config, readonly: true }
+		config := ui.text_area('mcp_connection_config', app.development_service.connection_config(), ui.rect(0, details_y, width, 230), ui.BoxStyle{ bg: workbench_colors.sidebar }, ui.TextStyle{ font_family: workbench_mono_font, size: 12 })
+		rows << ui.Element{ ...config, readonly: true }
 		details_y += 254
 	}
 	if running && app.development_service.selection().application.id != '' {
@@ -388,7 +388,7 @@ fn development_mcp_view(app &Workshop, width f64) []ui2.Element {
 			ui_text('请选择 Relay')
 		}
 		choices_relay := app.development_relay_choices.map(development_relay_title(it))
-		rows << form_select('mcp_relay_target', target_title, choices_relay, ui2.rect(0, details_y, width - 150, 36), !busy && choices_relay.len > 0)
+		rows << form_select('mcp_relay_target', target_title, choices_relay, ui.rect(0, details_y, width - 150, 36), !busy && choices_relay.len > 0)
 		rows << button('mcp_relay_refresh', '加载本机 Relay', width - 135, details_y, 135, false, !busy)
 		rows << input('mcp_relay_url', app.development_relay_url, '公网 HTTPS MCP 地址', 0, details_y + 46, width, !busy)
 		can_publish := !busy && app.development_remote_hub.project_id == '' && targets.len == 1 && app.development_relay_url != ''
@@ -399,8 +399,8 @@ fn development_mcp_view(app &Workshop, width f64) []ui2.Element {
 			rows << button('mcp_relay_revoke', '撤销 Relay 授权', 348, details_y + 94, 146, false, !busy)
 		}
 		if relay_config != '' {
-			config := ui2.text_area('mcp_relay_config', relay_config, ui2.rect(0, details_y + 144, width, 230), ui2.BoxStyle{ bg: workbench_colors.sidebar }, ui2.TextStyle{ font_family: workbench_mono_font, size: 12 })
-			rows << ui2.Element{ ...config, readonly: true }
+			config := ui.text_area('mcp_relay_config', relay_config, ui.rect(0, details_y + 144, width, 230), ui.BoxStyle{ bg: workbench_colors.sidebar }, ui.TextStyle{ font_family: workbench_mono_font, size: 12 })
+			rows << ui.Element{ ...config, readonly: true }
 		}
 		return rows
 	}

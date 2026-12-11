@@ -1,5 +1,5 @@
---- a/ui/menu.v
-+++ b/ui/menu.v
+--- a/core/menu.v
++++ b/core/menu.v
 @@ -48,6 +48,8 @@
  	// id is emitted when the icon is clicked and `menu` is empty. A tray icon
  	// with a menu opens that menu instead.
@@ -9,8 +9,8 @@
  	// title is the text drawn beside the icon; on its own it is enough to make
  	// the item visible, so an icon-less tray is still usable.
  	title string
---- a/ui/menu_darwin.v
-+++ b/ui/menu_darwin.v
+--- a/core/menu_darwin.v
++++ b/core/menu_darwin.v
 @@ -30,6 +30,7 @@
  mut:
  	handler     macos.Id

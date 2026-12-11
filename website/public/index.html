@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>vhttpd — 实时应用运行时</title>
+  <meta name="description" content="vhttpd 是支持 HTTP、WebSocket、SSE 和 MCP 的应用运行时，搭配工作台管理本机和远程运行环境。">
+  <link rel="canonical" href="https://vhttpd.dev/">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="vhttpd — 实时应用运行时">
+  <meta property="og:description" content="vhttpd 是支持 HTTP、WebSocket、SSE 和 MCP 的应用运行时，搭配工作台管理本机和远程运行环境。">
+  <meta property="og:url" content="https://vhttpd.dev/">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css?v=home-acme">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="vhttpd 首页"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="主导航"><a href="/" aria-current="page">首页</a><a href="/runtime">运行时</a><a href="/workbench">工作台</a><a href="/marketplace">应用市场</a></nav>
+      <div class="header-actions"><a class="language-link" href="/en" lang="en" hreflang="en">English</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+
+    <section class="hero home-hero hub-home"><div class="wrap hero-grid">
+      <div>
+        <p class="kicker"><i></i> 实时应用运行时</p>
+        <h1>从 HTTP 请求<br>到<span>实时应用</span></h1>
+        <p class="lede">用 vhttpd 运行 PHP 和 TypeScript 应用，接入 WebSocket、SSE 与 MCP。用工作台在桌面管理本机和远程运行环境。</p>
+        <div class="actions"><a class="button primary" href="/runtime#pipeline">探索 Pipeline <span aria-hidden="true">→</span></a><a class="button secondary" href="/workbench">了解工作台 <span aria-hidden="true">→</span></a><a class="inline-link" href="/runtime#quickstart">快速开始 <span aria-hidden="true">→</span></a></div>
+      </div>
+      
+      <figure class="pipeline-hub">
+        <figcaption><span>vhttpd Pipeline 拓扑</span><span>连接客户端、业务应用和模型服务</span></figcaption>
+        <div class="hub-graph">
+          <div class="hub-side hub-inputs">
+            <strong class="hub-side-label">接入应用与协议</strong>
+            <ul role="list">
+            <li class="hub-node" data-link="web"><strong>浏览器 / Web 应用</strong><span>HTTP / SSE</span></li>
+            <li class="hub-node" data-link="ai"><strong>AI 应用</strong><span>OpenAI 兼容 /v1</span></li>
+            <li class="hub-node" data-link="mini"><strong>微信小程序</strong><span>HTTPS / 云函数</span></li>
+            <li class="hub-node" data-link="socket"><strong>Paseo 客户端</strong><span>WebSocket</span></li>
+            <li class="hub-node" data-link="bot"><strong>飞书</strong><span>Provider 长连接</span></li>
+            <li class="hub-node" data-link="mcp"><strong>MCP 客户端</strong><span>Streamable HTTP</span></li>
+            <li class="hub-node" data-link="relay"><strong>Relay Agent</strong><span>远端调用</span></li>
+            </ul>
+          </div>
+          <div class="hub-wire hub-wire-in" aria-hidden="true"></div>
+          <div class="hub-core">
+            <img src="/assets/vhttpd-mark.png" alt="" width="50" height="50">
+            <strong>vhttpd</strong>
+            <span>一个运行时，多条 Pipeline</span>
+            <ul role="list">
+              <li>接入</li>
+              <li>匹配</li>
+              <li>策略 / 转换</li>
+              <li>投递</li>
+            </ul>
+          </div>
+          <div class="hub-wire hub-wire-out" aria-hidden="true"></div>
+          <div class="hub-side hub-outputs">
+            <strong class="hub-side-label">执行器与上游</strong>
+            <ul role="list">
+            <li class="hub-node" data-link="web"><strong>vjsx / PHP Worker</strong><span>业务执行 / PHP CGI</span></li>
+            <li class="hub-node" data-link="ai"><strong>Ollama</strong><span>本地模型服务</span></li>
+            <li class="hub-node" data-link="ai"><strong>OpenAI API</strong><span>GPT 模型</span></li>
+            <li class="hub-node" data-link="ai"><strong>阿里云百炼</strong><span>DashScope Coding Plan</span></li>
+            <li class="hub-node" data-link="bot"><strong>Codex app-server</strong><span>会话与流式事件</span></li>
+            <li class="hub-node" data-link="mcp"><strong>MCP 上游</strong><span>远程 MCP 服务</span></li>
+            <li class="hub-node" data-link="relay"><strong>MySQL / PostgreSQL</strong><span>数据库资源</span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="hub-caption"><i aria-hidden="true"></i><span>AI 应用走同一个 /v1 入口，vhttpd 按 model 分流到 Ollama 或 OpenAI API。</span></div>
+      </figure>
+    </div></section>
+    <div class="protocol-strip"><div class="wrap"><span>支持的协议</span><b>HTTP</b><b>WebSocket</b><b>SSE</b><b>MCP Streamable HTTP</b></div></div>
+    <section class="wrap content-section">
+      <div class="section-heading"><p class="kicker">运行时 + 工作台</p><h2>开发、运行和管理</h2></div>
+      <div class="products"><a class="product" href="/runtime">
+      <div class="product-top"><span>运行时</span><span aria-hidden="true">↗</span></div>
+      <h3>按应用需求组合协议和执行器</h3><p>用 TOML 配置监听、路由和执行方式。从静态站点，到需要长连接和流式响应的服务。</p><div class="product-detail">PHP Worker / vjsx / Relay</div>
+    </a><a class="product" href="/workbench">
+      <div class="product-top"><span>工作台</span><span aria-hidden="true">↗</span></div>
+      <h3>在桌面管理运行环境</h3><p>启动本地应用、连接远程主机、安装独立组件，以及查看日志和运行状态。</p><div class="product-detail">本地托管 / SSH / Admin UI</div>
+    </a></div>
+    </section>
+    <section class="wrap content-section">
+      <div class="section-heading"><p class="kicker">Marketplace</p><h2>用现成应用开始</h2></div>
+      <div class="app-grid home-app-grid"><article class="app-card" data-kind="component">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">⇄</span><span class="app-type">工作台 组件</span></div>
+        <h3>Paseo Relay</h3><p>将 Paseo 客户端与后端通过 WebSocket 中继连接起来，连接状态由 vhttpd 运行环境管理。</p>
+        <div class="app-detail">WebSocket · vjsx · component.toml</div>
+        <a class="inline-link" href="/marketplace/paseo-relay">查看架构与链路 <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="component">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">&gt;_</span><span class="app-type">工作台 组件</span></div>
+        <h3>CodexBot</h3><p>在飞书聊天里提交或续接 Codex 任务，并实时接收进度和结果。</p>
+        <div class="app-detail">飞书 · Codex · TypeScript</div>
+        <a class="inline-link" href="/marketplace/codexbot">查看架构与链路 <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="example">
+        <div class="app-top"><span class="app-icon example" aria-hidden="true">云</span><span class="app-type">集成示例</span></div>
+        <h3>微信云函数</h3><p>从微信小程序调用由 vhttpd 托管的函数。示例包含客户端封装、小程序和本地开发流程。</p>
+        <div class="app-detail">微信小程序 · vjsx · MySQL / PostgreSQL</div>
+        <a class="inline-link" href="/marketplace/wechat-cloud-functions">查看架构与链路 <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="builtin">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">↻</span><span class="app-type">内置应用</span></div>
+        <h3>ACME</h3><p>用 vhttpd 定时任务自动申请和续期 TLS 证书，并将新证书热更新到 HTTPS 监听器。</p>
+        <div class="app-detail">定时任务 · HTTP-01 · TLS 热更新</div>
+        <a class="inline-link" href="/marketplace/acme#architecture">查看证书链路 <span aria-hidden="true">→</span></a>
+      </article></div><div class="section-action"><a class="button secondary" href="/marketplace">打开应用市场 <span aria-hidden="true">→</span></a></div>
+    </section>
+
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>本站由 vhttpd 运行时 提供服务</span>
+      <div><a href="/docs">文档</a><a href="https://github.com/guweigang/vhttpd/issues">反馈</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

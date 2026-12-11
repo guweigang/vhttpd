@@ -14,7 +14,7 @@ static void vhttpd_workbench_window_content_floor(void *native_window, double wi
     adjusting = NO;
 }
 
-// ui2 supplies the owned NSWindow in its ready callback. The application can
+// ui supplies the owned NSWindow in its ready callback. The application can
 // be launching in the background, so keyWindow/mainWindow may both be nil or
 // refer to a different window; constraints must target this exact handle.
 static void vhttpd_workbench_window_minimum(void *native_window, double width, double height) {
@@ -31,7 +31,7 @@ static void vhttpd_workbench_window_minimum(void *native_window, double width, d
 // AppKit recognizes English menu titles and can insert tab/fullscreen rows
 // that are absent from the Chinese declaration. This workbench has one window
 // and declares fullscreen itself. Filter by action, never localized titles,
-// without touching ui2's handleMenuItem: rows or their enabled state.
+// without touching ui's handleMenuItem: rows or their enabled state.
 static void vhttpd_workbench_normalize_menu(NSMenu *menu) {
     for (NSMenuItem *item in [[menu.itemArray copy] autorelease]) {
         NSString *action = NSStringFromSelector(item.action);
@@ -81,7 +81,7 @@ static void vhttpd_workbench_track_menu(NSMenu *menu, VHTTPDWorkbenchMenuTracker
     }
 }
 
-// Keep ui2's native application menu and event target; only relocate About.
+// Keep ui's native application menu and event target; only relocate About.
 static void vhttpd_workbench_configure_app_menu(const char *about_title, const char *quit_title) {
     static VHTTPDWorkbenchMenuTracker *tracker = nil;
     if (!tracker) {
@@ -130,7 +130,7 @@ static int vhttpd_workbench_register_font(const char *path) {
     return registered || already;
 }
 
-// Keep the ui2 window and its delegate intact. Closing a retained NSWindow
+// Keep the ui window and its delegate intact. Closing a retained NSWindow
 // removes its UI, while the app delegate keeps the event loop and tray alive.
 @interface VHTTPDWorkbenchAppDelegate : NSObject <NSApplicationDelegate>
 @property(nonatomic, retain) id original;

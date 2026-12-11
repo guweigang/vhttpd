@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 struct DesktopUpdateResult {
 	update          host.DesktopUpdate
@@ -79,12 +79,12 @@ fn (app &Workshop) desktop_update_status() string {
 	}
 }
 
-fn (app &Workshop) update_settings_config() ui2.SettingsConfig {
+fn (app &Workshop) update_settings_config() ui.SettingsConfig {
 	bounds := workbench_bounds()
 	width := if bounds.width > 760 { bounds.width } else { 760.0 }
 	height := if bounds.height > 660 { bounds.height } else { 660.0 }
 	result := app.desktop_update_result
-	mut rows := [ui2.SettingItem{
+	mut rows := [ui.SettingItem{
 		key:         'general.check_now'
 		title:       ui_text('软件更新')
 		description: app.desktop_update_status()
@@ -93,7 +93,7 @@ fn (app &Workshop) update_settings_config() ui2.SettingsConfig {
 		disabled:    app.desktop_update_busy
 	}]
 	if result.update.can_download() {
-		rows << ui2.SettingItem{
+		rows << ui.SettingItem{
 			key:         'general.download'
 			title:       ui_text('Workbench 安装包')
 			description: if result.download_error != '' {
@@ -109,7 +109,7 @@ fn (app &Workshop) update_settings_config() ui2.SettingsConfig {
 		}
 	}
 	if result.update.url != '' {
-		rows << ui2.SettingItem{
+		rows << ui.SettingItem{
 			key:         'general.open_release'
 			title:       ui_text('下载新版')
 			description: ui_text('在浏览器中打开此版本的 GitHub 发布页。')
@@ -120,7 +120,7 @@ fn (app &Workshop) update_settings_config() ui2.SettingsConfig {
 	runtime_version := if app.runtime_info.ready { app.runtime_info.version } else { '' }
 	runtime_checked := app.desktop_update_checked && result.runtime_current == runtime_version && result.error == ''
 	runtime_available := runtime_checked && result.runtime.tag != ''
-	runtime_rows := [ui2.SettingItem{
+	runtime_rows := [ui.SettingItem{
 		key:         'general.runtime_update'
 		title:       ui_text('vhttpd 运行时')
 		description: if app.runtime_busy || app.desktop_runtime_requested {
@@ -152,9 +152,9 @@ fn (app &Workshop) update_settings_config() ui2.SettingsConfig {
 		})
 		disabled:    app.desktop_update_busy || app.runtime_busy || (runtime_available && !app.can_start_local_runtime_download())
 	}]
-	return ui2.SettingsConfig{
+	return ui.SettingsConfig{
 		id:                  'desktop_update_settings'
-		frame:               ui2.rect(0, 58, width, height - 58)
+		frame:               ui.rect(0, 58, width, height - 58)
 		state:               app.desktop_update_settings
 		nav_width:           0
 		// Paint the outline directly; layered border/fill siblings cannot supply
@@ -163,11 +163,11 @@ fn (app &Workshop) update_settings_config() ui2.SettingsConfig {
 		theme:               workbench_component_theme
 		accessibility_label: ui_text('软件更新')
 		group_variant:       .outline
-		pages:               [ui2.SettingPage{
+		pages:               [ui.SettingPage{
 			id:          'updates'
 			title:       ui_text('软件更新')
 			description: ui_text('当前版本') + ' · Workbench ' + desktop_version
-			groups:      [ui2.SettingGroup{ items: rows }, ui2.SettingGroup{ items: runtime_rows }]
+			groups:      [ui.SettingGroup{ items: rows }, ui.SettingGroup{ items: runtime_rows }]
 		}]
 	}
 }
@@ -176,16 +176,16 @@ fn (mut app Workshop) handle_desktop_update_event(event string) bool {
 	if !app.desktop_update_open { return false }
 	if event == 'desktop_update_back' {
 		app.desktop_update_open = false
-		ui2.refresh()
+		ui.refresh()
 		return true
 	}
-	if step := ui2.settings_update(app.update_settings_config(), event, ui2.SettingsInput{ text: ui2.text }) {
+	if step := ui.settings_update(app.update_settings_config(), event, ui.SettingsInput{ text: ui.text }) {
 		app.desktop_update_settings = step.state
 		match step.action {
 			'general.check_now' { app.start_desktop_update_check() }
 			'general.download' {
 				if !app.desktop_update_busy && app.desktop_update_result.update.can_download() {
-					dirs := ui2.open_folder_dialog(
+					dirs := ui.open_folder_dialog(
 						title: ui_text('选择 Workbench 安装包存放目录')
 					)
 					if dirs.len > 0 {
@@ -218,9 +218,9 @@ fn (mut app Workshop) handle_desktop_update_event(event string) bool {
 			}
 			else {}
 		}
-		ui2.refresh()
-		if step.scroll { ui2.scroll_to_offset(step.scroll_id, step.scroll_to) }
-		if step.focus != '' { ui2.focus(step.focus) }
+		ui.refresh()
+		if step.scroll { ui.scroll_to_offset(step.scroll_id, step.scroll_to) }
+		if step.focus != '' { ui.focus(step.focus) }
 		return true
 	}
 	return false

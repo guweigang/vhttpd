@@ -311,7 +311,7 @@ function Invoke-WorkbenchRadio($title) {
  if ($label -eq [IntPtr]::Zero -or ![WorkbenchUiCheck]::IsWindowVisible($label)) {throw "Radio label unavailable: $title"}
  $bounds = New-Object WorkbenchUiCheck+Rect
  if (![WorkbenchUiCheck]::GetWindowRect($label,[ref]$bounds)) {throw "Radio bounds unavailable: $title"}
- # ui2 draws the caption under the radio's transparent native hit target.
+ # ui draws the caption under the radio's transparent native hit target.
  if (![WorkbenchUiCheck]::SetCursorPos([int](($bounds.Left+$bounds.Right)/2),[int](($bounds.Top+$bounds.Bottom)/2))) {throw "Cannot reach radio: $title"}
  [WorkbenchUiCheck]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
  [WorkbenchUiCheck]::mouse_event(4,0,0,0,[UIntPtr]::Zero)

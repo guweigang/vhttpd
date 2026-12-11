@@ -1,0 +1,8 @@
+version = 2
+include = ["routes.toml"]
+
+[listeners.website]
+protocol = "http"
+transport = "tcp"
+host = "0.0.0.0"
+port = 29365

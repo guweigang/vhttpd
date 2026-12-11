@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://vhttpd.dev/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/en</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/runtime</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/runtime"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/runtime"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/runtime"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/en/runtime</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/runtime"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/runtime"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/runtime"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/workbench</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/workbench"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/workbench"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/workbench"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/en/workbench</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/workbench"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/workbench"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/workbench"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/marketplace</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/en/marketplace</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/marketplace/paseo-relay</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/paseo-relay"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/paseo-relay"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/paseo-relay"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/en/marketplace/paseo-relay</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/paseo-relay"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/paseo-relay"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/paseo-relay"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/marketplace/codexbot</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/codexbot"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/codexbot"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/codexbot"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/en/marketplace/codexbot</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/codexbot"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/codexbot"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/codexbot"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/marketplace/wechat-cloud-functions</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/wechat-cloud-functions"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/wechat-cloud-functions"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/wechat-cloud-functions"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/en/marketplace/wechat-cloud-functions</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/wechat-cloud-functions"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/wechat-cloud-functions"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/wechat-cloud-functions"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/marketplace/acme</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/acme"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/acme"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/acme"/>
+  </url>
+  <url>
+    <loc>https://vhttpd.dev/en/marketplace/acme</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/acme"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/acme"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/acme"/>
+  </url>
+</urlset>

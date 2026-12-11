@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 fn test_update_page_aligns_back_at_right_with_room_for_loading() ! {
 	mut app := unsafe { workshop }
@@ -9,7 +9,7 @@ fn test_update_page_aligns_back_at_right_with_room_for_loading() ! {
 	defer { unsafe { *app = saved } }
 	unsafe { *app = Workshop{desktop_update_open: true, desktop_update_busy: true} }
 	root := build_window_content()
-	ui2.validate_element_tree(root)!
+	ui.validate_element_tree(root)!
 	back := root.children.filter(it.id == 'desktop_update_back_container')[0]
 	loading := root.children.filter(it.id == 'desktop_update_loading')[0]
 	settings := root.children.filter(it.id == 'desktop_update_settings')[0]
@@ -34,7 +34,7 @@ fn test_workbench_update_exposes_download_and_verification_stages() {
 	assert app.desktop_update_stage == ''
 }
 
-fn update_settings_outline_count(element ui2.Element, border u32) int {
+fn update_settings_outline_count(element ui.Element, border u32) int {
 	mut count := 0
 	if element.key == 'surface' {
 		assert element.box.transparent
@@ -56,7 +56,7 @@ fn test_update_page_preserves_outline_without_layered_backgrounds() ! {
 		workbench_system_appearance = previous_system
 		apply_workbench_appearance()
 	}
-	for mode in [ui2.ComponentThemeMode.light, .dark] {
+	for mode in [ui.ComponentThemeMode.light, .dark] {
 		set_workbench_appearance_mode(mode)
 		for state in 0 .. 4 {
 			app := Workshop{
@@ -72,8 +72,8 @@ fn test_update_page_preserves_outline_without_layered_backgrounds() ! {
 			assert config.transparent
 			assert config.group_variant == .outline
 			assert config.pages[0].groups[0].items.len == if state == 3 { 2 } else { 1 }
-			root := ui2.settings(config)!
-			ui2.validate_element_tree(root)!
+			root := ui.settings(config)!
+			ui.validate_element_tree(root)!
 			assert config.pages[0].groups[1].items[0].key == 'general.runtime_update'
 			assert update_settings_outline_count(root, config.theme.border) == 2
 		}

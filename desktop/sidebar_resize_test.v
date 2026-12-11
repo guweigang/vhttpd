@@ -1,7 +1,7 @@
 module main
 
 import os
-import ui2
+import ui
 
 fn test_sidebar_window_shrink_keeps_preference_and_content_readable() {
 	preferred := 340.0
@@ -12,8 +12,8 @@ fn test_sidebar_window_shrink_keeps_preference_and_content_readable() {
 	assert sidebar_visible_width(200, 760) == 200
 }
 
-fn sidebar_pointer(phase string, x f64) ui2.PointerEvent {
-	return ui2.PointerEvent{action: sidebar_resize_id, phase: phase, x: x, y: 180}
+fn sidebar_pointer(phase string, x f64) ui.PointerEvent {
+	return ui.PointerEvent{action: sidebar_resize_id, phase: phase, x: x, y: 180}
 }
 
 fn test_sidebar_drag_commits_on_release_and_double_click_resets() {

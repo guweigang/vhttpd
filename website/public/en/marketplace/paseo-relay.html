@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>Paseo Relay — vhttpd</title>
+  <meta name="description" content="Connect Paseo clients and servers through a WebSocket relay hosted on vhttpd. Paseo defines the application protocol and vhttpd hosts the connections and forwarding logic.">
+  <link rel="canonical" href="https://vhttpd.dev/en/marketplace/paseo-relay">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/paseo-relay">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/paseo-relay">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/paseo-relay">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Paseo Relay — vhttpd">
+  <meta property="og:description" content="Connect Paseo clients and servers through a WebSocket relay hosted on vhttpd. Paseo defines the application protocol and vhttpd hosts the connections and forwarding logic.">
+  <meta property="og:url" content="https://vhttpd.dev/en/marketplace/paseo-relay">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/en" aria-label="vhttpd home"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="Main navigation"><a href="/en">Home</a><a href="/en/runtime">Runtime</a><a href="/en/workbench">Workbench</a><a href="/en/marketplace" aria-current="true">Marketplace</a></nav>
+      <div class="header-actions"><a class="language-link" href="/marketplace/paseo-relay" lang="zh-CN" hreflang="zh-CN">简体中文</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero app-hero">
+      <div class="wrap">
+        <a class="inline-link" href="/en/marketplace"><span aria-hidden="true">←</span> Back to marketplace</a>
+        <p class="kicker detail-kind">Workbench component</p>
+        <h1>Paseo Relay</h1>
+        <p class="lede">Connect Paseo clients and servers through a WebSocket relay hosted on vhttpd. Paseo defines the application protocol and vhttpd hosts the connections and forwarding logic.</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/guweigang/vhttpd/tree/main/examples/paseo-relay">Source and setup <span aria-hidden="true">↗</span></a>
+          <a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/examples/paseo-relay/component.toml">Workbench configuration <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="wrap content-section" id="architecture" aria-labelledby="architecture-heading">
+      <div class="section-heading"><h2 id="architecture-heading">Control and data paths in Paseo v2</h2></div>
+      <div class="app-diagrams">
+        <figure class="app-diagram">
+          <figcaption>Control path · Connection setup</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>Paseo server</strong><span>Keeps a control connection open</span></div>
+              <span class="flow-edge">WebSocket /ws <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd WebSocket</strong><span>Groups by serverId and protocol version</span></div>
+              <span class="flow-edge">Control events <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Paseo Relay · vjsx</strong><span>Tracks connections and emits sync, connected, and disconnected events</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>Data path · Bidirectional forwarding</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>Paseo client</strong><span>client(connectionId)</span></div>
+              <span class="flow-edge" data-direction="both">Two-way WebSocket frames <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Paseo Relay · vjsx</strong><span>Pairs by connectionId and buffers client frames until the server data socket opens</span></div>
+              <span class="flow-edge" data-direction="both">Two-way WebSocket frames <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Paseo server</strong><span>server-data(connectionId)</span></div>
+            </li>
+          </ol>
+        </figure>
+      </div>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-steps">
+      <div class="section-heading"><h2 id="app-steps">How the request flows</h2></div>
+      <ol class="app-flow-details">
+          <li>The server opens the control channel. When a client joins, the relay uses or assigns a connectionId and notifies the server over that channel.</li>
+          <li>The server opens a server-data channel with the same connectionId. The relay drains buffered client frames, then forwards text and binary frames in both directions.</li>
+          <li>vhttpd’s WebSocket actor policy serializes events by connection key. Session state lives in runtime memory. Connections must be re-established after a process restart.</li>
+      </ol>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-capabilities">
+      <div class="section-heading"><h2 id="app-capabilities">What vhttpd and Workbench provide</h2></div>
+      <div class="products">
+        <article class="feature"><h3>vhttpd Runtime</h3><p>WebSocket listeners and event dispatch, in-process vjsx execution, actor-based serialization, and runtime session storage. The Paseo app implements channel pairing and forwarding.</p></article>
+        <article class="feature"><h3>vhttpd Workbench</h3><p>Install component.toml into a selected environment and manage its lifecycle and logs. The component has a dedicated WebSocket listener and shares the environment’s vhttpd process.</p></article>
+      </div>
+      <p class="section-description"><strong>Integration notes</strong> The diagram shows Paseo’s v2 application protocol. Shared Relays in Workbench manage vhttpd Hub / Agent connections. Paseo Relay forwards encrypted payloads unchanged.</p>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/en"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>Served by vhttpd Runtime</span>
+      <div><a href="/docs">Docs</a><a href="https://github.com/guweigang/vhttpd/issues">Feedback</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

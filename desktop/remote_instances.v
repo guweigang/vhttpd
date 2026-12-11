@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 fn (mut app Workshop) restore_remote_session(id string) {
 	if app.remote_snapshot.profile_id != id {
@@ -162,13 +162,13 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 			} }
 			app.remote_message = '填写已运行实例的 SSH 和 Admin 连接。Token 保存在本机权限保护的文件中。'
 		}
-		'remote_name' { app.remote_name = ui2.text(event) }
-		'remote_host' { app.remote_host = ui2.text(event) }
-		'remote_user' { app.remote_user = ui2.text(event) }
-		'remote_port' { app.remote_port = ui2.text(event) }
-		'remote_admin_port' { app.remote_admin_port = ui2.text(event) }
-		'remote_token' { app.remote_token = ui2.text(event) }
-		'remote_password' { app.remote_password = ui2.text(event) }
+		'remote_name' { app.remote_name = ui.text(event) }
+		'remote_host' { app.remote_host = ui.text(event) }
+		'remote_user' { app.remote_user = ui.text(event) }
+		'remote_port' { app.remote_port = ui.text(event) }
+		'remote_admin_port' { app.remote_admin_port = ui.text(event) }
+		'remote_token' { app.remote_token = ui.text(event) }
+		'remote_password' { app.remote_password = ui.text(event) }
 		'remote_auth_key', 'remote_auth_password' {
 			method := if event == 'remote_auth_password' { 'password' } else { 'key' }
 			if app.remote_auth != method {
@@ -177,7 +177,7 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 			}
 		}
 		'remote_identity' {
-			files := ui2.open_file_dialog(title: ui_text('选择 SSH 私钥（仅保留路径）'))
+			files := ui.open_file_dialog(title: ui_text('选择 SSH 私钥（仅保留路径）'))
 			if files.len > 0 { app.remote_identity = files[0] }
 		}
 		'remote_identity_clear' { app.remote_identity = '' }
@@ -259,7 +259,7 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 	return true
 }
 
-fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
+fn remote_instances_view(app &Workshop, width f64) []ui.Element {
 	modal_edit := app.remote_connection_edit_active()
 	can_go_back := (app.remote_edit_connection && !modal_edit) || app.remote_instances_return_to_servers
 	show_actions := app.remote_id == '' || app.environment_id == ''
@@ -277,7 +277,7 @@ fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
 		y = 153
 	}
 	if app.environment_id == '' && app.remote_profiles.len > 0 {
-		mut instances := []ui2.ListItem{cap: app.remote_profiles.len}
+		mut instances := []ui.ListItem{cap: app.remote_profiles.len}
 		for profile in app.remote_profiles {
 			state := if profile.id == app.remote_snapshot.profile_id && app.remote_snapshot.busy {
 				ui_text(' · 正在处理')
@@ -286,7 +286,7 @@ fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
 			} else {
 				''
 			}
-			instances << ui2.ListItem{
+			instances << ui.ListItem{
 				id: 'remote_select_' + profile.id
 				title: profile.name
 				description: profile.ssh_host + state
@@ -295,7 +295,7 @@ fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
 		}
 		height := workbench_item_list_height(instances, 220)
 		if list := workbench_item_list('workbench_list_remote_instances', ui_text('远端运行环境'),
-			ui2.rect(0, y, width, height), instances, 'remote_select_' + app.remote_id) {
+			ui.rect(0, y, width, height), instances, 'remote_select_' + app.remote_id) {
 			rows << list
 			y += height + 12
 		}
@@ -307,7 +307,7 @@ fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
 	if app.remote_upgrade_running() {
 		for profile in app.remote_profiles { if profile.id == app.remote_id {
 			for upgrade in app.server_snapshot.upgrades { if upgrade.config_path == profile.config_path && !upgrade.finished() {
-				rows << state_notice('remote_upgrade_progress', host.upgrade_phase_title(upgrade), '业务正在停机切换或恢复。SSH 认证没有变化，无需重复输入密码；结果保存在远端。', ui2.rect(0, y, width, 124), 'info')
+				rows << state_notice('remote_upgrade_progress', host.upgrade_phase_title(upgrade), '业务正在停机切换或恢复。SSH 认证没有变化，无需重复输入密码；结果保存在远端。', ui.rect(0, y, width, 124), 'info')
 				rows << button('runtime', '查看运行包升级状态', 0, y + 140, 190, true, true)
 				return rows
 			} }
@@ -315,7 +315,7 @@ fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
 	}
 	if app.deployment_running() {
 		for status in app.server_snapshot.deployments { if !status.finished() && status.config_path==app.remote_form().config_path {
-			rows << state_notice('remote_deployment',host.application_deployment_title(status),'正在切换应用或恢复原应用。SSH 认证不变，无需重复输入密码。',ui2.rect(0,y,width,110),'info')
+			rows << state_notice('remote_deployment',host.application_deployment_title(status),'正在切换应用或恢复原应用。SSH 认证不变，无需重复输入密码。',ui.rect(0,y,width,110),'info')
 			rows << button('deploy_open','查看应用部署状态',0,y+130,190,true,true)
 			return rows
 		} }
@@ -328,15 +328,15 @@ fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
 	if app.remote_snapshot.profile_id == app.remote_id && challenge.id != '' {
 		rows << state_notice('remote_host_key_notice', '首次连接：请核对 SSH 主机指纹',
 			'主机：${app.remote_host}' + if app.remote_port != '' { ':${app.remote_port}' } else { '' } + '\n密钥类型：${challenge.algorithm}\n指纹：${challenge.fingerprint}',
-			ui2.rect(0, y, width, 124), 'warning')
-		rows << ui2.label('remote_host_key_help', '请通过服务器管理员或可信渠道核对指纹。信任后由系统 SSH 记住此主机，再继续登录。', ui2.rect(0, y + 136, width, 48), ui2.TextStyle{size: 12, color: workbench_colors.muted, lines: 2})
+			ui.rect(0, y, width, 124), 'warning')
+		rows << ui.label('remote_host_key_help', '请通过服务器管理员或可信渠道核对指纹。信任后由系统 SSH 记住此主机，再继续登录。', ui.rect(0, y + 136, width, 48), ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 2})
 		rows << button('remote_trust_host', '信任此主机并连接', 0, y + 190, 190, true, true)
 		rows << button('remote_disconnect', '取消连接', 204, y + 190, 110, false, true)
 		return rows
 	}
 	if app.remote_snapshot.profile_id == app.remote_id && app.remote_snapshot.host_key_changed {
 		rows << state_notice('remote_host_key_changed', '主机指纹已变化 · 连接已阻止',
-			'当前指纹：${challenge.fingerprint}\n已保存的信任记录不会自动覆盖。\n请通过可信渠道核对服务器是否重装或更换密钥。', ui2.rect(0, y, width, 124), 'danger')
+			'当前指纹：${challenge.fingerprint}\n已保存的信任记录不会自动覆盖。\n请通过可信渠道核对服务器是否重装或更换密钥。', ui.rect(0, y, width, 124), 'danger')
 		y += 140
 	}
 	if (!app.remote_edit_connection || modal_edit) && app.remote_form().config_path != '' && app.remote_form().runtime_id != '' {
@@ -367,7 +367,7 @@ fn remote_instances_view(app &Workshop, width f64) []ui2.Element {
 	rows << label('remote_status', message, 0, y, width, 13, workbench_colors.ink)
 	y += 38
 	if instance.version == '' && app.remote_form().config_path != '' {
-		rows << ui2.label('remote_discovered_source', '远端配置：' + app.remote_form().config_path, ui2.rect(0, y, width, 44), ui2.TextStyle{size: 11, color: workbench_colors.muted, lines: 2})
+		rows << ui.label('remote_discovered_source', '远端配置：' + app.remote_form().config_path, ui.rect(0, y, width, 44), ui.TextStyle{size: 11, color: workbench_colors.muted, lines: 2})
 		y += 50
 	}
 	if active && instance.version != '' {
@@ -399,7 +399,7 @@ fn (app &Workshop) remote_connection_edit_active() bool {
 		&& app.remote_id != '' && app.remote_edit_return_id == app.remote_id
 }
 
-fn remote_connection_edit_view(app &Workshop, bounds ui2.Rect) !ui2.Element {
+fn remote_connection_edit_view(app &Workshop, bounds ui.Rect) !ui.Element {
 	width := connection_dialog_width(bounds) - 48
 	editable := !app.remote_snapshot.busy && !app.server_busy
 	fields, footer_y := remote_connection_fields(app, width, 0, editable)
@@ -413,8 +413,8 @@ fn remote_connection_edit_view(app &Workshop, bounds ui2.Rect) !ui2.Element {
 	return connection_dialog(remote_connection_edit_modal_id, 'remote_edit_cancel', '编辑连接', bounds, form)
 }
 
-fn remote_connection_fields(app &Workshop, width f64, top f64, editable bool) ([]ui2.Element, f64) {
-	mut rows := []ui2.Element{}
+fn remote_connection_fields(app &Workshop, width f64, top f64, editable bool) ([]ui.Element, f64) {
+	mut rows := []ui.Element{}
 	mut y := top
 	half := (width - 16) / 2
 	rows << label('remote_name_label', '运行环境名称', 0, y, half, 12, workbench_colors.muted)
@@ -428,13 +428,13 @@ fn remote_connection_fields(app &Workshop, width f64, top f64, editable bool) ([
 	rows << input('remote_port', app.remote_port, '默认端口', half + 16, y + 23, half, editable)
 	y += 72
 	rows << label('remote_auth_label', 'SSH 认证方式', 0, y, width, 12, workbench_colors.muted)
-	if auth := ssh_auth_choices('remote_auth_choices', ui2.rect(4, y + 24, width - 8, 36),
+	if auth := ssh_auth_choices('remote_auth_choices', ui.rect(4, y + 24, width - 8, 36),
 		app.remote_auth, editable, 'remote_auth_key', 'remote_auth_password') {
 		rows << auth
 	}
 	y += 72
 	if app.remote_auth == 'password' {
-		rows << ui2.Element{ ...input('remote_password', app.remote_password, 'SSH 登录密码（仅本次连接使用）', 0, y, width, editable), secure: true }
+		rows << ui.Element{ ...input('remote_password', app.remote_password, 'SSH 登录密码（仅本次连接使用）', 0, y, width, editable), secure: true }
 		y += 43
 		rows << label('remote_password_hint', '密码不保存到磁盘；连接提交后清空，重新连接时需再次输入。', 0, y, width, 11, workbench_colors.muted)
 		y += 33
@@ -455,12 +455,12 @@ fn remote_connection_fields(app &Workshop, width f64, top f64, editable bool) ([
 	}
 	rows << label('remote_admin_label', '远端 Admin 端口（通过 SSH 访问远端 127.0.0.1）', 0, y, width, 12, workbench_colors.muted)
 	rows << input('remote_admin_port', app.remote_admin_port, '2018', 0, y + 23, 130, editable)
-	rows << ui2.Element{ ...input('remote_token', app.remote_token, '远端 Admin Token', 146, y + 23, width - 146, editable), secure: true }
+	rows << ui.Element{ ...input('remote_token', app.remote_token, '远端 Admin Token', 146, y + 23, width - 146, editable), secure: true }
 	y += 74
 	return rows, y
 }
 
-fn registered_remote_instance_view(app &Workshop, width f64, y f64) []ui2.Element {
+fn registered_remote_instance_view(app &Workshop, width f64, y f64) []ui.Element {
 	server_connected := app.remote_control_path() != ''
 	modal_edit := app.remote_connection_edit_active()
 	editable := !modal_edit && !app.remote_snapshot.busy && !app.server_busy
@@ -468,11 +468,11 @@ fn registered_remote_instance_view(app &Workshop, width f64, y f64) []ui2.Elemen
 		label('remote_existing_name', app.remote_name, 0, y, width, 22, workbench_colors.ink),
 		state_notice('remote_existing_state', if server_connected { '实例未连接' } else { '服务器未连接' },
 			if server_connected { '启动沿用当前配置和运行包。已运行的实例可直接连接。' } else { '连接服务器后，可启动或连接此运行环境。' },
-			ui2.rect(0, y + 42, width, 58), 'info'),
+			ui.rect(0, y + 42, width, 58), 'info'),
 	]
 	mut action_y := y + 114
 	if !server_connected && app.remote_auth == 'password' {
-		rows << ui2.Element{...input(if modal_edit { 'remote_background_password' } else { 'remote_password' }, if modal_edit { '' } else { app.remote_password }, 'SSH 登录密码（仅本次会话）', 0, action_y, width, editable), secure: true}
+		rows << ui.Element{...input(if modal_edit { 'remote_background_password' } else { 'remote_password' }, if modal_edit { '' } else { app.remote_password }, 'SSH 登录密码（仅本次会话）', 0, action_y, width, editable), secure: true}
 		action_y += 46
 	}
 	start := button('remote_start', ui_text('启动运行环境'), 0, 0, 150, server_connected, app.can_start_remote_project())
@@ -495,11 +495,11 @@ fn registered_remote_instance_view(app &Workshop, width f64, y f64) []ui2.Elemen
 	}
 	path := label('remote_existing_source', app.remote_form().config_path, 0, details_y, width, 11, workbench_colors.muted)
 	path_layout := workbench_wrap_label(path.text, workbench_font_layout(path).text_style, width - 2)
-	rows << ui2.label(path.id, path_layout.text, ui2.rect(0, details_y, width, path_layout.height),
-		ui2.TextStyle{...path.text_style, lines: path_layout.lines})
+	rows << ui.label(path.id, path_layout.text, ui.rect(0, details_y, width, path_layout.height),
+		ui.TextStyle{...path.text_style, lines: path_layout.lines})
 	details_y += path_layout.height + 14
-	rows << ui2.view('remote_existing_removal_divider', ui2.rect(0, details_y, width, 1),
-		ui2.BoxStyle{bg: workbench_colors.line}, [])
+	rows << ui.view('remote_existing_removal_divider', ui.rect(0, details_y, width, 1),
+		ui.BoxStyle{bg: workbench_colors.line}, [])
 	rows << button('workspace_remove_environment', '移除运行环境…', 0, details_y + 13, 180, false,
 		!app.removal_busy() && server_connected)
 	return rows
@@ -513,25 +513,25 @@ fn (app &Workshop) remote_control_path() string {
 	return ''
 }
 
-fn remote_instance_summary(app &Workshop, width f64, y f64) []ui2.Element {
+fn remote_instance_summary(app &Workshop, width f64, y f64) []ui.Element {
 	state := app.remote_snapshot
 	mut rows := [label('remote_connected_name', app.remote_name, 0, y, width, 22, workbench_colors.ink),
 		label('remote_connected_host', app.remote_host + ' · Admin ' + app.remote_admin_port, 0, y + 37, width, 12, workbench_colors.muted),
 		label('remote_version', 'vhttpd ' + state.instance.version + ' · ' + state.instance.platform, 0, y + 70, width, 13, workbench_colors.ink),
-		state_notice('remote_state_summary', if state.restarting { '正在重启并检查生效' } else if state.instance.startup_failed() { '重启失败 · 需修复配置' } else if !state.instance.ready { '业务尚未就绪' } else if state.config_status.pending { '配置待重启生效' } else { '已连接 · 业务就绪' }, if app.remote_message != '' { app.remote_message } else { state.message }, ui2.rect(0, y + 112, width, 100), if state.restarting { 'info' } else if state.instance.startup_failed() { 'danger' } else if state.config_status.pending || !state.instance.ready { 'warning' } else { 'good' }),
+		state_notice('remote_state_summary', if state.restarting { '正在重启并检查生效' } else if state.instance.startup_failed() { '重启失败 · 需修复配置' } else if !state.instance.ready { '业务尚未就绪' } else if state.config_status.pending { '配置待重启生效' } else { '已连接 · 业务就绪' }, if app.remote_message != '' { app.remote_message } else { state.message }, ui.rect(0, y + 112, width, 100), if state.restarting { 'info' } else if state.instance.startup_failed() { 'danger' } else if state.config_status.pending || !state.instance.ready { 'warning' } else { 'good' }),
 		button('remote_open', if state.instance.startup_failed() { '打开 Admin UI 修复配置' } else { '打开远端 Admin UI ↗' }, 0, y + 234, 180, true, !state.busy),
 		button('remote_restart', if state.instance.startup_failed() { '修复后重试重启' } else { '重启并检查生效' }, 192, y + 234, 175, false, !state.busy && state.instance.manual_restart && !app.remote_upgrade_running() && !app.deployment_running()),
 		button('remote_check', '检查生效', 0, y + 283, 110, false, !state.busy),
 		button('remote_edit', '编辑连接…', 122, y + 283, 125, false, !state.busy),
 		button('remote_disconnect', '断开', width - 90, y + 283, 90, false, true),
-		ui2.label('remote_config_source', state.instance.config_path, ui2.rect(0, y + 341, width, 52), ui2.TextStyle{size: 11, color: workbench_colors.muted, lines: 3}),
+		ui.label('remote_config_source', state.instance.config_path, ui.rect(0, y + 341, width, 52), ui.TextStyle{size: 11, color: workbench_colors.muted, lines: 3}),
 		label('remote_restart_hint', '配置在 Admin UI 编辑；发布后回到这里重启和检查生效。', 0, y + 408, width, 11, workbench_colors.muted),
 		remote_access_notice(app, width, y + 445),
 		button('deploy_open','部署本地应用…',0,y + 445 + (if width < 420 { 244.0 } else { 208.0 }) + 20,180,true,!state.busy)]
 	return rows
 }
 
-fn remote_access_notice(app &Workshop, width f64, y f64) ui2.Element {
+fn remote_access_notice(app &Workshop, width f64, y f64) ui.Element {
 	bg, ink := state_colors('info')
 	height := if width < 420 { 244.0 } else { 208.0 }
 	url := if app.remote_snapshot.admin_url == '' { ui_text('由工作台分配本机入口') } else { app.remote_snapshot.admin_url }
@@ -542,9 +542,9 @@ fn remote_access_notice(app &Workshop, width f64, y f64) ui2.Element {
 		for installed in app.server_snapshot.runtimes { if installed.id == binding.runtime_id { runtime = installed.label(); break } }
 	}
 	detail := ui_text('运行包：') + runtime + if binding.runtime_path != '' { ui_text('\n进程路径：') + binding.runtime_path } else { '' } + ui_text('\n目标：') + app.remote_host + ' → 127.0.0.1:' + app.remote_admin_port + ui_text('\n浏览器入口：') + url + ui_text('\n本机地址仅是 SSH 代理入口，配置修改仍发生在远端运行环境。')
-	return ui2.view('remote_access', ui2.rect(0, y, width, height), ui2.BoxStyle{bg: bg, radius: 8, border_color: ink, border_left: 3}, [
-		ui2.label('remote_access_title', '通过 SSH 隧道访问远端 Admin', ui2.rect(16, 11, width - 32, 24), ui2.TextStyle{size: 13, bold: true, color: ink}),
-		ui2.label('remote_access_detail', detail, ui2.rect(16, 39, width - 32, height - 48), ui2.TextStyle{size: 12, color: workbench_colors.muted, lines: 8}),
+	return ui.view('remote_access', ui.rect(0, y, width, height), ui.BoxStyle{bg: bg, radius: 8, border_color: ink, border_left: 3}, [
+		ui.label('remote_access_title', '通过 SSH 隧道访问远端 Admin', ui.rect(16, 11, width - 32, 24), ui.TextStyle{size: 13, bold: true, color: ink}),
+		ui.label('remote_access_detail', detail, ui.rect(16, 39, width - 32, height - 48), ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 8}),
 	])
 }
 

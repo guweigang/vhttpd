@@ -4,17 +4,17 @@ import application_logs
 import host
 import l10n
 import os
-import ui2
+import ui
 
 fn test_language_switch_changes_presentation_without_mutating_model_data() ! {
 	previous := workbench_language
 	defer { workbench_language = previous }
-	root := ui2.screen(workbench_colors.paper, [
+	root := ui.screen(workbench_colors.paper, [
 		label('project_label', '运行环境', 0, 0, 180, 14, workbench_colors.muted),
 		label('workspace_title', '运行环境', 0, 40, 180, 14, workbench_colors.ink),
 		input('new_name', '运行环境', '项目名称', 0, 80, 300, true),
 		workspace_text('workspace_logs', '运行环境\n配置已生效', 130, 300, 100),
-		ui2.dropdown('server_upgrade_environment', '运行环境', ['运行环境', '日志'], ui2.rect(0, 240, 300, 36), ui2.BoxStyle{}, ui2.TextStyle{}),
+		ui.dropdown('server_upgrade_environment', '运行环境', ['运行环境', '日志'], ui.rect(0, 240, 300, 36), ui.BoxStyle{}, ui.TextStyle{}),
 	])
 	workbench_language = 'en'
 	english := localize_element(root)
@@ -29,7 +29,7 @@ fn test_language_switch_changes_presentation_without_mutating_model_data() ! {
 	assert localize_element(root) == root
 }
 
-fn language_menu_item(menus []ui2.Menu, action string) ui2.MenuItem {
+fn language_menu_item(menus []ui.Menu, action string) ui.MenuItem {
 	for menu in menus {
 		if item := menu_find(menu.items, 'menu:' + action) { return item }
 	}
@@ -41,7 +41,7 @@ fn test_localized_menu_keeps_action_ids_targets_and_language_choices() {
 	defer { workbench_language = previous }
 	app := Workshop{ projects: [host.Project{ name: '运行环境', config_path: '/tmp/example.toml' }] }
 	workbench_language = 'en'
-	menus := app.workbench_menus(ui2.screen(workbench_colors.paper, []))
+	menus := app.workbench_menus(ui.screen(workbench_colors.paper, []))
 	assert menus[0].title == 'File'
 	assert menus[2].title == 'Environments'
 	assert language_menu_item(menus, 'edit_copy').title == 'Copy'
@@ -50,9 +50,9 @@ fn test_localized_menu_keeps_action_ids_targets_and_language_choices() {
 	assert language_menu_item(menus, 'language:auto').title == 'Follow system'
 	assert language_menu_item(menus, 'language:zh-CN').title == '简体中文'
 	assert language_menu_item(menus, 'language:en').title == 'English'
-	assert localize_menu_item(ui2.MenuItem{ id: 'menu:remote_select_x', title: '运行环境' }).title == '运行环境'
-	assert localize_menu_item(ui2.MenuItem{ id: 'menu:environment:x', title: '远端 · 文件' }).title == 'Remote · 文件'
-	assert localize_menu_item(ui2.MenuItem{ id: 'menu:environment:profile:x', title: 'SSH · 文件' }).title == 'SSH · 文件'
+	assert localize_menu_item(ui.MenuItem{ id: 'menu:remote_select_x', title: '运行环境' }).title == '运行环境'
+	assert localize_menu_item(ui.MenuItem{ id: 'menu:environment:x', title: '远端 · 文件' }).title == 'Remote · 文件'
+	assert localize_menu_item(ui.MenuItem{ id: 'menu:environment:profile:x', title: 'SSH · 文件' }).title == 'SSH · 文件'
 }
 
 fn test_language_change_persists_without_replacing_connection_or_form_state() ! {
@@ -116,7 +116,7 @@ fn test_configuration_preview_translates_wording_but_preserves_values_and_action
  assert before.children.last().children[0].text.contains('\n运行环境')
  assert after.children.last().children[0].text.contains('\n配置已生效')
  app.snapshot=host.Snapshot{phase:.stopped,message:'配置文件已恢复，整项目校验通过；启动后自动检查生效。'}
- root:=ui2.screen(workbench_colors.paper,config_rollback_view(&app,708))
+ root:=ui.screen(workbench_colors.paper,config_rollback_view(&app,708))
  assert menu_button_enabled(root,'start')
 }
 
@@ -128,7 +128,7 @@ fn test_about_text_uses_selected_language_and_desktop_release_metadata() {
  english:=app.workbench_about_text()
  assert english.split_into_lines().len == 4
  assert english.starts_with('vhttpd workbench ' + desktop_version + '\nReleased on ')
- assert english.contains('Powered by vlang & ui2\n© Bullsoft.org')
+ assert english.contains('Powered by vlang & ui\n© Bullsoft.org')
  assert !english.contains('vhttpd 0.9.1')
  workbench_language='zh-CN'
  assert app.workbench_about_text().contains('发布于 ' + desktop_release_date())
@@ -149,7 +149,7 @@ fn test_empty_application_picker_keeps_a_localized_disabled_placeholder() ! {
 	}
 }
 
-fn language_test_element(elements []ui2.Element, id string) !ui2.Element {
+fn language_test_element(elements []ui.Element, id string) !ui.Element {
  for element in elements {
   if element.id == id { return element }
   if element.children.len > 0 {

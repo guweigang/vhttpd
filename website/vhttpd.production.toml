@@ -1,0 +1,193 @@
+version = 2
+include = ["routes.toml"]
+
+# Point vhttpd.dev at the server and allow TCP 80/443 before starting.
+# If using Cloudflare DNS, first use DNS-only mode for direct HTTP-01 validation.
+# From the repository root: install -d -m 0700 .runtime/website-acme
+# Run vhttpd with this configuration as the state directory's owner, with
+# permission to bind both ports. Keep this directory across deployments.
+
+[server]
+pid_file = "../.runtime/website-acme/website.pid"
+
+[listeners.http]
+protocol = "http"
+transport = "tcp"
+host = "0.0.0.0"
+port = 80
+
+[listeners.website]
+protocol = "http"
+transport = "tcp"
+host = "0.0.0.0"
+port = 443
+
+[listeners.website.tls]
+activation = "when_certificate_ready"
+managed_by = "acme"
+
+[[listeners.website.tls.certificates]]
+hosts = ["vhttpd.dev"]
+cert = "../.runtime/website-acme/vhttpd.dev.pem"
+cert_key = "../.runtime/website-acme/vhttpd.dev.pem"
+
+[engines.acme]
+kind = "vjsx"
+entry = "builtin:acme"
+module_root = "."
+
+[engines.acme.options]
+directory = "https://acme-v02.api.letsencrypt.org/directory"
+state_dir = "../.runtime/website-acme"
+listener = "website"
+http_origin = "http://127.0.0.1"
+
+[adapters.acme]
+kind = "http-handler"
+engine = "engine:acme"
+
+[adapters.redirect]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/" }
+
+[adapters.redirect-runtime]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/runtime" }
+
+[adapters.redirect-workbench]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/workbench" }
+
+[adapters.redirect-marketplace]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/marketplace" }
+
+[adapters.redirect-en]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/en" }
+
+[adapters.redirect-en-runtime]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/en/runtime" }
+
+[adapters.redirect-en-workbench]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/en/workbench" }
+
+[adapters.redirect-en-marketplace]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/en/marketplace" }
+
+[adapters.redirect-paseo-relay]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/marketplace/paseo-relay" }
+
+[adapters.redirect-codexbot]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/marketplace/codexbot" }
+
+[adapters.redirect-wechat-cloud-functions]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/marketplace/wechat-cloud-functions" }
+
+[adapters.redirect-en-paseo-relay]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/en/marketplace/paseo-relay" }
+
+[adapters.redirect-en-codexbot]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/en/marketplace/codexbot" }
+
+[adapters.redirect-en-wechat-cloud-functions]
+kind = "fixed-response"
+options = { status = "308", location = "https://vhttpd.dev/en/marketplace/wechat-cloud-functions" }
+
+[[pipelines]]
+id = "website.acme"
+ingress = "listener:http"
+match.paths = ["/.well-known/acme-challenge/*"]
+egress = "adapter:acme"
+
+[[pipelines]]
+id = "website.redirect-runtime"
+ingress = "listener:http"
+match.paths = ["/runtime", "/runtime/"]
+egress = "adapter:redirect-runtime"
+
+[[pipelines]]
+id = "website.redirect-workbench"
+ingress = "listener:http"
+match.paths = ["/workbench", "/workbench/"]
+egress = "adapter:redirect-workbench"
+
+[[pipelines]]
+id = "website.redirect-marketplace"
+ingress = "listener:http"
+match.paths = ["/marketplace", "/marketplace/"]
+egress = "adapter:redirect-marketplace"
+
+[[pipelines]]
+id = "website.redirect-en"
+ingress = "listener:http"
+match.paths = ["/en", "/en/"]
+egress = "adapter:redirect-en"
+
+[[pipelines]]
+id = "website.redirect-en-runtime"
+ingress = "listener:http"
+match.paths = ["/en/runtime", "/en/runtime/"]
+egress = "adapter:redirect-en-runtime"
+
+[[pipelines]]
+id = "website.redirect-en-workbench"
+ingress = "listener:http"
+match.paths = ["/en/workbench", "/en/workbench/"]
+egress = "adapter:redirect-en-workbench"
+
+[[pipelines]]
+id = "website.redirect-en-marketplace"
+ingress = "listener:http"
+match.paths = ["/en/marketplace", "/en/marketplace/"]
+egress = "adapter:redirect-en-marketplace"
+
+[[pipelines]]
+id = "website.redirect-paseo-relay"
+ingress = "listener:http"
+match.paths = ["/marketplace/paseo-relay", "/marketplace/paseo-relay/"]
+egress = "adapter:redirect-paseo-relay"
+
+[[pipelines]]
+id = "website.redirect-codexbot"
+ingress = "listener:http"
+match.paths = ["/marketplace/codexbot", "/marketplace/codexbot/"]
+egress = "adapter:redirect-codexbot"
+
+[[pipelines]]
+id = "website.redirect-wechat-cloud-functions"
+ingress = "listener:http"
+match.paths = ["/marketplace/wechat-cloud-functions", "/marketplace/wechat-cloud-functions/"]
+egress = "adapter:redirect-wechat-cloud-functions"
+
+[[pipelines]]
+id = "website.redirect-en-paseo-relay"
+ingress = "listener:http"
+match.paths = ["/en/marketplace/paseo-relay", "/en/marketplace/paseo-relay/"]
+egress = "adapter:redirect-en-paseo-relay"
+
+[[pipelines]]
+id = "website.redirect-en-codexbot"
+ingress = "listener:http"
+match.paths = ["/en/marketplace/codexbot", "/en/marketplace/codexbot/"]
+egress = "adapter:redirect-en-codexbot"
+
+[[pipelines]]
+id = "website.redirect-en-wechat-cloud-functions"
+ingress = "listener:http"
+match.paths = ["/en/marketplace/wechat-cloud-functions", "/en/marketplace/wechat-cloud-functions/"]
+egress = "adapter:redirect-en-wechat-cloud-functions"
+
+[[pipelines]]
+id = "website.redirect"
+ingress = "listener:http"
+match.paths = ["*"]
+egress = "adapter:redirect"

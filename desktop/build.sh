@@ -15,7 +15,7 @@ release_date="$(python3 "$root/desktop/workbench_version.py" --field release_dat
 mkdir -p "$root/desktop/bin"
 build_dir="$(mktemp -d "$root/desktop/bin/.build.XXXXXX")"
 trap 'rm -rf "$build_dir"' EXIT
-bash "$root/desktop/prepare-ui2.sh" "$build_dir/modules/ui2" >/dev/null
+bash "$root/desktop/prepare-ui.sh" "$build_dir/modules/ui" >/dev/null
 python3 "$root/desktop/macos_dependencies.py"
 export MACOSX_DEPLOYMENT_TARGET=15.0
 export VHTTPD_MACOS_DEPS="$root/.deps/macos-sequoia"

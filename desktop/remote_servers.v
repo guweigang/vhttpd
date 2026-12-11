@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 fn (app &Workshop) server_form() host.RemoteServer {
 	return host.RemoteServer{id: app.remote_id, name: app.remote_name.trim_space(), ssh_host: app.remote_host.trim_space(), ssh_user: app.remote_user.trim_space(),
@@ -54,6 +54,7 @@ fn (app &Workshop) viewed_server_id() string {
 fn (mut app Workshop) remember_server_session(id string, status host.ServerSnapshot) {
 	previous := app.server_sessions[id]
 	if status.sequence < previous.sequence { return }
+	app.receive_remote_catalog_install(id, status)
 	if previous.connected && previous.control_path != ''
 		&& (!status.connected || previous.control_path != status.control_path) {
 		$if macos { C.vhttpd_ssh_terminal_disconnect(previous.control_path.str) }
@@ -285,7 +286,7 @@ fn (app &Workshop) can_upgrade_selected_project() bool {
 fn (mut app Workshop) handle_server_event(event string) bool {
  if event == 'server_upgrade_environment' {
   if !app.runtime_create_open && !app.server_busy && !app.server_snapshot.busy {
-   for project in app.managed_runtime_projects() { if project.name == ui2.text(event) {app.server_upgrade_project=project.id;app.server_runtime_selection='';app.runtime_history_open=false;app.runtime_operation_sequence=0;app.runtime_form_error='';break} }
+   for project in app.managed_runtime_projects() { if project.name == ui.text(event) {app.server_upgrade_project=project.id;app.server_runtime_selection='';app.runtime_history_open=false;app.runtime_operation_sequence=0;app.runtime_form_error='';break} }
   }
   return true
  }
@@ -387,14 +388,14 @@ fn (mut app Workshop) handle_server_event(event string) bool {
 		'server_new' {
 			app.select_server(host.RemoteServer{id: host.new_remote_id() or { return true }})
 		}
-		'server_name' { app.remote_name = ui2.text(event) }
-		'server_host' { app.remote_host = ui2.text(event) }
-		'server_user' { app.remote_user = ui2.text(event) }
-		'server_port' { app.remote_port = ui2.text(event) }
-		'server_password' { app.remote_password = ui2.text(event) }
+		'server_name' { app.remote_name = ui.text(event) }
+		'server_host' { app.remote_host = ui.text(event) }
+		'server_user' { app.remote_user = ui.text(event) }
+		'server_port' { app.remote_port = ui.text(event) }
+		'server_password' { app.remote_password = ui.text(event) }
 		'server_key' { app.remote_auth = 'key'; app.remote_password = '' }
 		'server_password_mode' { app.remote_auth = 'password'; app.remote_password = '' }
-		'server_identity' { files := ui2.open_file_dialog(title: ui_text('选择 SSH 私钥')); if files.len > 0 { app.remote_identity = files[0] } }
+		'server_identity' { files := ui.open_file_dialog(title: ui_text('选择 SSH 私钥')); if files.len > 0 { app.remote_identity = files[0] } }
 		'server_identity_clear' { app.remote_identity = '' }
 		'server_save', 'server_connect' {
 			if app.remote_port != '' && !app.remote_port.bytes().all(it.is_digit()) { app.remote_message = 'SSH 端口请填写数字。'; return true }
@@ -437,12 +438,12 @@ fn (mut app Workshop) handle_server_event(event string) bool {
 		'server_refresh' { app.reload_remote_profiles(); app.server_command(.inspect, '') }
 		'server_install' { app.open_runtime_downloads() }
 		'server_package' {
-			files := ui2.open_file_dialog(title: ui_text('选择官方 CI 的 vhttpd-linux-*.tar.gz（旁边需有同名 .sha256）'))
+			files := ui.open_file_dialog(title: ui_text('选择官方 CI 的 vhttpd-linux-*.tar.gz（旁边需有同名 .sha256）'))
 			if files.len > 0 { app.server_command(.install, files[0]) }
 		}
-		'server_instance_name' { app.server_instance_name = ui2.text(event) }
-		'server_web_port' { app.server_web_port = ui2.text(event) }
-		'server_admin_port' { app.server_admin_port = ui2.text(event) }
+		'server_instance_name' { app.server_instance_name = ui.text(event) }
+		'server_web_port' { app.server_web_port = ui.text(event) }
+		'server_admin_port' { app.server_admin_port = ui.text(event) }
 		'server_template_environment' { app.server_template = 2 }
 		'server_template_http' { app.server_template = 0 }
 		'server_template_api' { app.server_template = 1 }
@@ -460,14 +461,14 @@ fn (mut app Workshop) handle_server_event(event string) bool {
 	return true
 }
 
-fn remote_servers_view(app &Workshop, width f64) []ui2.Element {
+fn remote_servers_view(app &Workshop, width f64) []ui.Element {
 	list_width := if width >= 620 { 174.0 } else { 144.0 }
 	detail_x := list_width + 24
 	mut back_title := ui_text('返回运行环境')
 	for profile in app.remote_profiles {
 		if profile.id == app.workspace_server_return_id {
 			caption := ui_text('返回到 ') + profile.name
-			if workbench_label_width(caption, ui2.TextStyle{size: 14, font_family: workbench_ui_font}) <= 136 {
+			if workbench_label_width(caption, ui.TextStyle{size: 14, font_family: workbench_ui_font}) <= 136 {
 				back_title = caption
 			}
 			break
@@ -479,25 +480,25 @@ fn remote_servers_view(app &Workshop, width f64) []ui2.Element {
 	busy := app.server_busy || app.server_snapshot.busy
 	mut selector := [button('server_new', '+ 添加服务器', 10, 10, list_width - 20, false, !busy)]
 	if app.remote_servers.len > 0 {
-		items := app.remote_servers.map(ui2.ListItem{id: 'server_select_' + it.id, title: it.name,
+		items := app.remote_servers.map(ui.ListItem{id: 'server_select_' + it.id, title: it.name,
 			description: if app.server_sessions[it.id].connected { ui_text('已连接') } else { '' }, enabled: !busy})
 		if list := workbench_item_list('workbench_list_servers', ui_text('远端服务器'),
-			ui2.rect(6, 58, list_width - 12, 335), items, 'server_select_' + app.remote_id) {
+			ui.rect(6, 58, list_width - 12, 335), items, 'server_select_' + app.remote_id) {
 			selector << list
 		}
 	}
 	selector << button('server_instances', '已运行实例…', 10, 410, list_width - 20, false, !busy)
-	rows << ui2.view('server_selector', ui2.rect(0, 106, list_width, 460), ui2.BoxStyle{bg: workbench_colors.sidebar, radius: 8}, selector)
+	rows << ui.view('server_selector', ui.rect(0, 106, list_width, 460), ui.BoxStyle{bg: workbench_colors.sidebar, radius: 8}, selector)
 	detail := server_detail_view(app, width - detail_x)
-	rows << ui2.view('server_detail', ui2.rect(detail_x, 106, width - detail_x, elements_height(detail)), ui2.BoxStyle{transparent: true}, detail)
+	rows << ui.view('server_detail', ui.rect(detail_x, 106, width - detail_x, elements_height(detail)), ui.BoxStyle{transparent: true}, detail)
 	return rows
 }
 
-fn server_detail_view(app &Workshop, width f64, connection_only ...bool) []ui2.Element {
+fn server_detail_view(app &Workshop, width f64, connection_only ...bool) []ui.Element {
 	deployment_connection := connection_only.len > 0 && connection_only[0]
 	if app.remote_id == '' {
 		return [label('server_empty_title', '先添加一台服务器', 0, 18, width, 20, workbench_colors.ink),
-			ui2.label('server_empty_help', '只需 SSH 地址和登录方式。\n服务器尚未安装 vhttpd 也可以添加，\n这里不需要 Admin Token。', ui2.rect(0, 60, width, 90), ui2.TextStyle{size: 13, color: workbench_colors.muted, lines: 4})]
+			ui.label('server_empty_help', '只需 SSH 地址和登录方式。\n服务器尚未安装 vhttpd 也可以添加，\n这里不需要 Admin Token。', ui.rect(0, 60, width, 90), ui.TextStyle{size: 13, color: workbench_colors.muted, lines: 4})]
 	}
 	state := app.server_snapshot
 	active := state.server_id == app.remote_id
@@ -521,17 +522,17 @@ fn server_detail_view(app &Workshop, width f64, connection_only ...bool) []ui2.E
 		rows << button('server_metrics_open', '状态', width - status_width, 0, status_width, false, !busy)
 	}
 	if active && state.host_key.id != '' {
-		rows << state_notice('server_fingerprint', '首次连接 · 核对主机指纹', app.remote_host + '\n' + state.host_key.algorithm + '\n' + state.host_key.fingerprint, ui2.rect(0, 44, width, 145), 'warning')
-		rows << ui2.label('server_fingerprint_help', '通过管理员或可信渠道核对后再信任。取消不会保存信任记录。', ui2.rect(0, 204, width, 54), ui2.TextStyle{size: 12, color: workbench_colors.muted, lines: 3})
+		rows << state_notice('server_fingerprint', '首次连接 · 核对主机指纹', app.remote_host + '\n' + state.host_key.algorithm + '\n' + state.host_key.fingerprint, ui.rect(0, 44, width, 145), 'warning')
+		rows << ui.label('server_fingerprint_help', '通过管理员或可信渠道核对后再信任。取消不会保存信任记录。', ui.rect(0, 204, width, 54), ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 3})
 		rows << button('server_trust', '信任并继续', 0, 274, 135, true, true)
 		rows << button('server_disconnect', '取消', 147, 274, 75, false, true)
 		return rows
 	}
 	message := if app.remote_message != '' { app.remote_message } else if active { state.message } else { '填写连接信息后，保存并连接。' }
 	notice_height := if active && state.error { 100.0 } else { 76.0 }
-	rows << state_notice('server_state', if active && state.host_key_changed { '主机指纹变化 · 已阻止连接' } else if busy { '正在连接…' } else if connected { '已连接 · 下一步准备运行环境' } else if active && state.error { '连接未完成' } else { 'SSH 连接' }, message, ui2.rect(0, 38, width, notice_height), if active && state.host_key_changed { 'danger' } else if active && state.error { 'warning' } else if connected { 'good' } else { 'info' })
+	rows << state_notice('server_state', if active && state.host_key_changed { '主机指纹变化 · 已阻止连接' } else if busy { '正在连接…' } else if connected { '已连接 · 下一步准备运行环境' } else if active && state.error { '连接未完成' } else { 'SSH 连接' }, message, ui.rect(0, 38, width, notice_height), if active && state.host_key_changed { 'danger' } else if active && state.error { 'warning' } else if connected { 'good' } else { 'info' })
 	mut y := notice_height + 55
-	rows << ui2.label('server_connection_section', '连接地址', ui2.rect(0, y, width, 23), ui2.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
+	rows << ui.label('server_connection_section', '连接地址', ui.rect(0, y, width, 23), ui.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
 	y += 33
 	half := (width - 14) / 2
 	rows << label('server_name_label', '显示名称', 0, y, half, 11, workbench_colors.muted)
@@ -544,15 +545,15 @@ fn server_detail_view(app &Workshop, width f64, connection_only ...bool) []ui2.E
 	rows << input('server_user', app.remote_user, '沿用 SSH 配置', 0, y + 20, half, !busy)
 	rows << input('server_port', app.remote_port, '沿用 SSH 配置', half + 14, y + 20, half, !busy)
 	y += 83
-	rows << ui2.label('server_auth_heading', '登录方式', ui2.rect(0, y, width, 23), ui2.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
+	rows << ui.label('server_auth_heading', '登录方式', ui.rect(0, y, width, 23), ui.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
 	y += 31
-	if auth := ssh_auth_choices('server_auth_choices', ui2.rect(4, y, width - 8, 36),
+	if auth := ssh_auth_choices('server_auth_choices', ui.rect(4, y, width - 8, 36),
 		app.remote_auth, !busy, 'server_key', 'server_password_mode') {
 		rows << auth
 	}
 	y += 49
 	if app.remote_auth == 'password' {
-		rows << ui2.Element{...input('server_password', app.remote_password, 'SSH 登录密码', 0, y, width, !busy), secure: true}
+		rows << ui.Element{...input('server_password', app.remote_password, 'SSH 登录密码', 0, y, width, !busy), secure: true}
 		rows << label('server_password_help', '仅本次连接使用，不保存到磁盘。', 0, y + 44, width, 11, workbench_colors.muted)
 	} else {
 		rows << button('server_identity', '选择私钥…', 0, y, half, false, !busy)
@@ -578,31 +579,31 @@ fn server_detail_view(app &Workshop, width f64, connection_only ...bool) []ui2.E
 	rows << label('server_keyboard_help', if show_disconnect || busy { 'Tab 切换 · Shift+Tab 返回' } else { 'Tab 切换 · Shift+Tab 返回 · Return 连接' },
 		0, y, width, 10, workbench_colors.muted)
 	if !deployment_connection && session_connected {
-		rows << ui2.view('server_runtime_divider', ui2.rect(0, y + 37, width, 1), ui2.BoxStyle{bg: workbench_colors.line}, [])
+		rows << ui.view('server_runtime_divider', ui.rect(0, y + 37, width, 1), ui.BoxStyle{bg: workbench_colors.line}, [])
 		rows << button('server_runtime', '管理运行环境 →', width - 165, y + 50, 165, false, connected && !busy)
 	}
 	return rows
 }
 
-fn runtime_settings_view(app &Workshop, width f64) []ui2.Element {
+fn runtime_settings_view(app &Workshop, width f64) []ui.Element {
 	list_width := if width >= 620 { 174.0 } else { 144.0 }
 	x := list_width + 24
 	mut selector := [label('runtime_target_label', '目标主机', 10, 12, list_width - 20, 11, workbench_colors.muted)]
 	enabled := app.can_switch_environment()
-	mut targets := [ui2.ListItem{id: 'runtime_target_', title: ui_text(host.local_environment_name()), enabled: enabled}]
-	targets << app.remote_servers.map(ui2.ListItem{id: 'runtime_target_' + it.id, title: it.name, enabled: enabled})
+	mut targets := [ui.ListItem{id: 'runtime_target_', title: ui_text(host.local_environment_name()), enabled: enabled}]
+	targets << app.remote_servers.map(ui.ListItem{id: 'runtime_target_' + it.id, title: it.name, enabled: enabled})
 	height := workbench_item_list_height(targets, 330)
 	if list := workbench_item_list('workbench_list_runtime_targets', ui_text('目标主机'),
-		ui2.rect(6, 38, list_width - 12, height), targets, 'runtime_target_' + app.runtime_server_id) {
+		ui.rect(6, 38, list_width - 12, height), targets, 'runtime_target_' + app.runtime_server_id) {
 		selector << list
 	}
 	body := if app.show_runtime_downloads { runtime_downloads_view(app, width - x) } else if app.runtime_server_id == '' { runtime_local_view(app, width - x) } else { runtime_remote_view(app, width - x) }
-	mut rows := []ui2.Element{}
+	mut rows := []ui.Element{}
 	body_top := if app.show_runtime_downloads { 84.0 } else { 106.0 }
 	if app.show_runtime_downloads {
-		rows << workbench_breadcrumb('runtime_catalog_breadcrumb', ui2.rect(0, 26, width - 170, 34), [
-				ui2.BreadcrumbItem{id: 'runtimes', label: ui_text('运行包'), action_id: 'runtime_catalog_close'},
-				ui2.BreadcrumbItem{id: 'versions', label: ui_text('选择版本')},
+		rows << workbench_breadcrumb('runtime_catalog_breadcrumb', ui.rect(0, 26, width - 170, 34), [
+				ui.BreadcrumbItem{id: 'runtimes', label: ui_text('运行包'), action_id: 'runtime_catalog_close'},
+				ui.BreadcrumbItem{id: 'versions', label: ui_text('选择版本')},
 		])
 		rows << back_button('runtime_catalog_close', '返回运行包', width - 150, 26, 150, true)
 	} else {
@@ -610,12 +611,12 @@ fn runtime_settings_view(app &Workshop, width f64) []ui2.Element {
 		rows << label('runtime_page_help', '运行包提供 vhttpd 程序与依赖；运行环境保存配置、应用和数据。', 0, 62, width, 12, workbench_colors.muted)
 		rows << back_button('runtime_close', '返回运行环境', width - 100, 26, 100, true)
 	}
-	rows << ui2.view('runtime_selector', ui2.rect(0, body_top, list_width, if height > 146 { height + 54 } else { 200.0 }), ui2.BoxStyle{bg: workbench_colors.sidebar, radius: 8}, selector)
-	rows << ui2.view('runtime_detail', ui2.rect(x, body_top, width - x, elements_height(body)), ui2.BoxStyle{transparent: true}, body)
+	rows << ui.view('runtime_selector', ui.rect(0, body_top, list_width, if height > 146 { height + 54 } else { 200.0 }), ui.BoxStyle{bg: workbench_colors.sidebar, radius: 8}, selector)
+	rows << ui.view('runtime_detail', ui.rect(x, body_top, width - x, elements_height(body)), ui.BoxStyle{transparent: true}, body)
 	return rows
 }
 
-fn elements_height(elements []ui2.Element) f64 {
+fn elements_height(elements []ui.Element) f64 {
 	mut height := 0.0
 	for element in elements { if element.frame.y + element.frame.height > height { height = element.frame.y + element.frame.height } }
 	return height + 24

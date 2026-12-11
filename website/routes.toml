@@ -1,0 +1,28 @@
+version = 2
+
+[engines.website]
+kind = "vjsx"
+entry = "./site.mts"
+module_root = "."
+runtime_profile = "node"
+thread_count = 1
+
+[adapters.pages]
+kind = "http-handler"
+engine = "engine:website"
+
+[adapters.files]
+kind = "static"
+root = "./public"
+
+[[pipelines]]
+id = "website.files"
+ingress = "listener:website"
+match.paths = ["/assets/site.css", "/assets/site.js", "/assets/vhttpd-mark.png", "/assets/vhttpd_admin_screenshot.png", "/assets/workbench_cn.png", "/assets/workbench_en.png", "/robots.txt", "/sitemap.xml"]
+egress = "adapter:files"
+
+[[pipelines]]
+id = "website.pages"
+ingress = "listener:website"
+match.paths = ["*"]
+egress = "adapter:pages"

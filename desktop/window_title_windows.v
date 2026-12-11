@@ -1,6 +1,6 @@
 module main
 
-$if ui2_custom_rendering ? {
+$if ui_custom_rendering ? {
 	import gg
 	import sokol.sapp
 
@@ -8,9 +8,9 @@ $if ui2_custom_rendering ? {
 		if sapp.isvalid() { gg.set_window_title(title) }
 	}
 } $else {
-	import ui2
+	import ui
 
 	fn set_workbench_window_title(title string) {
-		ui2.set_window_title(title)
+		ui.set_window_title(title)
 	}
 }

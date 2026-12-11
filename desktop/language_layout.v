@@ -1,7 +1,7 @@
 module main
 
 import math
-import ui2
+import ui
 
 struct WorkbenchTextLayout {
 	text string
@@ -13,39 +13,39 @@ struct WorkbenchTextLayout {
 // strings too, so long-running monitoring cannot grow this cache indefinitely.
 __global workbench_text_layout_cache = map[string]WorkbenchTextLayout{}
 
-fn workbench_measure_style(style ui2.TextStyle) ui2.TextStyle {
+fn workbench_measure_style(style ui.TextStyle) ui.TextStyle {
 	$if macos {return style}
 	// Match linux_pixel_layout / windows_pixel_layout before measuring.
-	return ui2.TextStyle{...style,size:style.size*0.75}
+	return ui.TextStyle{...style,size:style.size*0.75}
 }
 
-fn workbench_font_metrics(text string, style ui2.TextStyle) !ui2.LayoutSize {
+fn workbench_font_metrics(text string, style ui.TextStyle) !ui.LayoutSize {
 	mut measured:=workbench_measure_style(style)
 	$if windows {
 		path:=if style.bold {workbench_bold_font_path} else {workbench_regular_font_path}
-		if path!='' {measured=ui2.TextStyle{...measured,font_family:path}}
+		if path!='' {measured=ui.TextStyle{...measured,font_family:path}}
 	}
-	return ui2.measure_layout_text(text,ui2.TextStyle{...measured,lines:1},1000000)
+	return ui.measure_layout_text(text,ui.TextStyle{...measured,lines:1},1000000)
 }
 
-fn workbench_label_width(text string, style ui2.TextStyle) f64 {
+fn workbench_label_width(text string, style ui.TextStyle) f64 {
 	measured:=workbench_measure_style(style)
-	if ui2.text_measurement_exact() {
-		mut width:=ui2.measure_text_width(text,measured)
+	if ui.text_measurement_exact() {
+		mut width:=ui.measure_text_width(text,measured)
 		$if windows {width/=windows_display_scale()}
 		return width
 	}
-	size:=workbench_font_metrics(text,style) or {return ui2.measure_text_width(text,measured)}
+	size:=workbench_font_metrics(text,style) or {return ui.measure_text_width(text,measured)}
 	// The CPU font atlas can run out of space before the window is mounted.
-	// Use ui2's width estimate when it cannot measure any glyphs in the label.
-	if size.width<=0 && text!='' {return ui2.measure_text_width(text,measured)}
+	// Use ui's width estimate when it cannot measure any glyphs in the label.
+	if size.width<=0 && text!='' {return ui.measure_text_width(text,measured)}
 	return size.width
 }
 
-fn workbench_wrap_label(text string, style ui2.TextStyle, width f64) WorkbenchTextLayout {
+fn workbench_wrap_label(text string, style ui.TextStyle, width f64) WorkbenchTextLayout {
 	mut scale:=1.0
 	$if windows {scale=windows_display_scale()}
-	key:='${scale}|${ui2.text_measurement_exact()}|${style.font_family}|${style.size}|${style.bold}|${style.italic}|${width}|${text}'
+	key:='${scale}|${ui.text_measurement_exact()}|${style.font_family}|${style.size}|${style.bold}|${style.italic}|${width}|${text}'
 	cacheable:=text.len<=2048
 	if cacheable {if layout:=workbench_text_layout_cache[key] {return layout}}
 	mut lines:=[]string{}
@@ -83,7 +83,7 @@ fn workbench_wrap_label(text string, style ui2.TextStyle, width f64) WorkbenchTe
 			if remaining.len>0 && remaining[0]==` ` {remaining=remaining[1..].clone()}
 		}
 	}
-	metric:=workbench_font_metrics('Ag中',style) or {ui2.LayoutSize{height:style.size*1.4}}
+	metric:=workbench_font_metrics('Ag中',style) or {ui.LayoutSize{height:style.size*1.4}}
 	layout:=WorkbenchTextLayout{text:lines.join('\n'),lines:lines.len,height:math.ceil(metric.height*f64(lines.len))+4}
 	if cacheable {
 		if workbench_text_layout_cache.len>=512 {workbench_text_layout_cache.clear()}
@@ -92,16 +92,16 @@ fn workbench_wrap_label(text string, style ui2.TextStyle, width f64) WorkbenchTe
 	return layout
 }
 
-fn workbench_label_layout(element ui2.Element) ui2.Element {
+fn workbench_label_layout(element ui.Element) ui.Element {
 	if element.kind!=.label || element.text=='' || element.frame.width<=4 || untranslated_ui_text(element.id) {return element}
 	layout:=workbench_wrap_label(element.text,element.text_style,element.frame.width-2)
 	if layout.lines<=1 && element.text_style.lines<=1 {return element}
-	return ui2.Element{...element,text:layout.text,
-		frame:ui2.Rect{...element.frame,height:math.max(element.frame.height,layout.height)},
-		text_style:ui2.TextStyle{...element.text_style,lines:math.max(element.text_style.lines,layout.lines)}}
+	return ui.Element{...element,text:layout.text,
+		frame:ui.Rect{...element.frame,height:math.max(element.frame.height,layout.height)},
+		text_style:ui.TextStyle{...element.text_style,lines:math.max(element.text_style.lines,layout.lines)}}
 }
 
-fn workbench_layout_overlay(child ui2.Element, parent ui2.Element) bool {
+fn workbench_layout_overlay(child ui.Element, parent ui.Element) bool {
 	return child.kind==.button && child.text=='' && child.frame.x==0 && child.frame.y==0
 		&& child.frame.width>=parent.frame.width-1 && child.frame.height>=parent.frame.height-1
 }
@@ -109,11 +109,11 @@ fn workbench_layout_overlay(child ui2.Element, parent ui2.Element) bool {
 // Reflow original overlapping rows together. An expanded label moves later
 // rows, while side-by-side controls remain aligned. Every build starts from
 // source geometry, so switching languages never accumulates offsets.
-fn workbench_text_layout(source ui2.Element) ui2.Element {
-	// The list's reveal offsets use ui2's fixed row geometry.
+fn workbench_text_layout(source ui.Element) ui.Element {
+	// The list's reveal offsets use ui's fixed row geometry.
 	if source.hidden || workbench_managed_list(source.id) || server_metrics_plot(source.id) {return source}
 	element := workbench_button_rows(source)
-	mut children:=[]ui2.Element{cap:element.children.len}
+	mut children:=[]ui.Element{cap:element.children.len}
 	mut order:=[]int{}
 	for i,child in element.children {
 		children << if workbench_painted_action(element) && child.id.ends_with('_caption') { workbench_action_caption(child) } else { workbench_text_layout(child) }
@@ -143,7 +143,7 @@ fn workbench_text_layout(source ui2.Element) ui2.Element {
 			new_end=math.max(new_end,old.y+children[index].frame.height)
 		}
 		child:=children[index]
-		children[index]=ui2.Element{...child,frame:ui2.Rect{...child.frame,y:old.y+shift}}
+		children[index]=ui.Element{...child,frame:ui.Rect{...child.frame,y:old.y+shift}}
 	}
 	mut height:=element.frame.height
 	if element.kind==.view && height>0 && children.len>0 {
@@ -158,9 +158,9 @@ fn workbench_text_layout(source ui2.Element) ui2.Element {
 		height=math.max(height,bottom+math.min(12.0,math.max(0.0,height-old_bottom)))
 		for i,child in element.children {
 			if workbench_layout_overlay(child,element) {
-				children[i]=ui2.Element{...children[i],frame:ui2.Rect{...children[i].frame,height:height}}
+				children[i]=ui.Element{...children[i],frame:ui.Rect{...children[i].frame,height:height}}
 			}
 		}
 	}
-	return workbench_label_layout(ui2.Element{...element,children:children,frame:ui2.Rect{...element.frame,height:height}})
+	return workbench_label_layout(ui.Element{...element,children:children,frame:ui.Rect{...element.frame,height:height}})
 }

@@ -12,7 +12,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 LOCK = ROOT / 'desktop/assets/fonts.lock.json'
-UI2_FONTS = ROOT / '.deps/ui2/assets/fonts'
+UI_FONTS = ROOT / '.deps/ui/assets/fonts'
 SUPPLEMENTAL = ('NotoSansSymbols2-Regular.ttf', 'NotoSansSymbols2-OFL.txt',
                 'NotoEmoji-Regular.ttf', 'NotoEmoji-OFL.txt',
                 'MaterialIcons-Regular.ttf', 'MaterialIcons-LICENSE.txt')
@@ -52,7 +52,7 @@ def package(destination, cache=None, offline=False):
         if source.resolve() != (destination / asset['file']).resolve():
             shutil.copyfile(source, destination / asset['file'])
     for name in SUPPLEMENTAL:
-        shutil.copyfile(UI2_FONTS / name, destination / name)
+        shutil.copyfile(UI_FONTS / name, destination / name)
     shutil.copyfile(LOCK, destination / 'fonts.lock.json')
     return destination
 

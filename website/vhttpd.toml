@@ -1,0 +1,11 @@
+version = 2
+include = ["routes.toml"]
+
+[server]
+pid_file = "../.runtime/website-preview/vhttpd.pid"
+
+[listeners.website]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 8787

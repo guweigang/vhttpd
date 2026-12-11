@@ -80,16 +80,16 @@ $qexe = Get-ChildItem $qbuild -Filter qjs.exe -File -Recurse | Select-Object -Fi
 if (!$qlib -or !$qexe) { throw 'QuickJS output missing' }
 $result = (& $qexe.FullName -e 'print(1 + 1)' | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $result -ne '2') { throw 'QuickJS smoke failed' }
-# Runtime builds share the same pinned V/QuickJS preparation, without ui2.
+# Runtime builds share the same pinned V/QuickJS preparation, without ui.
 if (!$RuntimeOnly) {
- $ui2 = Join-Path $root '.deps/ui2'
- Checkout-Pinned 'https://github.com/vlang/ui2' ((Get-Content (Join-Path $root 'desktop/ui2.commit') -Raw).Trim()) $ui2
+ $ui = Join-Path $root '.deps/ui'
+ Checkout-Pinned 'https://github.com/vlang/ui' ((Get-Content (Join-Path $root 'desktop/ui.commit') -Raw).Trim()) $ui
  $modules = Join-Path $toolchain 'modules'
  $env:VHTTPD_DESKTOP_V = Join-Path $v 'v.exe'
- & bash ((Join-Path $root 'desktop/prepare-ui2.sh') -replace '\\','/') ((Join-Path $modules 'ui2') -replace '\\','/')
- if ($LASTEXITCODE -ne 0) { throw 'Build-local ui2 staging failed' }
- & git -C $ui2 diff --exit-code
- if ($LASTEXITCODE -ne 0) { throw 'Upstream ui2 checkout was modified' }
+ & bash ((Join-Path $root 'desktop/prepare-ui.sh') -replace '\\','/') ((Join-Path $modules 'ui') -replace '\\','/')
+ if ($LASTEXITCODE -ne 0) { throw 'Build-local ui staging failed' }
+ & git -C $ui diff --exit-code
+ if ($LASTEXITCODE -ne 0) { throw 'Upstream ui checkout was modified' }
  Add-Content $env:GITHUB_ENV "WORKBENCH_WINDOWS_MODULES=$modules"
 }
 }

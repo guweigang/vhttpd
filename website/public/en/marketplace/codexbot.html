@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>CodexBot — vhttpd</title>
+  <meta name="description" content="Start Codex tasks from Feishu, resume existing sessions, and follow their progress in chat. The TypeScript app handles sessions and messages. vhttpd maintains the provider connections on both sides.">
+  <link rel="canonical" href="https://vhttpd.dev/en/marketplace/codexbot">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/codexbot">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/codexbot">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/codexbot">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="CodexBot — vhttpd">
+  <meta property="og:description" content="Start Codex tasks from Feishu, resume existing sessions, and follow their progress in chat. The TypeScript app handles sessions and messages. vhttpd maintains the provider connections on both sides.">
+  <meta property="og:url" content="https://vhttpd.dev/en/marketplace/codexbot">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/en" aria-label="vhttpd home"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="Main navigation"><a href="/en">Home</a><a href="/en/runtime">Runtime</a><a href="/en/workbench">Workbench</a><a href="/en/marketplace" aria-current="true">Marketplace</a></nav>
+      <div class="header-actions"><a class="language-link" href="/marketplace/codexbot" lang="zh-CN" hreflang="zh-CN">简体中文</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero app-hero">
+      <div class="wrap">
+        <a class="inline-link" href="/en/marketplace"><span aria-hidden="true">←</span> Back to marketplace</a>
+        <p class="kicker detail-kind">Workbench component</p>
+        <h1>CodexBot</h1>
+        <p class="lede">Start Codex tasks from Feishu, resume existing sessions, and follow their progress in chat. The TypeScript app handles sessions and messages. vhttpd maintains the provider connections on both sides.</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/guweigang/vhttpd/tree/main/examples/codexbot-app-ts">Source and setup <span aria-hidden="true">↗</span></a>
+          <a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/examples/codexbot-app-ts/component.toml">Workbench configuration <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="wrap content-section" id="architecture" aria-labelledby="architecture-heading">
+      <div class="section-heading"><h2 id="architecture-heading">From Feishu to Codex and back</h2></div>
+      <div class="app-diagrams">
+        <figure class="app-diagram">
+          <figcaption>Request path · Inbound events</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>Feishu chat</strong><span>Text message or card action</span></div>
+              <span class="flow-edge">Persistent connection <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd · Feishu provider</strong><span>Connection, heartbeats, ACKs, and event dispatch</span></div>
+              <span class="flow-edge">Event <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>CodexBot · vjsx</strong><span>Handles commands and stores session bindings and task state in SQLite</span></div>
+              <span class="flow-edge">Start / resume <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd · Codex provider</strong><span>JSON-RPC initialization and request correlation</span></div>
+              <span class="flow-edge">WebSocket <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Codex app-server</strong><span>Runs a turn in the selected session</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>Return path · Progress and results</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>Codex app-server</strong><span>Emits turn and item notifications</span></div>
+              <span class="flow-edge">WebSocket <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd → CodexBot</strong><span>Resolves the session and processes output updates</span></div>
+              <span class="flow-edge">Message or card update <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Feishu chat</strong><span>Displays progress and the final result</span></div>
+            </li>
+          </ol>
+        </figure>
+      </div>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-steps">
+      <div class="section-heading"><h2 id="app-steps">How the request flows</h2></div>
+      <ol class="app-flow-details">
+          <li>The Feishu provider dispatches inbound events to vjsx. CodexBot interprets a command or a task and looks up the active project and session in SQLite.</li>
+          <li>The first task starts a Codex thread and turn. Later tasks can reuse the bound thread. The vhttpd Codex provider manages the connection and correlates RPC requests and responses.</li>
+          <li>Codex notifications return through the provider. The app uses the thread and turn to update its state, then sends message or card updates through the Feishu provider.</li>
+      </ol>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-capabilities">
+      <div class="section-heading"><h2 id="app-capabilities">What vhttpd and Workbench provide</h2></div>
+      <div class="products">
+        <article class="feature"><h3>vhttpd Runtime</h3><p>Feishu and Codex providers, persistent connections, RPC transport, vjsx application hooks, and logging. The component’s HTTP listener serves a health check and an authenticated application state endpoint.</p></article>
+        <article class="feature"><h3>vhttpd Workbench</h3><p>Install component.toml into an environment and manage startup, shutdown, restarts, and logs. Deployment also requires a Feishu app and a separately running Codex app-server.</p></article>
+      </div>
+      <p class="section-description"><strong>Integration notes</strong> This page describes the TypeScript implementation. The app owns task and approval semantics. vhttpd providers maintain the external connections.</p>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/en"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>Served by vhttpd Runtime</span>
+      <div><a href="/docs">Docs</a><a href="https://github.com/guweigang/vhttpd/issues">Feedback</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,18 +1,18 @@
 module main
 
 import host
-import ui2
+import ui
 
-fn fixture_menu_item(menus []ui2.Menu, action string) ui2.MenuItem {
+fn fixture_menu_item(menus []ui.Menu, action string) ui.MenuItem {
 	for menu in menus { if item := menu_find(menu.items, 'menu:' + action) { return item } }
 	panic('missing menu action: ' + action)
 }
 
 fn test_menu_structure_empty_and_local_lifecycle_states() ! {
 	mut app := Workshop{}
-	root := ui2.screen(workbench_colors.paper, [])
+	root := ui.screen(workbench_colors.paper, [])
 	menus := app.workbench_menus(root)
-	ui2.validate_menus(menus)!
+	ui.validate_menus(menus)!
 	assert menus[0].title == '文件'
 	assert menus[1].title == '编辑'
 	assert menus[2].title == '运行环境'
@@ -58,10 +58,10 @@ fn test_edit_menu_selection_readonly_and_password_guards() {
 	assert rows[2].enabled && rows[3].enabled
 	selected := edit_menu_rows_for(field, true)
 	assert selected.all(it.enabled)
-	secret := edit_menu_rows_for(ui2.Element{...field, secure: true}, true)
+	secret := edit_menu_rows_for(ui.Element{...field, secure: true}, true)
 	assert !secret[0].enabled && !secret[1].enabled
 	assert secret[2].enabled && secret[3].enabled
-	readonly := edit_menu_rows_for(ui2.Element{...field, readonly: true}, true)
+	readonly := edit_menu_rows_for(ui.Element{...field, readonly: true}, true)
 	assert !readonly[0].enabled && readonly[1].enabled && !readonly[2].enabled && readonly[3].enabled
 	empty := edit_menu_rows_for(none, false)
 	assert empty.all(!it.enabled)
@@ -74,22 +74,22 @@ fn test_environment_project_menu_is_scoped_and_busy_gated() ! {
 		projects: [host.Project{name: 'local-only'}],
 		remote_servers: [host.RemoteServer{id: server_id, name: 'Server', ssh_host: 'fixture'}],
 		remote_profiles: [host.RemoteProfile{id: profile_id, name: 'remote-only', server_id: server_id}]}
-	menus := app.workbench_menus(ui2.screen(workbench_colors.paper, []))
-	ui2.validate_menus(menus)!
+	menus := app.workbench_menus(ui.screen(workbench_colors.paper, []))
+	ui.validate_menus(menus)!
 	assert fixture_menu_item(menus, 'remote_select_' + profile_id).checked
 	assert fixture_menu_item(menus, 'environment:' + server_id).checked
 	assert !fixture_menu_item(menus, 'environment:').checked
 	assert !fixture_menu_item(menus, 'folder').enabled
 	for menu in menus { assert menu_find(menu.items, 'menu:project_0') == none }
 	busy := Workshop{...app, server_busy: true}
-	busy_menus := busy.workbench_menus(ui2.screen(workbench_colors.paper, []))
+	busy_menus := busy.workbench_menus(ui.screen(workbench_colors.paper, []))
 	assert !fixture_menu_item(busy_menus, 'remote_select_' + profile_id).enabled
 	assert !fixture_menu_item(busy_menus, 'environment:').enabled
 	assert !fixture_menu_item(busy_menus, 'remote_restart').enabled
 }
 
 fn test_menu_shortcuts_share_the_current_enabled_state() {
-	root := ui2.screen(workbench_colors.paper, [])
+	root := ui.screen(workbench_colors.paper, [])
 	mut app := Workshop{}
 	menus := app.workbench_menus(root)
 	for key, action in {'cmd+n': 'new', 'cmd+o': 'import', 'cmd+comma': 'runtime'} {
@@ -108,22 +108,22 @@ fn test_menu_shortcuts_share_the_current_enabled_state() {
 		item := workbench_menu_key_command(menus, 'ctrl+n') or { panic('Control shortcut missing') }
 		assert item.id == 'menu:new'
 	}
-	for row in edit_menu_rows_for(ui2.Element{...input('secret', 'fixture', '', 0, 0, 200, true), secure: true}, true) {
+	for row in edit_menu_rows_for(ui.Element{...input('secret', 'fixture', '', 0, 0, 200, true), secure: true}, true) {
 		if row.id in ['menu:edit_cut', 'menu:edit_copy'] { assert !row.enabled }
 		assert row.shortcut != ''
 	}
 }
 
 // A language change may replace labels, never commands or their placement.
-fn menu_identity_rows(rows []ui2.MenuItem) []ui2.MenuItem {
-	return rows.map(ui2.MenuItem{...it, title: '', items: menu_identity_rows(it.items)})
+fn menu_identity_rows(rows []ui.MenuItem) []ui.MenuItem {
+	return rows.map(ui.MenuItem{...it, title: '', items: menu_identity_rows(it.items)})
 }
 
-fn menu_identity(menus []ui2.Menu) []ui2.Menu {
-	return menus.map(ui2.Menu{...it, title: '', items: menu_identity_rows(it.items)})
+fn menu_identity(menus []ui.Menu) []ui.Menu {
+	return menus.map(ui.Menu{...it, title: '', items: menu_identity_rows(it.items)})
 }
 
-fn assert_menu_labels_translated(rows []ui2.MenuItem) {
+fn assert_menu_labels_translated(rows []ui.MenuItem) {
 	for row in rows {
 		if row.id.starts_with('menu:project_') || row.id.starts_with('menu:remote_select_')
 			|| row.id.starts_with('menu:environment:') || row.id == 'menu:language:zh-CN'
@@ -154,13 +154,13 @@ fn test_bilingual_menu_structure_state_and_shortcuts_are_identical() ! {
 	for preference in ['auto', 'zh-CN', 'en'] {
 		workbench_language_preference = preference
 		for app in fixtures {
-			root := ui2.screen(workbench_colors.paper, [])
+			root := ui.screen(workbench_colors.paper, [])
 			workbench_language = 'zh-CN'
 			chinese := app.workbench_menus(root)
 			workbench_language = 'en'
 			english := app.workbench_menus(root)
-			ui2.validate_menus(chinese)!
-			ui2.validate_menus(english)!
+			ui.validate_menus(chinese)!
+			ui.validate_menus(english)!
 			assert menu_identity(chinese) == menu_identity(english)
 			for menu in english { assert_menu_labels_translated(menu.items) }
 			assert fixture_menu_item(english, 'language:' + preference).checked
@@ -176,7 +176,7 @@ fn test_menu_groups_and_workspace_navigation_follow_concepts() {
 	mut app := Workshop{projects: [host.Project{name: 'bodytest'}],
 		snapshot: host.Snapshot{phase: .running, pid: 42}, show_runtime: true, show_development: true, show_component_install: true,
 		workspace_application: 'wechat', workspace_log_application: 'wechat', workspace_log_source: 'stdout'}
-	menus := app.workbench_menus(ui2.screen(workbench_colors.paper, []))
+	menus := app.workbench_menus(ui.screen(workbench_colors.paper, []))
 	assert menus[0].items.any(it.id == 'menu:new')
 	assert menus[2].items.any(it.id == 'menu:start')
 	assert menus[4].items.any(it.id == 'menu:runtime')
@@ -188,7 +188,7 @@ fn test_menu_groups_and_workspace_navigation_follow_concepts() {
 		app.menu_workspace_page(action)
 		assert int(app.workspace_page) == i
 		assert !app.show_runtime && !app.show_development && !app.show_component_install
-		current := app.workbench_menus(ui2.screen(workbench_colors.paper, []))
+		current := app.workbench_menus(ui.screen(workbench_colors.paper, []))
 		assert fixture_menu_item(current, action).checked
 		assert current[3].items.filter(it.checked).len == 1
 		assert app.snapshot == before

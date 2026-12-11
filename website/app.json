@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "id": "c3b4ce6f-dd46-4ab1-bd48-0f1d3cad6b7a",
+  "name": "vhttpd-website",
+  "display_name": "vhttpd Website",
+  "version": "0.1.0",
+  "description": "Bilingual website for vhttpd Runtime, Workbench, and the application marketplace.",
+  "entry": "component.toml"
+}

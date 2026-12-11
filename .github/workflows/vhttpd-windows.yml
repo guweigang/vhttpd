@@ -41,7 +41,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/workbench-windows-toolchain
           key: windows-runtime-toolchain-${{ hashFiles('scripts/ci/toolchain.env', 'desktop/ci/prepare_windows_toolchain.ps1', 'desktop/patches/v-windows-msvc-build.patch', 'desktop/ci/msvc_sdk_compat.h', 'desktop/ci/windows-vcpkg.commit') }}
-      - name: Reuse Desktop pinned V and QuickJS toolchain without ui2
+      - name: Reuse Desktop pinned V and QuickJS toolchain without ui
         run: ./desktop/ci/prepare_windows_toolchain.ps1 -RuntimeOnly -ReuseCached:('${{ steps.toolchain-cache.outputs.cache-hit }}' -eq 'true')
       - name: Save verified native compiler before runtime checks
         if: steps.toolchain-cache.outputs.cache-hit != 'true'

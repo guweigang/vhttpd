@@ -5,7 +5,7 @@ import math
 import os
 import time
 import application_logs
-import ui2
+import ui
 
 const workspace_apps_list_id = 'workspace_app_list'
 
@@ -73,7 +73,7 @@ fn (mut app Workshop) handle_workspace_event(event string) bool {
   id := event.all_after('workspace_app_source_')
   for application in app.workspace_data().applications {
    if application.id != id {continue}
-   files := ui2.open_file_dialog(title:ui_text('选择应用源码中的组件配置'))
+   files := ui.open_file_dialog(title:ui_text('选择应用源码中的组件配置'))
    if files.len == 0 {return true}
    source := host.application_source_from_file(files[0]) or {app.notice=host.application_identity_hint(err.msg());return true}
    path := if app.environment_id != '' {app.remote_form().config_path} else {app.projects[app.selected].config_path}
@@ -138,8 +138,8 @@ fn (mut app Workshop) handle_workspace_event(event string) bool {
 			app.open_relay_catalog()
 			app.shared_picker = true
 			app.relay_picker_query = ''
-			app.relay_picker_selection = ui2.ListState{}
-			ui2.scroll_to_offset(ui2.searchable_list_scroll_id(relay_picker_list_id), 0)
+			app.relay_picker_selection = ui.ListState{}
+			ui.scroll_to_offset(ui.searchable_list_scroll_id(relay_picker_list_id), 0)
 			if app.environment_id == '' || app.catalog_ready() { app.shared_message = '' }
 		}
 		'workspace_source_runtime', 'workspace_source_relay', 'workspace_source_stdout', 'workspace_source_application' {
@@ -163,7 +163,7 @@ fn (mut app Workshop) handle_workspace_event(event string) bool {
 		}
 		'workspace_logs_search' {
 			app.workspace_logs_text = ''
-			app.workspace_log_search = ui2.text(event)
+			app.workspace_log_search = ui.text(event)
 			app.workspace_logs_ready = false
 		}
 		'workspace_logs_pause' { app.workspace_logs_follow = false }
@@ -176,33 +176,33 @@ fn (mut app Workshop) handle_workspace_event(event string) bool {
 	return true
 }
 
-fn workspace_text(id string, text string, y f64, width f64, height f64) ui2.Element {
-	field := ui2.text_area(id, text, ui2.rect(0, y, width, height), ui2.BoxStyle{ bg: workbench_colors.sidebar, radius: 7 }, ui2.TextStyle{ size: 12, color: workbench_colors.ink, font_family: workbench_detail_font() })
-	return ui2.Element{ ...field, readonly: true }
+fn workspace_text(id string, text string, y f64, width f64, height f64) ui.Element {
+	field := ui.text_area(id, text, ui.rect(0, y, width, height), ui.BoxStyle{ bg: workbench_colors.sidebar, radius: 7 }, ui.TextStyle{ size: 12, color: workbench_colors.ink, font_family: workbench_detail_font() })
+	return ui.Element{ ...field, readonly: true }
 }
 
-fn workbench_tab_layout(element ui2.Element, focused string) ui2.Element {
+fn workbench_tab_layout(element ui.Element, focused string) ui.Element {
 	if element.accessibility_role == 'tab' {
 		// These text-only tabs use Workbench's bundled font, whose glyphs can
-		// be wider than ui2's default-font measurement for the inset label.
+		// be wider than ui's default-font measurement for the inset label.
 		caption := element.children[0]
-		label := ui2.Element{
+		label := ui.Element{
 			...caption
-			frame: ui2.rect(3, 0, element.frame.width - 6, element.frame.height)
-			text_style: ui2.TextStyle{...caption.text_style, align: .center, lines: 1}
+			frame: ui.rect(3, 0, element.frame.width - 6, element.frame.height)
+			text_style: ui.TextStyle{...caption.text_style, align: .center, lines: 1}
 		}
 		box := if element.id == focused {
 			workbench_focus_outline(element.box, element.frame.height / 2)
 		} else { element.box }
-		return ui2.Element{...element, box: box, children: [label]}
+		return ui.Element{...element, box: box, children: [label]}
 	}
-	return ui2.Element{...element, children: element.children.map(workbench_tab_layout(it, focused))}
+	return ui.Element{...element, children: element.children.map(workbench_tab_layout(it, focused))}
 }
 
-fn workspace_tabs(page WorkspacePage, width f64) !ui2.Element {
-	mut items := []ui2.TabBarItem{}
+fn workspace_tabs(page WorkspacePage, width f64) !ui.Element {
+	mut items := []ui.TabBarItem{}
 	for i, id in ['environment', 'applications', 'relay', 'configuration', 'logs'] {
-		items << ui2.TabBarItem{
+		items << ui.TabBarItem{
 			id: id
 			label: ui_text_in('workspace-tab', ['运行环境', '应用', 'Relay', '配置', '日志'][i])
 			action_id: 'workspace_tab_' + id
@@ -211,23 +211,23 @@ fn workspace_tabs(page WorkspacePage, width f64) !ui2.Element {
 	return workbench_pill_tabs('workspace_tab_strip', ui_text('运行环境'), items, page.str(), width, 110)
 }
 
-fn workbench_pill_tabs(id string, title string, items []ui2.TabBarItem, selected string, width f64, y f64) !ui2.Element {
-	return workbench_tab_bar(id, title, items, selected, ui2.rect(0, y, width,
-		ui2.tab_bar_height(.pill, .medium)), .pill)
+fn workbench_pill_tabs(id string, title string, items []ui.TabBarItem, selected string, width f64, y f64) !ui.Element {
+	return workbench_tab_bar(id, title, items, selected, ui.rect(0, y, width,
+		ui.tab_bar_height(.pill, .medium)), .pill)
 }
 
-fn workbench_tab_bar(id string, title string, items []ui2.TabBarItem, selected string, frame ui2.Rect, variant ui2.TabVariant) !ui2.Element {
-	tabs := ui2.tab_bar(ui2.TabBarConfig{
+fn workbench_tab_bar(id string, title string, items []ui.TabBarItem, selected string, frame ui.Rect, variant ui.TabVariant) !ui.Element {
+	tabs := ui.tab_bar(ui.TabBarConfig{
 		id: id
 		frame: frame
 		items: items
-		state: ui2.TabBarState{selected: selected}
+		state: ui.TabBarState{selected: selected}
 		variant: variant
 		fill: variant == .segmented
 		min_tab_width: 65
 		animate: false
 		accessibility_label: title
-		theme: ui2.ComponentTheme{
+		theme: ui.ComponentTheme{
 			...workbench_component_theme
 			background: workbench_colors.paper
 			muted: if variant == .segmented { workbench_colors.sidebar } else { workbench_colors.paper }
@@ -258,13 +258,13 @@ fn (mut app Workshop) open_workspace_parent_server() {
 	app.show_servers = true
 }
 
-fn runtime_workspace_view(mut app Workshop, width f64, height f64) []ui2.Element {
+fn runtime_workspace_view(mut app Workshop, width f64, height f64) []ui.Element {
 	remote := app.environment_id != ''
 	data := app.workspace_data()
 	location := if server := app.workspace_parent_server() {
-		workbench_breadcrumb('workspace_breadcrumb', ui2.rect(0, 21, width, 32), [
-			ui2.BreadcrumbItem{id: 'server', label: server.name, action_id: 'workspace_parent_server', enabled: !app.server_busy && !app.server_snapshot.busy},
-			ui2.BreadcrumbItem{id: 'environment', label: app.workspace_name()},
+		workbench_breadcrumb('workspace_breadcrumb', ui.rect(0, 21, width, 32), [
+			ui.BreadcrumbItem{id: 'server', label: server.name, action_id: 'workspace_parent_server', enabled: !app.server_busy && !app.server_snapshot.busy},
+			ui.BreadcrumbItem{id: 'environment', label: app.workspace_name()},
 		])
 	} else {
 		label('workspace_location', app.display_environment_name(), 0, 24, width, 12, workbench_colors.muted)
@@ -276,9 +276,9 @@ fn runtime_workspace_view(mut app Workshop, width f64, height f64) []ui2.Element
 		&& app.selected >= 0 && app.selected < app.projects.len && !os.is_file(app.projects[app.selected].config_path) {
 		rows << state_notice('workspace_missing_config', '运行环境配置缺失',
 			'工作台仍登记着这个环境，但原配置文件已找不到。配置移动后可重新导入，也可以新建运行环境。',
-			ui2.rect(0, 126, width, 104), 'warning')
-		rows << ui2.label('workspace_missing_path', app.projects[app.selected].config_path,
-			ui2.rect(0, 242, width, 44), ui2.TextStyle{size:11, color:workbench_colors.muted, lines:2})
+			ui.rect(0, 126, width, 104), 'warning')
+		rows << ui.label('workspace_missing_path', app.projects[app.selected].config_path,
+			ui.rect(0, 242, width, 44), ui.TextStyle{size:11, color:workbench_colors.muted, lines:2})
 		rows << button('missing_config_import', '导入配置…', 0, 304, 130, true, app.can_import_project())
 		rows << button('missing_config_new', '新建运行环境…', 142, 304, 154, false, app.can_open_new_project())
 		rows << button('workspace_remove_environment', '移除失效登记…', 0, 354, 154, false, !app.removal_busy())
@@ -295,7 +295,7 @@ fn runtime_workspace_view(mut app Workshop, width f64, height f64) []ui2.Element
 				app.snapshot.phase == .running
 			}
 			status := workspace_runtime_status(app)
-			rows << state_notice('workspace_runtime_state', 'vhttpd · ' + status.title, status.detail, ui2.rect(0, 168, width, 102), status.tone)
+			rows << state_notice('workspace_runtime_state', 'vhttpd · ' + status.title, status.detail, ui.rect(0, 168, width, 102), status.tone)
 			if remote {
 				rows << button('remote_open', 'Admin UI ↗', 0, 290, 136, true, !app.remote_snapshot.busy)
 				rows << button('remote_restart', if app.remote_snapshot.instance.startup_failed() { '修复后重试重启' } else { '重启运行环境' }, 148, 290, 150, false, !app.remote_snapshot.busy && app.remote_snapshot.instance.manual_restart && !app.remote_upgrade_running() && !app.deployment_running())
@@ -349,7 +349,7 @@ fn runtime_workspace_view(mut app Workshop, width f64, height f64) []ui2.Element
 	return rows
 }
 
-fn workspace_environment_details(app &Workshop, data host.RuntimeWorkspace, width f64, top f64, remote bool) []ui2.Element {
+fn workspace_environment_details(app &Workshop, data host.RuntimeWorkspace, width f64, top f64, remote bool) []ui.Element {
 	hint := if remote {
 		'重启会短暂影响本运行环境中的全部应用；断开远端管理连接不停止进程。'
 	} else {
@@ -400,17 +400,17 @@ fn workspace_environment_details(app &Workshop, data host.RuntimeWorkspace, widt
 	action_width := math.min(width - 24, workspace_action_width(action))
 	inline := width - 24 - action_width >= 248
 	text_width := width - 24 - if inline { action_width + 16 } else { 0.0 }
-	card := ui2.view('workspace_environment_details', ui2.rect(0, y + 14, width, if inline { 72.0 } else { 110.0 }),
-		ui2.BoxStyle{bg: workbench_colors.sidebar, radius: 8}, [
+	card := ui.view('workspace_environment_details', ui.rect(0, y + 14, width, if inline { 72.0 } else { 110.0 }),
+		ui.BoxStyle{bg: workbench_colors.sidebar, radius: 8}, [
 			label('workspace_process', process, 12, 10, text_width, 13, workbench_colors.ink),
 			label('workspace_app_count', applications, 12, 35, text_width, 12, workbench_colors.muted),
-			workbench_action_frame(action, ui2.rect(if inline { width - 12 - action_width } else { 12.0 },
+			workbench_action_frame(action, ui.rect(if inline { width - 12 - action_width } else { 12.0 },
 				if inline { 19.0 } else { 64.0 }, action_width, action.frame.height)),
 		])
 	rows << card
 	y = card.frame.y + card.frame.height + 16
-	rows << ui2.view('workspace_removal_divider', ui2.rect(0, y, width, 1),
-		ui2.BoxStyle{bg: workbench_colors.line}, [])
+	rows << ui.view('workspace_removal_divider', ui.rect(0, y, width, 1),
+		ui.BoxStyle{bg: workbench_colors.line}, [])
 	remove := button('workspace_remove_environment', '移除运行环境…', 0, y + 13, 180, false, !app.removal_busy())
 	rows << remove
 	if remote {
@@ -426,12 +426,12 @@ fn (app &Workshop) selected_workspace_application(data host.RuntimeWorkspace) st
  return if data.applications.len > 0 {data.applications[0].id} else {''}
 }
 
-fn workspace_action_width(action ui2.Element) f64 {
+fn workspace_action_width(action ui.Element) f64 {
 	return math.max(action.frame.width, workbench_action_width(workbench_font_layout(action)))
 }
 
-fn workspace_action_row(actions []ui2.Element, width f64, start_x f64, start_y f64) ([]ui2.Element, f64) {
-	mut result := []ui2.Element{cap: actions.len}
+fn workspace_action_row(actions []ui.Element, width f64, start_x f64, start_y f64) ([]ui.Element, f64) {
+	mut result := []ui.Element{cap: actions.len}
 	mut x := start_x
 	mut y := start_y
 	for action in actions {
@@ -440,40 +440,40 @@ fn workspace_action_row(actions []ui2.Element, width f64, start_x f64, start_y f
 			x = start_x
 			y += action.frame.height + 10
 		}
-		result << workbench_action_frame(action, ui2.rect(x, y, button_width, action.frame.height))
+		result << workbench_action_frame(action, ui.rect(x, y, button_width, action.frame.height))
 		x += button_width + 10
 	}
 	return result, y + actions.last().frame.height
 }
 
-fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width f64, height f64, remote bool) []ui2.Element {
+fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width f64, height f64, remote bool) []ui.Element {
  list_width := if width >= 620 {174.0} else {144.0}
  detail_x := list_width+24
  detail_width := width-detail_x
  pane_height := if height > 730 {height-238} else {492.0}
  selected := app.selected_workspace_application(data)
  mut rows := [label('workspace_apps_hint','应用共用当前 vhttpd 进程；选择应用查看监听、资源和日志。',0,168,width,12,workbench_colors.muted)]
- mut items := []ui2.ListItem{}
+ mut items := []ui.ListItem{}
  for application in data.applications {
   ports := application.listeners.filter(!it.control).map(
    (if it.protocol == 'websocket' { 'WS' } else { it.protocol }) + ' :' + it.port.str()).join(' · ')
   title := if application.label != '' {application.label} else {application.id}
-  items << ui2.ListItem{id: 'workspace_application_'+application.id, title: title, description: ports}
+  items << ui.ListItem{id: 'workspace_application_'+application.id, title: title, description: ports}
  }
  mut selector := [label('workspace_apps_count',if data.applications_available() {'已安装应用 · '+data.applications.len.str()} else {'已安装应用 · 未确认'},10,14,list_width-20,12,workbench_colors.muted),
   button('application_new_open','新建应用…',10,pane_height-94,list_width-20,true,!app.server_busy),
   button('component_open','安装已有应用…',10,pane_height-48,list_width-20,false,!app.server_busy)]
  if items.len > 0 {
   if list := workbench_item_list(workspace_apps_list_id, ui_text('应用'),
-   ui2.rect(6,46,list_width-12,pane_height-154), items, 'workspace_application_'+selected) {
+   ui.rect(6,46,list_width-12,pane_height-154), items, 'workspace_application_'+selected) {
    selector << list
   }
  }
- rows << ui2.view('workspace_app_selector',ui2.rect(0,210,list_width,pane_height),ui2.BoxStyle{bg:workbench_colors.sidebar,radius:8},selector)
- mut details := []ui2.Element{}
+ rows << ui.view('workspace_app_selector',ui.rect(0,210,list_width,pane_height),ui.BoxStyle{bg:workbench_colors.sidebar,radius:8},selector)
+ mut details := []ui.Element{}
  mut detail_height := pane_height
  if !data.applications_available() {
-  details << state_notice('workspace_apps_unknown','应用列表尚未确认',if data.error!='' {data.error} else {'请先启动或连接运行环境。'},ui2.rect(0,0,detail_width,130),'info')
+  details << state_notice('workspace_apps_unknown','应用列表尚未确认',if data.error!='' {data.error} else {'请先启动或连接运行环境。'},ui.rect(0,0,detail_width,130),'info')
  } else if data.applications.len == 0 {
   details << label('workspace_apps_empty','当前运行环境未声明业务应用。',0,12,detail_width,13,workbench_colors.muted)
  } else {
@@ -494,7 +494,7 @@ fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width 
    }
    share_row := math.ceil(workbench_label_width(title, workbench_font_layout(heading).text_style)) + 16 + actions_width <= detail_width
    title_width := if share_row { detail_width - actions_width - 16 } else { detail_width }
-   details << ui2.Element{...heading, frame: ui2.Rect{...heading.frame, width: title_width}}
+   details << ui.Element{...heading, frame: ui.Rect{...heading.frame, width: title_width}}
    details << label('workspace_application_id','应用标识：'+application.id,0,42,detail_width,12,workbench_colors.muted)
    header_row, header_bottom := workspace_action_row(header_actions, detail_width,
     if share_row { detail_width - actions_width } else { 0.0 }, if share_row { 0.0 } else { 75.0 })
@@ -532,14 +532,14 @@ fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width 
    details << workspace_text('workspace_application_details',lines.join('\n'),content_y,detail_width,content_height)
    footer_y := content_y + content_height + 14
    for action in footer_row {
-    details << ui2.Element{...action, frame: ui2.Rect{...action.frame, y: footer_y + action.frame.y}}
+    details << ui.Element{...action, frame: ui.Rect{...action.frame, y: footer_y + action.frame.y}}
    }
    scope_y := footer_y + footer_height + 12
-   details << ui2.label('workspace_application_scope','启停和升级由运行环境统一管理。',ui2.rect(0,scope_y,detail_width,32),ui2.TextStyle{size:11,color:workbench_colors.muted,lines:2})
+   details << ui.label('workspace_application_scope','启停和升级由运行环境统一管理。',ui.rect(0,scope_y,detail_width,32),ui.TextStyle{size:11,color:workbench_colors.muted,lines:2})
    detail_height = scope_y + 32
   }
  }
- rows << ui2.view('workspace_app_detail',ui2.rect(detail_x,210,detail_width,detail_height),ui2.BoxStyle{transparent:true},details)
+ rows << ui.view('workspace_app_detail',ui.rect(detail_x,210,detail_width,detail_height),ui.BoxStyle{transparent:true},details)
  return rows
 }
 
@@ -578,17 +578,17 @@ fn application_log_line(record application_logs.Record) string {
 		if record.pipeline_id != '' {'  pipeline='+record.pipeline_id} else {''}
 }
 
-fn workspace_log_source_tabs(app &Workshop, width f64, request_filter_active bool) !ui2.Element {
+fn workspace_log_source_tabs(app &Workshop, width f64, request_filter_active bool) !ui.Element {
 	application := app.workspace_log_application != ''
 	mut sources := [
-		ui2.TabBarItem{id: 'runtime', label: ui_text(if application { '请求记录' } else { '运行事件' }), action_id: 'workspace_source_runtime'},
-		ui2.TabBarItem{id: 'relay', label: 'Relay', action_id: 'workspace_source_relay'},
+		ui.TabBarItem{id: 'runtime', label: ui_text(if application { '请求记录' } else { '运行事件' }), action_id: 'workspace_source_runtime'},
+		ui.TabBarItem{id: 'relay', label: 'Relay', action_id: 'workspace_source_relay'},
 	]
 	if app.environment_id == '' || application {
-		sources << ui2.TabBarItem{id: 'stdout', label: ui_text(if application { '应用输出' } else { '进程输出' }), action_id: 'workspace_source_stdout'}
+		sources << ui.TabBarItem{id: 'stdout', label: ui_text(if application { '应用输出' } else { '进程输出' }), action_id: 'workspace_source_stdout'}
 	}
 	if !request_filter_active {
-		sources << ui2.TabBarItem{id: 'application', label: ui_text(if application { '全部日志' } else { '应用汇总' }), action_id: 'workspace_source_application'}
+		sources << ui.TabBarItem{id: 'application', label: ui_text(if application { '全部日志' } else { '应用汇总' }), action_id: 'workspace_source_application'}
 	}
 	selected := if app.workspace_log_source == '' {
 		if application { 'application' } else { 'runtime' }
@@ -596,7 +596,7 @@ fn workspace_log_source_tabs(app &Workshop, width f64, request_filter_active boo
 	return workbench_pill_tabs('workspace_source_tabs', ui_text('日志来源'), sources, selected, width, 296)
 }
 
-fn workspace_logs_view(mut app Workshop, width f64, height f64) []ui2.Element {
+fn workspace_logs_view(mut app Workshop, width f64, height f64) []ui.Element {
 	data := app.workspace_data()
 	batch := data.application_logs[app.workspace_log_application] or { application_logs.Snapshot{} }
 	file_visible := app.workspace_log_application != '' && batch.file != ''
@@ -636,7 +636,7 @@ fn workspace_logs_view(mut app Workshop, width f64, height f64) []ui2.Element {
 	}
 	// Pause when the reader scrolls upward. Updating log data must not steal
 	// their reading position; Resume explicitly returns to the latest output.
-	offset := ui2.scroll_offset('workspace_logs')
+	offset := ui.scroll_offset('workspace_logs')
 	if app.workspace_logs_ready && app.workspace_logs_follow && !app.workspace_logs_layout_pending && offset + 4 < app.workspace_logs_offset {
 		app.workspace_logs_follow = false
 	}
@@ -648,7 +648,7 @@ fn workspace_logs_view(mut app Workshop, width f64, height f64) []ui2.Element {
 	}
 	app.workspace_logs_layout_pending = app.workspace_logs_text != text
 	app.workspace_logs_text = text
-	if app.workspace_logs_follow { ui2.scroll_to_offset('workspace_logs', 1000000000) }
+	if app.workspace_logs_follow { ui.scroll_to_offset('workspace_logs', 1000000000) }
 	app.workspace_logs_ready = true
 	mut rows := [
 		label('workspace_logs_scope', if app.workspace_log_application == '' {
@@ -703,7 +703,7 @@ fn workspace_logs_view(mut app Workshop, width f64, height f64) []ui2.Element {
 
 	if file_visible {
 		file_field := input('workspace_log_file',batch.file,'日志文件',0,336,width,true)
-		rows << ui2.Element{...file_field,readonly:true,accessibility_label:'本应用日志文件'}
+		rows << ui.Element{...file_field,readonly:true,accessibility_label:'本应用日志文件'}
 	}
 	if upgrade_visible {
 		rows << button('runtime','升级运行环境…',0,336,180,true,!app.server_busy && !app.runtime_busy)

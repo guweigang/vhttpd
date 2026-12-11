@@ -2,9 +2,9 @@ module main
 
 import app_bundle
 import host
-import ui2
+import ui
 
-fn removal_element(root ui2.Element, id string) ?ui2.Element {
+fn removal_element(root ui.Element, id string) ?ui.Element {
 	if root.id == id { return root }
 	for child in root.children { if found := removal_element(child, id) { return found } }
 	return none
@@ -14,16 +14,16 @@ fn test_uninstall_requires_identity_and_is_disabled_during_an_operation() {
 	mut app := Workshop{ projects: [host.Project{ name: 'QA', config_path: '/fixture/vhttpd.toml' }] }
 	mut application := host.RuntimeApplication{ id: 'hello', listeners: [host.ApplicationListener{ id: 'hello', port: 8080 }], identity: app_bundle.ApplicationIdentity{ installation_id: 'fixture-installation' } }
 	for width in [488.0, 708.0] {
-		root := ui2.screen(workbench_colors.paper, workspace_applications_view(app, host.RuntimeWorkspace{ known: true, applications: [application] }, width, 730, false))
+		root := ui.screen(workbench_colors.paper, workspace_applications_view(app, host.RuntimeWorkspace{ known: true, applications: [application] }, width, 730, false))
 		button := removal_element(root, 'workspace_uninstall_hello') or { panic('Missing uninstall entry') }
 		assert button.enabled
 	}
 	app.removal_sequence = 1
-	busy := ui2.screen(workbench_colors.paper, workspace_applications_view(app, host.RuntimeWorkspace{ known: true, applications: [application] }, 488, 730, false))
+	busy := ui.screen(workbench_colors.paper, workspace_applications_view(app, host.RuntimeWorkspace{ known: true, applications: [application] }, 488, 730, false))
 	assert !(removal_element(busy, 'workspace_uninstall_hello') or { panic('Missing busy entry') }).enabled
 	app.removal_sequence = 0
 	application = host.RuntimeApplication{ ...application, identity: app_bundle.ApplicationIdentity{} }
-	legacy := ui2.screen(workbench_colors.paper, workspace_applications_view(app, host.RuntimeWorkspace{ known: true, applications: [application] }, 488, 730, false))
+	legacy := ui.screen(workbench_colors.paper, workspace_applications_view(app, host.RuntimeWorkspace{ known: true, applications: [application] }, 488, 730, false))
 	assert !(removal_element(legacy, 'workspace_uninstall_hello') or { panic('Missing legacy entry') }).enabled
 }
 
@@ -32,7 +32,7 @@ fn test_local_default_package_has_no_enabled_remove_action() {
 		host.InstalledRuntime{ id: 'current', path: '/fixture/current/vhttpd' },
 		host.InstalledRuntime{ id: 'unused', path: '/fixture/unused/vhttpd' },
 	] }
-	root := ui2.screen(workbench_colors.paper, runtime_local_view(app, 488))
+	root := ui.screen(workbench_colors.paper, runtime_local_view(app, 488))
 	assert !(removal_element(root, 'remove_local_runtime_current') or { panic('Missing default package') }).enabled
 	assert (removal_element(root, 'remove_local_runtime_unused') or { panic('Missing unused package') }).enabled
 }

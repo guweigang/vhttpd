@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 const history_versions_list_id = 'history_versions_list'
 
@@ -36,20 +36,20 @@ fn (mut app Workshop) preview_selected_version(id string) {
 	}
 }
 
-fn version_history_view(app &Workshop, width f64) []ui2.Element {
+fn version_history_view(app &Workshop, width f64) []ui.Element {
 	if app.show_history_diff { return history_comparison_view(app, width) }
 	versions := app.snapshot.recovery_history
 	mut rows := [
-		workbench_child_breadcrumb('history_breadcrumb', ui2.rect(0, 25, width, 32), app.projects[app.selected].name, 'history_close', ui_text('版本历史')),
+		workbench_child_breadcrumb('history_breadcrumb', ui.rect(0, 25, width, 32), app.projects[app.selected].name, 'history_close', ui_text('版本历史')),
 		label('history_title', ui_text('版本历史'), 0, 65, width, 24, workbench_colors.ink),
 		back_button('history_close', ui_text('返回工作台'), 0, 108, 125, true),
 		label('history_help', ui_text('查看变化只读 · 恢复前可预览'), 143, 116, width - 143, 11, workbench_colors.muted),
 		label('history_retention', ui_text('只记录已确认生效的配置，自动保留最近最多 20 个版本。'), 0, 157, width, 11, workbench_colors.muted),
 	]
 	if versions.len == 0 {
-		if empty := ui2.empty_state(ui2.EmptyStateConfig{
+		if empty := ui.empty_state(ui.EmptyStateConfig{
 			id: 'history_empty'
-			frame: ui2.rect(0, 190, width, 102)
+			frame: ui.rect(0, 190, width, 102)
 			title: ui_text('尚无已生效版本')
 			description: ui_text('首次启动并确认配置生效后，会自动记录版本。')
 			theme: workbench_component_theme
@@ -60,7 +60,7 @@ fn version_history_view(app &Workshop, width f64) []ui2.Element {
 	}
 	selected := versions.filter(it.id == app.history_after)
 	current := if selected.len > 0 { selected[0] } else { versions[0] }
-	mut items := []ui2.ListItem{cap: versions.len}
+	mut items := []ui.ListItem{cap: versions.len}
 	for v in versions {
 		mut details := [
 			ui_text('${v.file_count} 个配置来源'),
@@ -68,15 +68,15 @@ fn version_history_view(app &Workshop, width f64) []ui2.Element {
 		]
 		if v.latest { details << ui_text('最近生效') }
 		if v.id == app.history_before { details << ui_text('对比基准 ✓') }
-		items << ui2.ListItem{
+		items << ui.ListItem{
 			id: 'history_select_' + v.id
 			title: ui_text('版本 ${v.number} · ') + v.confirmed_at
 			description: details.join(' · ')
 		}
 	}
-	list_height := if items.len > 5 { 280.0 } else { 12.0 + f64(items.len) * ui2.list_row_height(items[0], .medium) }
+	list_height := if items.len > 5 { 280.0 } else { 12.0 + f64(items.len) * ui.list_row_height(items[0], .medium) }
 	if history := workbench_item_list(history_versions_list_id, ui_text('版本历史'),
-		ui2.rect(0, 190, width, list_height), items, 'history_select_' + current.id) {
+		ui.rect(0, 190, width, list_height), items, 'history_select_' + current.id) {
 		rows << history
 	}
 	y := 190 + list_height + 12
@@ -86,12 +86,12 @@ fn version_history_view(app &Workshop, width f64) []ui2.Element {
 	return rows
 }
 
-fn history_comparison_view(app &Workshop, width f64) []ui2.Element {
+fn history_comparison_view(app &Workshop, width f64) []ui.Element {
 	mut rows := [
-		workbench_breadcrumb('compare_breadcrumb', ui2.rect(0, 25, width, 32), [
-			ui2.BreadcrumbItem{id: 'environment', label: app.projects[app.selected].name, action_id: 'history_close'},
-			ui2.BreadcrumbItem{id: 'history', label: ui_text('版本历史'), action_id: 'history_list'},
-			ui2.BreadcrumbItem{id: 'current', label: ui_text('版本变化')},
+		workbench_breadcrumb('compare_breadcrumb', ui.rect(0, 25, width, 32), [
+			ui.BreadcrumbItem{id: 'environment', label: app.projects[app.selected].name, action_id: 'history_close'},
+			ui.BreadcrumbItem{id: 'history', label: ui_text('版本历史'), action_id: 'history_list'},
+			ui.BreadcrumbItem{id: 'current', label: ui_text('版本变化')},
 		]),
 		label('compare_title', ui_text('版本变化'), 0, 65, width, 24, workbench_colors.ink),
 		back_button('history_list', ui_text('返回版本列表'), 0, 108, 125, true),

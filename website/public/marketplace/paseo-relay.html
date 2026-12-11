@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>Paseo Relay — vhttpd</title>
+  <meta name="description" content="让 Paseo 客户端和服务端通过 vhttpd 上的 WebSocket 中继交换消息。Paseo 负责应用协议，vhttpd 承载连接和转发。">
+  <link rel="canonical" href="https://vhttpd.dev/marketplace/paseo-relay">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/paseo-relay">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/paseo-relay">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/paseo-relay">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Paseo Relay — vhttpd">
+  <meta property="og:description" content="让 Paseo 客户端和服务端通过 vhttpd 上的 WebSocket 中继交换消息。Paseo 负责应用协议，vhttpd 承载连接和转发。">
+  <meta property="og:url" content="https://vhttpd.dev/marketplace/paseo-relay">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="vhttpd 首页"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="主导航"><a href="/">首页</a><a href="/runtime">运行时</a><a href="/workbench">工作台</a><a href="/marketplace" aria-current="true">应用市场</a></nav>
+      <div class="header-actions"><a class="language-link" href="/en/marketplace/paseo-relay" lang="en" hreflang="en">English</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero app-hero">
+      <div class="wrap">
+        <a class="inline-link" href="/marketplace"><span aria-hidden="true">←</span> 返回应用市场</a>
+        <p class="kicker detail-kind">工作台 组件</p>
+        <h1>Paseo Relay</h1>
+        <p class="lede">让 Paseo 客户端和服务端通过 vhttpd 上的 WebSocket 中继交换消息。Paseo 负责应用协议，vhttpd 承载连接和转发。</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/guweigang/vhttpd/tree/main/examples/paseo-relay">源码与部署说明 <span aria-hidden="true">↗</span></a>
+          <a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/examples/paseo-relay/component.toml">工作台 配置 <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="wrap content-section" id="architecture" aria-labelledby="architecture-heading">
+      <div class="section-heading"><h2 id="architecture-heading">Paseo v2 的控制链路与数据链路</h2></div>
+      <div class="app-diagrams">
+        <figure class="app-diagram">
+          <figcaption>控制链路 · 建立连接</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>Paseo 服务端</strong><span>保持控制连接</span></div>
+              <span class="flow-edge">WebSocket /ws <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd WebSocket</strong><span>按 serverId 和协议版本分组</span></div>
+              <span class="flow-edge">控制事件 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Paseo Relay · vjsx</strong><span>维护连接状态，发出 sync / connected / disconnected</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>数据链路 · 双向传输</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>Paseo 客户端</strong><span>client(connectionId)</span></div>
+              <span class="flow-edge" data-direction="both">双向 WebSocket 帧 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Paseo Relay · vjsx</strong><span>按 connectionId 配对；等待数据连接时暂存客户端帧</span></div>
+              <span class="flow-edge" data-direction="both">双向 WebSocket 帧 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Paseo 服务端</strong><span>server-data(connectionId)</span></div>
+            </li>
+          </ol>
+        </figure>
+      </div>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-steps">
+      <div class="section-heading"><h2 id="app-steps">链路详解</h2></div>
+      <ol class="app-flow-details">
+          <li>服务端先接入控制通道。客户端加入时，Relay 使用已有或分配的 connectionId，在控制通道通知服务端。</li>
+          <li>服务端用同一个 connectionId 打开 server-data 通道。Relay 先转发暂存的客户端帧，之后双向转发文本和二进制帧。</li>
+          <li>vhttpd 的 WebSocket actor 策略按连接键串行处理事件。会话状态保存在 vhttpd 进程内存中，进程重启后连接需重新建立。</li>
+      </ol>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-capabilities">
+      <div class="section-heading"><h2 id="app-capabilities">用到了哪些能力</h2></div>
+      <div class="products">
+        <article class="feature"><h3>vhttpd 运行时</h3><p>WebSocket 监听、事件派发、vjsx 执行、WebSocket actor 串行化和运行时会话存储。Paseo Relay 作为 vjsx 应用实现三类通道的配对和转发。</p></article>
+        <article class="feature"><h3>vhttpd 工作台</h3><p>通过 component.toml 将应用安装到选定运行环境，管理实例启停和日志。组件使用自己的 WebSocket 监听，和该环境内的其他应用共用同一 vhttpd 进程。</p></article>
+      </div>
+      <p class="section-description"><strong>集成说明</strong> 图中是 Paseo 的 v2 应用协议。工作台里的共享 Relay 管理的是另一套 vhttpd Hub / Agent 连接。Paseo Relay 转发加密负载，保持其内容不变。</p>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>本站由 vhttpd 运行时 提供服务</span>
+      <div><a href="/docs">文档</a><a href="https://github.com/guweigang/vhttpd/issues">反馈</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

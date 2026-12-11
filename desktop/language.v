@@ -3,7 +3,7 @@ module main
 import host
 import l10n
 import os
-import ui2
+import ui
 
 __global workbench_language = 'zh-CN'
 __global workbench_language_preference = 'auto'
@@ -22,9 +22,9 @@ fn ui_text(text string) string { return l10n.text(workbench_language, text) }
 
 fn ui_text_in(context string, text string) string {return l10n.text_in(workbench_language,context,text)}
 
-fn ui_alert(title string, text string) { ui2.alert(ui_text(title), ui_text(text)) }
+fn ui_alert(title string, text string) { ui.alert(ui_text(title), ui_text(text)) }
 
-fn ui_confirm(title string, text string) bool { return ui2.confirm(ui_text(title), ui_text(text)) }
+fn ui_confirm(title string, text string) bool { return ui.confirm(ui_text(title), ui_text(text)) }
 
 fn choose_language(preference string) {
 	if !l10n.valid_preference(preference) { return }
@@ -35,8 +35,8 @@ fn choose_language(preference string) {
 	workbench_language_preference = preference
 	workbench_language = l10n.effective_language(preference, workbench_system_language)
 	set_workbench_window_title(ui_text('vhttpd workbench'))
-	if ui2.tray_visible() { set_workbench_tray(ui2.tray().icon) }
-	ui2.refresh()
+	if ui.tray_visible() { set_workbench_tray(ui.tray().icon) }
+	ui.refresh()
 }
 
 // Names and endpoints are user data, even when they happen to equal UI wording.
@@ -49,11 +49,11 @@ fn untranslated_ui_text(id string) bool {
 		|| (id.starts_with('runtime_target_') && id !in ['runtime_target_label', 'runtime_target_', 'runtime_target__caption'])
 }
 
-fn localize_element(element ui2.Element) ui2.Element {
+fn localize_element(element ui.Element) ui.Element {
 	// Breadcrumb captions are localized by their callers. Project and host names are literal.
 	if element.accessibility_role == 'navigation' && element.id.ends_with('_breadcrumb') { return element }
 	if workbench_managed_list(element.id) { return element }
-	mut children := []ui2.Element{cap: element.children.len}
+	mut children := []ui.Element{cap: element.children.len}
 	for child in element.children { children << localize_element(child) }
 	preserve := element.kind !in [.text_field, .text_area] && untranslated_ui_text(element.id)
 	// Editable values, original logs/diffs, and environment dropdown entries
@@ -61,7 +61,7 @@ fn localize_element(element ui2.Element) ui2.Element {
 	// describe controls and can be localized independently of their values.
 	translate_value := element.kind !in [.text_field, .text_area, .dropdown] && !preserve
 	translated := if translate_value { ui_text(element.text) } else { element.text }
-	return ui2.Element{
+	return ui.Element{
 		...element
 		children:            children
 		text:                translated
@@ -75,8 +75,8 @@ fn localize_element(element ui2.Element) ui2.Element {
 	}
 }
 
-fn localize_menu_item(item ui2.MenuItem) ui2.MenuItem {
-	mut children := []ui2.MenuItem{}
+fn localize_menu_item(item ui.MenuItem) ui.MenuItem {
+	mut children := []ui.MenuItem{}
 	for child in item.items { children << localize_menu_item(child) }
 	data := item.id.starts_with('menu:project_') || item.id.starts_with('menu:remote_select_')
 	// Location labels combine a UI prefix with a user-supplied server name.
@@ -89,15 +89,15 @@ fn localize_menu_item(item ui2.MenuItem) ui2.MenuItem {
 	} else {
 		ui_text(item.title)
 	}
-	return ui2.MenuItem{ ...item, title: title, items: children }
+	return ui.MenuItem{ ...item, title: title, items: children }
 }
 
-fn localize_menus(menus []ui2.Menu) []ui2.Menu {
-	mut result := []ui2.Menu{}
+fn localize_menus(menus []ui.Menu) []ui.Menu {
+	mut result := []ui.Menu{}
 	for menu in menus {
-		mut items := []ui2.MenuItem{}
+		mut items := []ui.MenuItem{}
 		for item in menu.items { items << localize_menu_item(item) }
-		result << ui2.Menu{ ...menu, title: ui_text(menu.title), items: items }
+		result << ui.Menu{ ...menu, title: ui_text(menu.title), items: items }
 	}
 	return result
 }

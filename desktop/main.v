@@ -5,7 +5,7 @@ import host
 import devmcp
 import os
 import time
-import ui2
+import ui
 
 #include <stdlib.h>
 
@@ -29,7 +29,7 @@ mut:
 	desktop_update_stage string
 	desktop_runtime_requested bool
 	desktop_update_checked bool
-	desktop_update_settings ui2.SettingsState
+	desktop_update_settings ui.SettingsState
 	desktop_update_job host.RuntimeJob
 	desktop_update_result DesktopUpdateResult
 	desktop_update_results chan DesktopUpdateResult = chan DesktopUpdateResult{cap: 1}
@@ -53,7 +53,7 @@ mut:
 	component_port                   string = '0'
 	development_message              string
 	development_service              &devmcp.Service          = unsafe { nil }
-	confirm_restart fn (string, string) bool = ui2.confirm
+	confirm_restart fn (string, string) bool = ui.confirm
 	workspace_page WorkspacePage
 	workspace_server_return_id string
 	workspace_application string
@@ -66,7 +66,7 @@ mut:
 	workspace_logs_offset f64
 	workspace_logs_text string
 	workspace_logs_layout_pending bool
-	declared_menus []ui2.Menu
+	declared_menus []ui.Menu
 	pending_form_focus string
 	owner_pid int
 	show_component_install bool
@@ -106,7 +106,7 @@ mut:
 	runtime_server_id string
 	environment_id string
 	environment_runtime_selection map[string]string
-	environment_menu ui2.DropdownMenuState
+	environment_menu ui.DropdownMenuState
 	show_runtime_downloads bool
 	runtime_catalog_busy bool
 	runtime_catalog_error string
@@ -114,6 +114,7 @@ mut:
 	runtime_catalog_ref string
 	runtime_selected_tag string
 	runtime_downloads []host.RuntimeDownload
+	runtime_catalog_install RuntimeCatalogInstall
 	runtime_catalog_job host.RuntimeJob
 	runtime_catalog_results chan RuntimeCatalogResult = chan RuntimeCatalogResult{cap: 1}
 	server_instance_name string
@@ -212,7 +213,7 @@ mut:
 	shared_picker bool
 	sidebar_environment_reveal SidebarEnvironmentReveal
 	relay_picker_query string
-	relay_picker_selection ui2.ListState
+	relay_picker_selection ui.ListState
 	relay_attach_busy bool
 	relay_attach_reply chan host.SharedRelayAttachResult = chan host.SharedRelayAttachResult{cap:1}
 	relay_attach_target string
@@ -375,26 +376,26 @@ fn main() {
 	$if windows {
 		C.vhttpd_workbench_prepare_windows_display()
 	}
-	app.refresh_workbench_menus(ui2.screen(workbench_colors.paper, []))
+	app.refresh_workbench_menus(ui.screen(workbench_colors.paper, []))
 	$if !windows {
 		configure_workbench_tray(app.brand_mark, root)
 	}
 	$if windows {
-		spawn workbench_refresh_loop(app.refresh_stop, ui2.request_poll_refresh)
+		spawn workbench_refresh_loop(app.refresh_stop, ui.request_poll_refresh)
 	} $else {
-		spawn workbench_refresh_loop(app.refresh_stop, ui2.request_refresh)
+		spawn workbench_refresh_loop(app.refresh_stop, ui.request_refresh)
 	}
-	ui2.on_key(workbench_key)
-	ui2.on_key_event(workbench_physical_key)
-	ui2.on_window_ready(configure_workbench_window)
+	ui.on_key(workbench_key)
+	ui.on_key_event(workbench_physical_key)
+	ui.on_window_ready(configure_workbench_window)
 	$if windows {
   scale := windows_display_scale()
-		ui2.run_window(ui_text('vhttpd workbench'), int(980 * scale), int(740 * scale), build_window, handle_workbench_input)
+		ui.run_window(ui_text('vhttpd workbench'), int(980 * scale), int(740 * scale), build_window, handle_workbench_input)
  } $else $if linux {
 		configure_linux_fonts()
-		ui2.run_window_with_options(ui2.WindowOptions{ title: ui_text('vhttpd workbench'), width: 980, height: 740, min_width: 760, min_height: 660 }, build_window, handle_workbench_input)
+		ui.run_window_with_options(ui.WindowOptions{ title: ui_text('vhttpd workbench'), width: 980, height: 740, min_width: 760, min_height: 660 }, build_window, handle_workbench_input)
 	} $else {
-		ui2.run_window(ui_text('vhttpd workbench'), 980, 740, build_window, handle_workbench_input)
+		ui.run_window(ui_text('vhttpd workbench'), 980, 740, build_window, handle_workbench_input)
 	}
 	cleanup()
 }
@@ -573,7 +574,7 @@ fn (mut app Workshop) receive_remote_sessions(update host.RemoteSnapshot) {
 	}
 }
 
-// The host owns background polling. ui2 only schedules a rebuild on the UI
+// The host owns background polling. ui only schedules a rebuild on the UI
 // thread; worker results are consumed there, never by this waiting thread.
 fn workbench_refresh_loop(stop chan bool, request_refresh fn ()) {
 	for {
@@ -651,7 +652,7 @@ fn (mut app Workshop) launch_with_browser(open_browser bool) {
 fn handle_event(event string) {
 	mut dialog_app := unsafe { workshop }
 	if dialog_app.handle_server_monitor_event(event) {
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if dialog_app.server_monitor_open() && event !in ['quit', 'tray:quit', 'menu:quit', 'tray:open'] {
@@ -660,7 +661,7 @@ fn handle_event(event string) {
 	if dialog_app.component_deploy_connection_active() {
 		if event in ['component_deploy_connection_close', 'server_disconnect'] {
 			dialog_app.close_component_deploy_connection()
-			ui2.refresh()
+			ui.refresh()
 			return
 		}
 		if event !in ['server_name', 'server_host', 'server_user', 'server_port', 'server_password',
@@ -703,7 +704,7 @@ fn handle_event(event string) {
 	if navigation_app.takeover_auto_sequence > 0 && event !in ['tray:quit','menu:quit'] { return }
 	mut development_app := unsafe { workshop }
 	if development_app.handle_development_event(event) {
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if handle_workbench_menu(event) { return }
@@ -711,7 +712,7 @@ fn handle_event(event string) {
 		if handle_windows_field_event(event) { return }
 	}
 	mut app := unsafe { workshop }
-	if event == 'about_back' { app.about_open = false; ui2.refresh(); return }
+	if event == 'about_back' { app.about_open = false; ui.refresh(); return }
 	if app.handle_desktop_update_event(event) { return }
 	if event == 'form_submit' {
 		submit_active_form()
@@ -732,16 +733,16 @@ fn handle_event(event string) {
 			else { '' }
 		}
 		if focus_id != '' && !app.creating {
-			ui2.focus(focus_id)
+			ui.focus(focus_id)
 			$if linux {
 				// The immediate renderer registers new fields after this event.
-				app.pending_form_focus = if ui2.focused_id() == focus_id { '' } else { focus_id }
+				app.pending_form_focus = if ui.focused_id() == focus_id { '' } else { focus_id }
 			}
 		}
 	}
 	if app.creating { return }
 	if app.handle_workspace_event(event) {
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if event.starts_with('project_') || event.starts_with('remote_select_') {
@@ -760,50 +761,50 @@ fn handle_event(event string) {
 		app.show_relay_monitor = false
 		if event != 'new' { app.new_project = false }
 	}
-	if app.handle_removal_event(event) {ui2.refresh();return}
+	if app.handle_removal_event(event) {ui.refresh();return}
 	if app.handle_component_event(event) {
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if event in ['server_home', 'runtime', 'new', 'import'] || event.starts_with('project_') || event.starts_with('remote_select_') {
 		app.show_component_install = false
 	}
 	if app.handle_deployment_event(event) {
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if event in ['server_home', 'runtime', 'new', 'import'] || event.starts_with('project_') {
 		app.show_deployment = false
 	}
 	if app.handle_environment_event(event) {
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if app.handle_server_event(event) {
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if app.handle_remote_event(event) {
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if app.handle_runtime_event(event) {
 		app.show_remote = false
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if app.handle_takeover_event(event) {
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if app.handle_relay_picker_event(event) {
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if app.handle_shared_relay_event(event) {
 		app.show_runtime = false
 		if event == 'shared_close' {app.show_remote = app.environment_id != ''}
-		ui2.refresh()
+		ui.refresh()
 		return
 	}
 	if event == 'new' || event == 'import' || event.starts_with('project_') || event == 'runtime' {
@@ -820,11 +821,11 @@ fn handle_event(event string) {
 			app.new_error = ''
 		}
 		'new_name' {
-			app.new_name = ui2.text('new_name')
+			app.new_name = ui.text('new_name')
 			app.new_error = ''
 		}
 		'new_parent' {
-			app.new_parent = ui2.text('new_parent')
+			app.new_parent = ui.text('new_parent')
 			app.new_error = ''
 		}
 		'new_auto_start' { app.new_auto_start = !app.new_auto_start }
@@ -836,7 +837,7 @@ fn handle_event(event string) {
 			} else {
 				app.new_parent
 			}
-			dirs := ui2.open_folder_dialog(
+			dirs := ui.open_folder_dialog(
 				title:     ui_text('选择项目存放目录')
 				directory: parent
 			)
@@ -933,7 +934,7 @@ fn handle_event(event string) {
 			if !app.can_change_default_runtime() {
 				return
 			}
-			files := ui2.open_file_dialog(
+			files := ui.open_file_dialog(
 				title:     ui_text('选择 vhttpd 可执行文件')
 				directory: os.dir(app.binary)
 			)
@@ -943,9 +944,9 @@ fn handle_event(event string) {
 		}
 		'quit', 'tray:quit' {
 			set_workbench_close_to_tray(false)
-			if ui2.tray_visible() { ui2.remove_tray() }
+			if ui.tray_visible() { ui.remove_tray() }
 			cleanup()
-			ui2.quit()
+			ui.quit()
 		}
 		else {
 			if event.starts_with('history_select_') {
@@ -986,7 +987,7 @@ fn handle_event(event string) {
 			}
 		}
 	}
-	ui2.refresh()
+	ui.refresh()
 }
 
 fn (mut app Workshop) activate_project(index int) {
@@ -1016,9 +1017,9 @@ fn (mut app Workshop) choose_project(index int) {
 fn (mut app Workshop) import_project() {
 	if app.new_project { return }
 	if app.restart_after || app.snapshot.sequence < app.sequence { return }
-	files := ui2.open_file_dialog(
+	files := ui.open_file_dialog(
 		title:   ui_text('选择 vhttpd TOML 配置')
-		filters: [ui2.FileDialogFilter{
+		filters: [ui.FileDialogFilter{
 			name:       'vhttpd 配置'
 			extensions: ['toml']
 		}]
@@ -1026,7 +1027,7 @@ fn (mut app Workshop) import_project() {
 	if files.len == 0 { return }
 	// Existing v2 projects may resolve relative entries from a chosen working
 	// directory. Do not silently assume the config's directory is that root.
-	dirs := ui2.open_folder_dialog(
+	dirs := ui.open_folder_dialog(
 		title:     ui_text('选择项目工作目录')
 		directory: os.dir(files[0])
 	)
@@ -1065,33 +1066,33 @@ fn workbench_detail_font() string {
 	return 'Menlo'
 }
 
-fn label(id string, text string, x f64, y f64, width f64, size f64, color u32) ui2.Element {
+fn label(id string, text string, x f64, y f64, width f64, size f64, color u32) ui.Element {
 	height := if size * 1.5 + 4 > 25 { size * 1.5 + 4 } else { 25.0 }
-	return ui2.label(id, text, ui2.rect(x, y, width, height), ui2.TextStyle{ size: size, color: color })
+	return ui.label(id, text, ui.rect(x, y, width, height), ui.TextStyle{ size: size, color: color })
 }
 
 // Keep text independent of NSButton's disabled-title drawing, while retaining
 // a real native button over the entire frame for clicks, keyboard and AX actions.
-fn painted_button(id string, title string, frame ui2.Rect, box ui2.BoxStyle, color u32, enabled bool, align ui2.Align, inset f64) ui2.Element {
+fn painted_button(id string, title string, frame ui.Rect, box ui.BoxStyle, color u32, enabled bool, align ui.Align, inset f64) ui.Element {
 	mut app := unsafe { workshop }
 	app.button_feedback.paint(id, box.bg, color, enabled)
-	focus_box := if enabled && workbench_focused_id() == id { ui2.BoxStyle{...box, border_color: workbench_colors.focus, border_left: 2, border_right: 2, border_top: 2, border_bottom: 2} } else { box }
-	caption := ui2.label('${id}_caption', title, ui2.rect(inset, 0, frame.width - inset * 2, frame.height), ui2.TextStyle{
+	focus_box := if enabled && workbench_focused_id() == id { ui.BoxStyle{...box, border_color: workbench_colors.focus, border_left: 2, border_right: 2, border_top: 2, border_bottom: 2} } else { box }
+	caption := ui.label('${id}_caption', title, ui.rect(inset, 0, frame.width - inset * 2, frame.height), ui.TextStyle{
 		size:  13
 		color: color
 		align: align
 	})
-	hit := ui2.button(id, '', ui2.rect(0, 0, frame.width, frame.height), ui2.BoxStyle{
+	hit := ui.button(id, '', ui.rect(0, 0, frame.width, frame.height), ui.BoxStyle{
 		transparent: true
-	}, ui2.TextStyle{ size: 13 })
-	return ui2.view('${id}_container', frame, focus_box, [caption, ui2.Element{
+	}, ui.TextStyle{ size: 13 })
+	return ui.view('${id}_container', frame, focus_box, [caption, ui.Element{
 		...hit
 		enabled:             enabled
 		accessibility_label: title
 	}])
 }
 
-fn button(id string, title string, x f64, y f64, width f64, primary bool, enabled bool) ui2.Element {
+fn button(id string, title string, x f64, y f64, width f64, primary bool, enabled bool) ui.Element {
 	bg := if !enabled {
 		workbench_colors.disabled_background
 	} else if primary {
@@ -1106,7 +1107,7 @@ fn button(id string, title string, x f64, y f64, width f64, primary bool, enable
 	} else {
 		workbench_colors.ink
 	}
-	return painted_button(id, title, ui2.rect(x, y, width, 34), ui2.BoxStyle{
+	return painted_button(id, title, ui.rect(x, y, width, 34), ui.BoxStyle{
 		bg:            bg
 		radius:        6
 		border_color:  if primary && enabled { bg } else { workbench_colors.line }
@@ -1117,11 +1118,11 @@ fn button(id string, title string, x f64, y f64, width f64, primary bool, enable
 	}, color, enabled, .center, 6)
 }
 
-fn back_button(id string, title string, x f64, y f64, width f64, enabled bool) ui2.Element {
+fn back_button(id string, title string, x f64, y f64, width f64, enabled bool) ui.Element {
 	return button(id, '← ' + ui_text(title), x, y, width, false, enabled)
 }
 
-fn sidebar_button(id string, title string, frame ui2.Rect, primary bool, selected bool, enabled bool, align ui2.Align) ui2.Element {
+fn sidebar_button(id string, title string, frame ui.Rect, primary bool, selected bool, enabled bool, align ui.Align) ui.Element {
 	bg := if selected || (primary && !enabled) {
 		workbench_colors.soft_accent
 	} else if primary {
@@ -1136,17 +1137,17 @@ fn sidebar_button(id string, title string, frame ui2.Rect, primary bool, selecte
 	} else {
 		workbench_colors.ink
 	}
-	return painted_button(id, title, frame, ui2.BoxStyle{ bg: bg, radius: 6 }, color, enabled, align, 12)
+	return painted_button(id, title, frame, ui.BoxStyle{ bg: bg, radius: 6 }, color, enabled, align, 12)
 }
 
-fn sidebar_section_heading(id string, title string, y f64) ui2.Element {
-	return ui2.view(id + '_section', ui2.rect(16, y, 180, 30), ui2.BoxStyle{transparent: true}, [
-		ui2.view(id + '_accent', ui2.rect(0, 5, 3, 14), ui2.BoxStyle{bg: workbench_colors.accent, radius: 1}, []),
-		ui2.label(id, title, ui2.rect(10, 0, 170, 24), ui2.TextStyle{size: 14, color: workbench_colors.muted}),
+fn sidebar_section_heading(id string, title string, y f64) ui.Element {
+	return ui.view(id + '_section', ui.rect(16, y, 180, 30), ui.BoxStyle{transparent: true}, [
+		ui.view(id + '_accent', ui.rect(0, 5, 3, 14), ui.BoxStyle{bg: workbench_colors.accent, radius: 1}, []),
+		ui.label(id, title, ui.rect(10, 0, 170, 24), ui.TextStyle{size: 14, color: workbench_colors.muted}),
 	])
 }
 
-fn build_window() ui2.Element {
+fn build_window() ui.Element {
 	refresh_system_appearance()
 	root := workbench_text_layout(localize_element(workbench_font_layout(build_window_tree())))
 	mut app := unsafe { workshop }
@@ -1164,7 +1165,7 @@ fn build_window() ui2.Element {
 	return root
 }
 
-fn build_window_tree() ui2.Element {
+fn build_window_tree() ui.Element {
 	root := build_window_content()
 	app := unsafe { workshop }
 	if app.server_monitor_open() || app.component_deploy_connection_active() || app.remote_connection_edit_active() {
@@ -1177,17 +1178,17 @@ fn build_window_tree() ui2.Element {
 		}
 		mut children := root.children.clone()
 		children << modal
-		return ui2.Element{...root, children: children}
+		return ui.Element{...root, children: children}
 	}
 	$if windows {
 		return root
 	}
 	if !app.environment_menu.open { return root }
-	menu := ui2.dropdown_menu(ui2.DropdownMenuConfig{
+	menu := ui.dropdown_menu(ui.DropdownMenuConfig{
 		id:     'environment_menu'
 		state:  app.environment_menu
 		items:  app.environment_menu_items()
-		anchor: ui2.rect(16, 82, app.sidebar_width() - 34, 34)
+		anchor: ui.rect(16, 82, app.sidebar_width() - 34, 34)
 		window: workbench_bounds()
 		width:  260
 		label:  '选择运行环境'
@@ -1195,10 +1196,10 @@ fn build_window_tree() ui2.Element {
 	}) or { return root }
 	mut children := root.children.clone()
 	children << menu
-	return ui2.Element{...root, children: children}
+	return ui.Element{...root, children: children}
 }
 
-fn build_window_content() ui2.Element {
+fn build_window_content() ui.Element {
 	mut app := unsafe { workshop }
 	if app.worker_started && !app.quitting { poll_worker() }
 	b := workbench_bounds()
@@ -1206,7 +1207,7 @@ fn build_window_content() ui2.Element {
 	h := if b.height > 660 { b.height } else { 660.0 }
 	if app.about_open { return app.workbench_about_view(w) }
 	if app.desktop_update_open {
-		settings := ui2.settings(app.update_settings_config()) or {
+		settings := ui.settings(app.update_settings_config()) or {
 			label('desktop_update_error', '无法打开软件更新。', 24, 70, w - 48, 14, workbench_colors.ink)
 		}
 		back := back_button('desktop_update_back', '返回工作台', w - 148, 12, 132, true)
@@ -1217,11 +1218,11 @@ fn build_window_content() ui2.Element {
 		if app.desktop_update_busy || (app.desktop_runtime_requested && app.runtime_busy) {
 			stage := if app.desktop_update_busy { app.desktop_update_status() } else { app.runtime_message }
 			if spinner := workbench_loading('desktop_update_loading', stage,
-				ui2.rect(back.frame.x - 36, 19, 20, 20), workbench_colors.paper) {
+				ui.rect(back.frame.x - 36, 19, 20, 20), workbench_colors.paper) {
 				children << spinner
 			}
 		}
-		return ui2.screen(workbench_colors.paper, children)
+		return ui.screen(workbench_colors.paper, children)
 	}
 	sidebar_width := app.sidebar_width()
 	content_x := sidebar_width + 28
@@ -1232,107 +1233,107 @@ fn build_window_content() ui2.Element {
 		app.environment_selector(),
 		sidebar_section_heading('project_label', '运行环境', 192),
 	]
-	if environments := app.sidebar_environments_view(ui2.rect(12, 225, sidebar_width - 24, h - 396)) {
+	if environments := app.sidebar_environments_view(ui.rect(12, 225, sidebar_width - 24, h - 396)) {
 		side << environments
 	}
-	side << sidebar_button('new', '+ 新建', ui2.rect(16, 143, (sidebar_width - 44) / 2, 34), true, false, app.can_open_new_project(), .center)
-	side << sidebar_button('import', '导入…', ui2.rect(26 + (sidebar_width - 44) / 2, 143, (sidebar_width - 44) / 2, 34), false, false, app.can_import_project(), .center)
-	side << sidebar_button('server_home', '连接与服务器', ui2.rect(16, h - 125, sidebar_width - 34, 34), false, app.server_page_selected(), !app.creating, .left)
+	side << sidebar_button('new', '+ 新建', ui.rect(16, 143, (sidebar_width - 44) / 2, 34), true, false, app.can_open_new_project(), .center)
+	side << sidebar_button('import', '导入…', ui.rect(26 + (sidebar_width - 44) / 2, 143, (sidebar_width - 44) / 2, 34), false, false, app.can_import_project(), .center)
+	side << sidebar_button('server_home', '连接与服务器', ui.rect(16, h - 125, sidebar_width - 34, 34), false, app.server_page_selected(), !app.creating, .left)
 	side << sidebar_section_heading('env_label', '管理', h - 163)
-	side << sidebar_button('runtime', '运行包', ui2.rect(16, h - 83, sidebar_width - 34, 34), false, app.show_runtime, !app.creating, .left)
+	side << sidebar_button('runtime', '运行包', ui.rect(16, h - 83, sidebar_width - 34, 34), false, app.show_runtime, !app.creating, .left)
 	side << label('binary_label', app.environment_version_label(), 22, h - 32, sidebar_width - 44, 11, workbench_colors.muted)
-	mut children := [ui2.view('workbench_sidebar', ui2.rect(0, 0, sidebar_width, h), ui2.BoxStyle{
+	mut children := [ui.view('workbench_sidebar', ui.rect(0, 0, sidebar_width, h), ui.BoxStyle{
 		bg:           workbench_colors.sidebar
 		border_color: workbench_colors.line
 		border_right: 1
 	}, side), app.sidebar_handle(sidebar_width, h)]
 	if app.show_development {
 		app.sync_development_apps()
-		children << ui2.scroll('development_mcp_page', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, development_mcp_view(app, cw))
-		return ui2.screen(workbench_colors.paper, children)
+		children << ui.scroll('development_mcp_page', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, development_mcp_view(app, cw))
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.show_shared_relays {
-		children << ui2.scroll('shared_relays_page', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, if app.shared_picker {relay_picker_view(app,cw)} else {shared_relays_view(app, cw)})
-		return ui2.screen(workbench_colors.paper, children)
+		children << ui.scroll('shared_relays_page', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, if app.shared_picker {relay_picker_view(app,cw)} else {shared_relays_view(app, cw)})
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.show_component_install {
-		children << ui2.scroll('component_page', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, component_installation_view(app, cw))
-		return ui2.screen(workbench_colors.paper, children)
+		children << ui.scroll('component_page', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, component_installation_view(app, cw))
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.show_deployment {
-		children << ui2.scroll('deployment_page', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, application_deployment_view(app, cw))
-		return ui2.screen(workbench_colors.paper, children)
+		children << ui.scroll('deployment_page', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, application_deployment_view(app, cw))
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.show_remote && !app.show_servers && app.remote_snapshot.connected && app.remote_snapshot.profile_id == app.remote_id
 		&& !app.show_runtime && (app.remote_connection_edit_active()
 		|| (!app.remote_edit_connection && same_remote_connection(app.remote_form(), app.remote_connected_form))) {
-		children << ui2.scroll('runtime_workspace_page',ui2.rect(content_x,0,cw+30,h),workbench_colors.paper,runtime_workspace_view(mut app,cw,h))
-		return ui2.screen(workbench_colors.paper,children)
+		children << ui.scroll('runtime_workspace_page',ui.rect(content_x,0,cw+30,h),workbench_colors.paper,runtime_workspace_view(mut app,cw,h))
+		return ui.screen(workbench_colors.paper,children)
 	}
 	if app.show_remote {
-		children << ui2.scroll('remote_instances_page', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, if app.show_servers {
+		children << ui.scroll('remote_instances_page', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, if app.show_servers {
 			remote_servers_view(app, cw)
 		} else {
 			remote_instances_view(app, cw)
 		})
-		return ui2.screen(workbench_colors.paper, children)
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.show_runtime {
-		children << ui2.scroll('runtime_page', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, runtime_settings_view(app, cw))
-		return ui2.screen(workbench_colors.paper, children)
+		children << ui.scroll('runtime_page', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, runtime_settings_view(app, cw))
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.show_takeover && app.environment_id == '' {
-		children << ui2.scroll('takeover_page', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, if app.show_relay_monitor {
+		children << ui.scroll('takeover_page', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, if app.show_relay_monitor {
 			relay_monitor_view(app, cw)
 		} else {
 			takeover_view(app, cw)
 		})
-		return ui2.screen(workbench_colors.paper,children)
+		return ui.screen(workbench_colors.paper,children)
 	}
 	if app.environment_id != '' {
-		children << ui2.scroll('environment_projects_page', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, remote_instances_view(app, cw))
-		return ui2.screen(workbench_colors.paper, children)
+		children << ui.scroll('environment_projects_page', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, remote_instances_view(app, cw))
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.show_rollback && !app.new_project && app.projects.len > 0 {
-		children << ui2.scroll('config_rollback_page', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, config_rollback_view(app, cw))
-		return ui2.screen(workbench_colors.paper, children)
+		children << ui.scroll('config_rollback_page', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, config_rollback_view(app, cw))
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.show_history && !app.new_project && app.projects.len > 0 {
-		children << ui2.scroll('version_history_page', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, version_history_view(app, cw))
-		return ui2.screen(workbench_colors.paper, children)
+		children << ui.scroll('version_history_page', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, version_history_view(app, cw))
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.show_config_diff && !app.new_project && app.projects.len > 0 {
-		children << ui2.scroll('config_diff_page', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, config_diff_view(app, cw))
-		return ui2.screen(workbench_colors.paper, children)
+		children << ui.scroll('config_diff_page', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, config_diff_view(app, cw))
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.show_details && !app.new_project && app.projects.len > 0 {
-		children << ui2.scroll('project_details', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, project_details_view(app, cw))
-		return ui2.screen(workbench_colors.paper, children)
+		children << ui.scroll('project_details', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, project_details_view(app, cw))
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.new_project {
-		children << ui2.scroll('new_project_form', ui2.rect(content_x, 0, cw + 30, h), workbench_colors.paper, new_project_view(app, 0, cw))
-		return ui2.screen(workbench_colors.paper, children)
+		children << ui.scroll('new_project_form', ui.rect(content_x, 0, cw + 30, h), workbench_colors.paper, new_project_view(app, 0, cw))
+		return ui.screen(workbench_colors.paper, children)
 	}
 	if app.projects.len == 0 {
 		children << label('empty_location', app.display_environment_name(), content_x, 25, cw, 12, workbench_colors.muted)
 		children << label('empty', '还没有 vhttpd 运行环境', content_x, 73, cw, 26, workbench_colors.ink)
-		children << state_notice('empty_guide', '从一个 vjsx 模板开始', '创建 vhttpd 运行配置及一个起始应用；同一运行环境可以继续承载其他应用。', ui2.rect(content_x, 132, cw, 72), 'info')
+		children << state_notice('empty_guide', '从一个 vjsx 模板开始', '创建 vhttpd 运行配置及一个起始应用；同一运行环境可以继续承载其他应用。', ui.rect(content_x, 132, cw, 72), 'info')
 		children << button('empty_new', '新建运行环境', content_x, 224, 160, true, true)
 		children << button('empty_import', '导入运行配置', content_x + 176, 224, 140, false, true)
 		if app.notice != '' {
-			children << state_notice('empty_notice', '项目列表暂不可用', app.notice, ui2.rect(content_x, 278, cw, 112), 'warning')
+			children << state_notice('empty_notice', '项目列表暂不可用', app.notice, ui.rect(content_x, 278, cw, 112), 'warning')
 		}
-		return ui2.screen(workbench_colors.paper, children)
+		return ui.screen(workbench_colors.paper, children)
 	}
-	children << ui2.scroll('runtime_workspace_page',ui2.rect(content_x,0,cw+30,h),workbench_colors.paper,runtime_workspace_view(mut app,cw,h))
-	return ui2.screen(workbench_colors.paper,children)
+	children << ui.scroll('runtime_workspace_page',ui.rect(content_x,0,cw+30,h),workbench_colors.paper,runtime_workspace_view(mut app,cw,h))
+	return ui.screen(workbench_colors.paper,children)
 }
 
-fn workbench_bounds() ui2.Rect {
- b := ui2.bounds()
+fn workbench_bounds() ui.Rect {
+ b := ui.bounds()
 	$if windows {
 		scale := windows_display_scale()
-		return ui2.rect(0, 0, b.width / scale, b.height / scale)
+		return ui.rect(0, 0, b.width / scale, b.height / scale)
 	}
  return b
 }

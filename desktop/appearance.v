@@ -3,7 +3,7 @@ module main
 import host
 import os
 import time
-import ui2
+import ui
 
 const workbench_primary_blue = u32(0x2563eb)
 
@@ -14,6 +14,7 @@ struct WorkbenchColors {
 	muted               u32 = 0x627184
 	line                u32 = 0xe0e7f0
 	green               u32 = 0x2c6149
+	sidebar_running     u32 = 0x006b31
 	accent              u32 = workbench_primary_blue
 	primary_background  u32 = workbench_primary_blue
 	primary_foreground  u32 = 0xffffff
@@ -30,12 +31,12 @@ struct WorkbenchColors {
 
 // Rendering helpers share a palette owned by the UI thread.
 __global workbench_colors = WorkbenchColors{}
-__global workbench_component_theme = ui2.ComponentTheme{}
-__global workbench_appearance_mode = ui2.ComponentThemeMode.system
-__global workbench_system_appearance = ui2.SystemAppearance.unknown
+__global workbench_component_theme = ui.ComponentTheme{}
+__global workbench_appearance_mode = ui.ComponentThemeMode.system
+__global workbench_system_appearance = ui.SystemAppearance.unknown
 __global workbench_appearance_checked_at = u64(0)
 
-fn dark_workbench_colors(theme ui2.ComponentTheme) WorkbenchColors {
+fn dark_workbench_colors(theme ui.ComponentTheme) WorkbenchColors {
 	return WorkbenchColors{
 		paper:               theme.background
 		sidebar:             0x282828
@@ -43,6 +44,7 @@ fn dark_workbench_colors(theme ui2.ComponentTheme) WorkbenchColors {
 		muted:               theme.muted_foreground
 		line:                theme.border
 		green:               theme.success
+		sidebar_running:     theme.success
 		accent:              theme.primary
 		soft_accent:         0x2b3848
 		focus:               theme.primary
@@ -60,12 +62,12 @@ fn workbench_appearance_path() string {
 	return os.join_path(host.workbench_data_dir(), 'appearance')
 }
 
-fn load_appearance(path string) ui2.ComponentThemeMode {
+fn load_appearance(path string) ui.ComponentThemeMode {
 	value := os.read_file(path) or { return .system }
-	return ui2.component_theme_mode_from_name(value) or { ui2.ComponentThemeMode.system }
+	return ui.component_theme_mode_from_name(value) or { ui.ComponentThemeMode.system }
 }
 
-fn save_appearance(path string, mode ui2.ComponentThemeMode) ! {
+fn save_appearance(path string, mode ui.ComponentThemeMode) ! {
 	os.mkdir_all(os.dir(path))!
 	temporary := path + '.tmp-' + os.getpid().str()
 	defer { os.rm(temporary) or {} }
@@ -78,10 +80,10 @@ fn initialize_appearance() {
 }
 
 fn apply_workbench_appearance() {
-	dark := ui2.component_theme_mode_is_dark(workbench_appearance_mode, workbench_system_appearance)
-	base := ui2.component_theme(dark)
+	dark := ui.component_theme_mode_is_dark(workbench_appearance_mode, workbench_system_appearance)
+	base := ui.component_theme(dark)
 	workbench_component_theme = if dark {
-		ui2.ComponentTheme{
+		ui.ComponentTheme{
 			...base
 			background:       0x202020
 			foreground:       0xededed
@@ -99,11 +101,11 @@ fn apply_workbench_appearance() {
 	}
 }
 
-fn set_workbench_appearance_mode(mode ui2.ComponentThemeMode) {
+fn set_workbench_appearance_mode(mode ui.ComponentThemeMode) {
 	workbench_appearance_mode = mode
 	if mode == .system {
 		workbench_appearance_checked_at = time.sys_mono_now()
-		workbench_system_appearance = ui2.system_appearance()
+		workbench_system_appearance = ui.system_appearance()
 	}
 	apply_workbench_appearance()
 }
@@ -115,14 +117,14 @@ fn refresh_system_appearance() {
 		return
 	}
 	workbench_appearance_checked_at = now
-	appearance := ui2.system_appearance()
+	appearance := ui.system_appearance()
 	if appearance != workbench_system_appearance {
 		workbench_system_appearance = appearance
 		apply_workbench_appearance()
 	}
 }
 
-fn choose_workbench_appearance(mode ui2.ComponentThemeMode) {
+fn choose_workbench_appearance(mode ui.ComponentThemeMode) {
 	if mode == workbench_appearance_mode { return }
 	save_appearance(workbench_appearance_path(), mode) or {
 		ui_alert('无法保存外观设置', err.msg())
@@ -132,5 +134,5 @@ fn choose_workbench_appearance(mode ui2.ComponentThemeMode) {
 	$if macos {
 		update_workbench_native_appearance()
 	}
-	ui2.refresh()
+	ui.refresh()
 }

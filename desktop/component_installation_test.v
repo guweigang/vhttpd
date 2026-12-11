@@ -2,7 +2,7 @@ module main
 
 import app_bundle
 import host
-import ui2
+import ui
 
 fn test_completed_installation_selects_new_application_once_and_preserves_manual_switches() {
 	for remote in [false, true] {
@@ -43,12 +43,12 @@ fn test_pending_or_failed_installation_does_not_consume_automatic_selection() {
 	assert app.workspace_application == 'testapi' && app.component_selection_applied
 }
 
-fn component_action(element ui2.Element, id string) bool {
+fn component_action(element ui.Element, id string) bool {
 	if element.id == id || element.action_id == id { return element.enabled }
 	return element.children.any(component_action(it, id))
 }
 
-fn component_text(element ui2.Element) string {
+fn component_text(element ui.Element) string {
 	mut text := element.text
 	for child in element.children { text += '\n' + component_text(child) }
 	return text
@@ -57,7 +57,7 @@ fn component_text(element ui2.Element) string {
 fn test_new_installation_does_not_reuse_server_messages_or_old_deployments() {
 	for remote in [false, true] {
 		app := Workshop{ environment_id: if remote { 'bullsoft' } else { '' }, snapshot: host.Snapshot{ message: '上次操作成功' }, server_snapshot: host.ServerSnapshot{ connected: true, message: '远端连接库已刷新。', deployments: [host.ApplicationDeploymentStatus{ id: 'old', phase: 'completed' }] } }
-		root := ui2.screen(workbench_colors.paper, component_installation_view(app, 488))
+		root := ui.screen(workbench_colors.paper, component_installation_view(app, 488))
 		text := component_text(root)
 		assert !component_action(root, 'component_message')
 		assert !text.contains('操作状态')
@@ -89,7 +89,7 @@ fn test_installation_feedback_is_bound_to_its_operation() {
 
 fn test_installation_target_can_use_the_live_server_inventory() {
 	app := Workshop{ environment_id: 'bullsoft', component_target: 'bodytest', server_snapshot: host.ServerSnapshot{ projects: [host.RemoteProfile{ id: 'bodytest', name: 'bodytest' }] } }
-	text := component_text(ui2.screen(workbench_colors.paper, component_installation_view(app, 488)))
+	text := component_text(ui.screen(workbench_colors.paper, component_installation_view(app, 488)))
 	assert text.contains('/ bodytest')
 }
 
@@ -104,40 +104,40 @@ fn test_component_installation_preview_and_layout_are_bound_to_source() ! {
 			]
 		}
 		mut app := Workshop{ environment_id: if remote { 'server' } else { '' }, component_file: '/fixture/component.toml', component_name: 'demo', component_prepared_file: '/fixture/component.toml', component_prepared_name: 'demo', component_target: @FILE, component_sequence: 7, component_action: 'preview', snapshot: host.Snapshot{ component_preview: preview, component_result: host.OperationResult{ sequence: 7, target: @FILE, action: 'preview', preview_id: preview.id } }, server_snapshot: host.ServerSnapshot{ connected: true, deployment_preview: preview, component_result: host.OperationResult{ sequence: 7, target: @FILE, action: 'preview', preview_id: preview.id } } }
-		assert !component_action(ui2.screen(workbench_colors.paper, component_installation_view(app, 488)), 'component_commit')
+		assert !component_action(ui.screen(workbench_colors.paper, component_installation_view(app, 488)), 'component_commit')
 		app.component_variable_values['TOKEN'] = 'fixture-value'
 		for width in [488.0, 708.0] {
-			root := ui2.screen(workbench_colors.paper, component_installation_view(app, width))
-			ui2.validate_element_tree(root)!
+			root := ui.screen(workbench_colors.paper, component_installation_view(app, width))
+			ui.validate_element_tree(root)!
 			assert component_action(root, 'component_commit')
 		}
 		app.component_preview_before = preview.id
-		assert !component_action(ui2.screen(workbench_colors.paper, component_installation_view(app, 488)), 'component_commit')
+		assert !component_action(ui.screen(workbench_colors.paper, component_installation_view(app, 488)), 'component_commit')
 		app.component_preview_before = ''
 		if remote {
 			app.server_snapshot = host.ServerSnapshot{...app.server_snapshot,deployment_preview:host.ApplicationDeploymentPreview{id:'unrelated-preview'}}
-			assert !component_action(ui2.screen(workbench_colors.paper,component_installation_view(app,488)),'component_commit')
+			assert !component_action(ui.screen(workbench_colors.paper,component_installation_view(app,488)),'component_commit')
 			app.server_snapshot = host.ServerSnapshot{...app.server_snapshot,deployment_preview:preview}
 		}
 		app.reset_component_preview()
 		assert app.component_variable_values.len == 0
 		app.component_name = 'another-app'
-		assert !component_action(ui2.screen(workbench_colors.paper, component_installation_view(app, 488)), 'component_commit')
+		assert !component_action(ui.screen(workbench_colors.paper, component_installation_view(app, 488)), 'component_commit')
 	}
 }
 
 fn test_stopped_environment_still_offers_independent_install() ! {
 	mut app := Workshop{ projects: [host.Project{ name: 'empty', config_path: '/fixture/vhttpd.toml' }], workspace_page: .applications }
-	root := ui2.screen(workbench_colors.paper, runtime_workspace_view(mut app, 488, 740))
-	ui2.validate_element_tree(root)!
+	root := ui.screen(workbench_colors.paper, runtime_workspace_view(mut app, 488, 740))
+	ui.validate_element_tree(root)!
 	assert component_action(root, 'component_open')
 }
 
 fn test_new_application_form_uses_templates_instead_of_source_picker() ! {
  for remote in [false,true] {
   app:=Workshop{component_target:@FILE,component_new:true,component_name:'demo',component_port:'0',component_template:'vjsx-http',environment_id:if remote {'server'} else {''}}
-  root:=ui2.screen(workbench_colors.paper,component_installation_view(app,510))
-  ui2.validate_element_tree(root)!
+  root:=ui.screen(workbench_colors.paper,component_installation_view(app,510))
+  ui.validate_element_tree(root)!
   assert component_action(root,'component_prepare')
   assert component_action(root,'component_template_http')
   assert !component_action(root,'component_choose')
@@ -148,15 +148,15 @@ fn test_new_application_form_uses_templates_instead_of_source_picker() ! {
 fn test_missing_runtime_configuration_blocks_install_and_offers_recovery() ! {
 	project := host.Project{name:'missing',config_path:'/fixture/removed-environment/vhttpd.toml'}
 	mut app := Workshop{projects:[project],snapshot:host.Snapshot{project:project.config_path,workspace:host.RuntimeWorkspace{from_configuration:true,error:'missing target'}}}
-	workspace := ui2.screen(workbench_colors.paper,runtime_workspace_view(mut app,488,740))
-	ui2.validate_element_tree(workspace)!
+	workspace := ui.screen(workbench_colors.paper,runtime_workspace_view(mut app,488,740))
+	ui.validate_element_tree(workspace)!
 	assert component_action(workspace,'missing_config_import')
 	assert component_action(workspace,'missing_config_new')
 	assert component_action(workspace,'workspace_remove_environment')
 	assert !component_action(workspace,'component_open')
 	app.handle_component_event('application_new_open')
 	app.component_name = 'new-app'
-	form := ui2.screen(workbench_colors.paper,component_installation_view(&app,488))
+	form := ui.screen(workbench_colors.paper,component_installation_view(&app,488))
 	assert !component_action(form,'component_prepare')
 	assert component_text(form).contains('目标配置文件缺失')
 	app.handle_component_event('component_prepare')
@@ -187,14 +187,14 @@ fn test_local_application_deploy_keeps_source_and_guides_target_connection() ! {
 	assert app.component_deploy_connection_active()
 	for width in [488.0, 708.0] {
 		rows := component_installation_view(app, width)
-		main_page := ui2.screen(workbench_colors.paper, rows)
+		main_page := ui.screen(workbench_colors.paper, rows)
 		assert component_action(main_page, 'component_deploy_connect')
 		assert !component_action(main_page, 'server_connect')
-		modal := component_deploy_connection_view(app, ui2.rect(0, 0, width, 660))!
+		modal := component_deploy_connection_view(app, ui.rect(0, 0, width, 660))!
 		mut children := rows.clone()
 		children << modal
-		tree := ui2.screen(workbench_colors.paper, children)
-		ui2.validate_element_tree(tree)!
+		tree := ui.screen(workbench_colors.paper, children)
+		ui.validate_element_tree(tree)!
 		assert component_action(tree, 'server_connect')
 		assert focus_targets(tree).any(it.id == 'server_connect')
 		assert !focus_targets(tree).any(it.id == 'component_close')
@@ -202,8 +202,8 @@ fn test_local_application_deploy_keeps_source_and_guides_target_connection() ! {
 	app.server_snapshot = host.ServerSnapshot{
 		server_id: server.id, server: server, host_key: host.RemoteHostKey{id: 'fingerprint'}
 	}
-	modal := component_deploy_connection_view(app, ui2.rect(0, 0, 760, 660))!
-	assert component_action(ui2.screen(workbench_colors.paper, [modal]), 'server_trust')
+	modal := component_deploy_connection_view(app, ui.rect(0, 0, 760, 660))!
+	assert component_action(ui.screen(workbench_colors.paper, [modal]), 'server_trust')
 	app.server_snapshot = host.ServerSnapshot{server_id: server.id, server: server, error: true}
 	app.sync_component_deploy_connection()
 	assert app.component_deploy_connection_active()
@@ -214,7 +214,7 @@ fn test_local_application_deploy_keeps_source_and_guides_target_connection() ! {
 	assert !app.component_deploy_connection_active()
 	assert app.handle_component_event('component_deploy_target_' + profile.id)
 	assert app.component_target == profile.id
-	assert component_action(ui2.screen(workbench_colors.paper, component_installation_view(app, 488)), 'component_prepare')
+	assert component_action(ui.screen(workbench_colors.paper, component_installation_view(app, 488)), 'component_prepare')
 	app.component_variable_values['TOKEN'] = 'stale-draft'
 	assert app.handle_component_event('component_deploy_server_' + another.id)
 	assert app.component_target == ''

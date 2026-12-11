@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 fn (mut app Workshop) inspect_current_project() {
 	if app.projects.len == 0 || app.new_project { return }
@@ -13,10 +13,10 @@ fn (mut app Workshop) inspect_current_project() {
 	app.show_details = true
 }
 
-fn project_details_view(app &Workshop, width f64) []ui2.Element {
+fn project_details_view(app &Workshop, width f64) []ui.Element {
 	project := app.projects[app.selected]
 	mut elements := [
-		workbench_child_breadcrumb('details_breadcrumb', ui2.rect(0, 25, width, 32), project.name, 'details_close', ui_text('配置组成')),
+		workbench_child_breadcrumb('details_breadcrumb', ui.rect(0, 25, width, 32), project.name, 'details_close', ui_text('配置组成')),
 		label('details_title', ui_text('配置组成'), 0, 73, width, 25, workbench_colors.ink),
 		label('details_intro', ui_text('以下来自磁盘配置；连接、重连与通道状态请查看 Admin UI → Relay。'), 0, 111, width, 12, workbench_colors.muted),
 		back_button('details_close', ui_text('返回工作台'), 0, 157, 100, true),
@@ -53,7 +53,7 @@ fn project_details_view(app &Workshop, width f64) []ui2.Element {
 	if app.details_error != '' {
 		lines = [app.details_error, '', ui_text('原始文件保留，可点击“打开配置”修复。')]
 	}
-	body := ui2.text_area('details_body', lines.join('\n'), ui2.rect(0, 214, width, 450), ui2.BoxStyle{ bg: workbench_colors.sidebar, radius: 7 }, ui2.TextStyle{ size: 12, color: workbench_colors.ink, font_family: workbench_detail_font() })
-	elements << ui2.Element{ ...body, readonly: true }
+	body := ui.text_area('details_body', lines.join('\n'), ui.rect(0, 214, width, 450), ui.BoxStyle{ bg: workbench_colors.sidebar, radius: 7 }, ui.TextStyle{ size: 12, color: workbench_colors.ink, font_family: workbench_detail_font() })
+	elements << ui.Element{ ...body, readonly: true }
 	return elements
 }

@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 struct ButtonFeedback {
 mut:
@@ -33,7 +33,7 @@ fn (mut feedback ButtonFeedback) paint(id string, background u32, foreground u32
 	feedback.active = id
 	feedback.background = background
 	feedback.seen = true
-	ui2.animation(ui2.AnimationConfig{
+	ui.animation(ui.AnimationConfig{
 		duration:      0.16
 		transition_fn: button_feedback_progress
 		background:    button_feedback_tint(background, foreground)
@@ -44,7 +44,7 @@ fn (mut feedback ButtonFeedback) paint(id string, background u32, foreground u32
 fn (mut feedback ButtonFeedback) finish_frame() {
 	feedback.pending = ''
 	if feedback.active != '' && (!feedback.seen
-		|| ui2.animation_info('${feedback.active}_container').status != .running) {
+		|| ui.animation_info('${feedback.active}_container').status != .running) {
 		feedback.clear_active()
 	}
 	feedback.seen = false
@@ -53,8 +53,8 @@ fn (mut feedback ButtonFeedback) finish_frame() {
 fn (mut feedback ButtonFeedback) clear_active() {
 	if feedback.active == '' { return }
 	target := '${feedback.active}_container'
-	if ui2.animation_info(target).status != .idle {
-		ui2.clear_animation(target)
+	if ui.animation_info(target).status != .idle {
+		ui.clear_animation(target)
 	}
 	feedback.active = ''
 }

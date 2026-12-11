@@ -34,7 +34,7 @@ fn main() { println(Workshop{}.workbench_about_text()) }
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 output = subprocess.check_output([str(executable)], text=True)
                 self.assertEqual(output.splitlines(), ['vhttpd workbench ' + expected, '发布于 Nov 28, 2026',
-                                                     'Powered by vlang & ui2', '© Bullsoft.org'])
+                                                     'Powered by vlang & ui', '© Bullsoft.org'])
                 english = subprocess.check_output([str(executable)], text=True, env=dict(os.environ, QA_LANG='en'))
                 self.assertIn('Released on Nov 28, 2026', english)
 

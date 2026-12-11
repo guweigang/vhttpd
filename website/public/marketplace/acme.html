@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>ACME — vhttpd</title>
+  <meta name="description" content="了解 vhttpd 内置 ACME 如何通过定时任务、HTTP-01 和 TLS 热更新自动申请与续期证书。">
+  <link rel="canonical" href="https://vhttpd.dev/marketplace/acme">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/acme">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/acme">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/acme">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ACME — vhttpd">
+  <meta property="og:description" content="了解 vhttpd 内置 ACME 如何通过定时任务、HTTP-01 和 TLS 热更新自动申请与续期证书。">
+  <meta property="og:url" content="https://vhttpd.dev/marketplace/acme">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="vhttpd 首页"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="主导航"><a href="/">首页</a><a href="/runtime">运行时</a><a href="/workbench">工作台</a><a href="/marketplace" aria-current="true">应用市场</a></nav>
+      <div class="header-actions"><a class="language-link" href="/en/marketplace/acme" lang="en" hreflang="en">English</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero app-hero">
+      <div class="wrap">
+        <a class="inline-link" href="/marketplace"><span aria-hidden="true">←</span> 返回应用市场</a>
+        <p class="kicker detail-kind">内置应用</p>
+        <h1>ACME</h1>
+        <p class="lede">自动申请和续期 TLS 证书。vhttpd 定时检查证书，ACME 向证书颁发机构发起订单，并把新证书交给原有 HTTPS 监听器。</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/guweigang/vhttpd/blob/main/examples/config/acme-v2.toml">查看配置示例 <span aria-hidden="true">↗</span></a>
+          <a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/src/builtin_vjsx/acme.mts">查看内置应用源码 <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="wrap content-section" id="architecture" aria-labelledby="architecture-heading">
+      <div class="section-heading"><h2 id="architecture-heading">从定时触发到新证书生效</h2></div>
+      <div class="app-diagrams">
+        <figure class="app-diagram">
+          <figcaption>定时触发与下单</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>vhttpd 定时任务</strong><span>启动时注册 renew，按间隔检查</span></div>
+              <span class="flow-edge">触发 renew <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>ACME 内置应用</strong><span>缺少有效证书或进入续期窗口时提交订单</span></div>
+              <span class="flow-edge">ACME 请求 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>证书颁发机构（CA）</strong><span>返回订单及域名验证要求</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>HTTP-01 域名验证</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>证书颁发机构（CA）</strong><span>从公网请求域名的 TCP 80 端口</span></div>
+              <span class="flow-edge">HTTP GET <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd HTTP Pipeline</strong><span>匹配 /.well-known/acme-challenge/* 并交给 ACME</span></div>
+              <span class="flow-edge">按域名和令牌匹配 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>ACME 验证处理器</strong><span>将临时验证值通过同一个 HTTP 响应返回给 CA</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>签发后切换证书</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>ACME 内置应用</strong><span>提交 CSR，下载并校验证书链</span></div>
+              <span class="flow-edge">原子写入 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>本地 PEM 文件</strong><span>保存证书链和本地生成的私钥</span></div>
+              <span class="flow-edge">激活或热更新 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd HTTPS 监听器</strong><span>后续 TLS 握手按域名使用新证书</span></div>
+            </li>
+          </ol>
+        </figure>
+      </div>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-steps">
+      <div class="section-heading"><h2 id="app-steps">申请、续期与失败重试</h2></div>
+      <ol class="app-flow-details">
+        <li>每轮先检查本机验证路由是否就绪，再检查配置中的各个域名。没有可用证书时申请第一张，已有证书则在进入续期窗口时才重新下单。</li>
+        <li>ACME 将挑战令牌临时保存在内存。CA 通过公网 HTTP 验证域名控制权后，ACME 才提交证书签名请求。私钥在本地生成并保存。</li>
+        <li>首张证书就绪后可自动开启 HTTPS。续期时热更新证书，已有连接可继续使用。更新失败时回退到原证书文件，并延迟重试。</li>
+      </ol>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-capabilities">
+      <div class="section-heading"><h2 id="app-capabilities">运行时与工作台各负责什么</h2></div>
+      <div class="products">
+        <article class="feature"><h3>vhttpd 运行时</h3><p>运行时负责 vjsx 定时任务、HTTP-01 路由、发往 CA 的请求，以及 HTTPS 证书加载。多域名可为每个主机名配置独立 PEM，握手时由 SNI 选择。</p></article>
+        <article class="feature"><h3>vhttpd 工作台</h3><p>在工作台选择承载服务的本地或 SSH 远端环境，管理运行时配置、启停和日志。配置使用内置入口 <code>builtin:acme</code>，签发与续期由运行时在目标主机上持续执行。</p></article>
+      </div>
+      <p class="section-description">部署时将域名指向能够把公网 HTTP 80 请求送到验证 Pipeline 的入口，并为 ACME 配置可持久化的私有状态目录。示例使用 Let’s Encrypt 测试环境，正式签发前将目录地址切到生产环境。</p>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>本站由 vhttpd 运行时 提供服务</span>
+      <div><a href="/docs">文档</a><a href="https://github.com/guweigang/vhttpd/issues">反馈</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

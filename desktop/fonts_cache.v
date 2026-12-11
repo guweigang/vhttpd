@@ -6,7 +6,7 @@ import crypto.sha256
 import encoding.hex
 import rand
 import time
-import ui2
+import ui
 
 struct WorkbenchFontAsset {
 	file           string
@@ -130,20 +130,20 @@ fn run_font_smoke() ! {
 	configure_workbench_fonts()!
 	for bold in [false, true] {
 		for size in [12.0, 14.0, 15.0, 18.0] {
-			element := workbench_font_layout(ui2.label('font-check', '', ui2.rect(0, 0, 0, 0), ui2.TextStyle{ font_family: 'monospace', size: size, bold: bold }))
+			element := workbench_font_layout(ui.label('font-check', '', ui.rect(0, 0, 0, 0), ui.TextStyle{ font_family: 'monospace', size: size, bold: bold }))
 			mut style := element.text_style
 			$if windows {
-				// Before the window starts, ui2 measures with fontstash.
+				// Before the window starts, ui measures with fontstash.
 				// Pass the verified file so it measures the bundled face.
-				style = ui2.TextStyle{
+				style = ui.TextStyle{
 					...style
 					font_family: if bold { workbench_bold_font_path } else { workbench_regular_font_path }
 				}
 			}
-			a := ui2.measure_layout_text('AA'.repeat(32), style, -1)!
-			b := ui2.measure_layout_text('中'.repeat(32), style, -1)!
-			c := ui2.measure_layout_text('A中'.repeat(32), style, -1)!
-			d := ui2.measure_layout_text('AAA'.repeat(32), style, -1)!
+			a := ui.measure_layout_text('AA'.repeat(32), style, -1)!
+			b := ui.measure_layout_text('中'.repeat(32), style, -1)!
+			c := ui.measure_layout_text('A中'.repeat(32), style, -1)!
+			d := ui.measure_layout_text('AAA'.repeat(32), style, -1)!
 			delta := a.width - b.width
 			mixed_delta := c.width - d.width
 			if delta < -0.01 || delta > 0.01 || mixed_delta < -0.01 || mixed_delta > 0.01 {

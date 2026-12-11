@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>CodexBot — vhttpd</title>
+  <meta name="description" content="在飞书聊天里提交 Codex 任务、续接会话并接收进度。TypeScript 应用负责会话和消息逻辑，vhttpd 负责两端的 provider 连接。">
+  <link rel="canonical" href="https://vhttpd.dev/marketplace/codexbot">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/codexbot">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/codexbot">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/codexbot">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="CodexBot — vhttpd">
+  <meta property="og:description" content="在飞书聊天里提交 Codex 任务、续接会话并接收进度。TypeScript 应用负责会话和消息逻辑，vhttpd 负责两端的 provider 连接。">
+  <meta property="og:url" content="https://vhttpd.dev/marketplace/codexbot">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="vhttpd 首页"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="主导航"><a href="/">首页</a><a href="/runtime">运行时</a><a href="/workbench">工作台</a><a href="/marketplace" aria-current="true">应用市场</a></nav>
+      <div class="header-actions"><a class="language-link" href="/en/marketplace/codexbot" lang="en" hreflang="en">English</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero app-hero">
+      <div class="wrap">
+        <a class="inline-link" href="/marketplace"><span aria-hidden="true">←</span> 返回应用市场</a>
+        <p class="kicker detail-kind">工作台 组件</p>
+        <h1>CodexBot</h1>
+        <p class="lede">在飞书聊天里提交 Codex 任务、续接会话并接收进度。TypeScript 应用负责会话和消息逻辑，vhttpd 负责两端的 provider 连接。</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/guweigang/vhttpd/tree/main/examples/codexbot-app-ts">源码与部署说明 <span aria-hidden="true">↗</span></a>
+          <a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/examples/codexbot-app-ts/component.toml">工作台 配置 <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="wrap content-section" id="architecture" aria-labelledby="architecture-heading">
+      <div class="section-heading"><h2 id="architecture-heading">从飞书消息到 Codex，再回到飞书</h2></div>
+      <div class="app-diagrams">
+        <figure class="app-diagram">
+          <figcaption>请求链路 · 接收消息</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>飞书聊天</strong><span>文本消息或卡片交互</span></div>
+              <span class="flow-edge">飞书长连接 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd · 飞书 provider</strong><span>连接、心跳、ACK 和事件派发</span></div>
+              <span class="flow-edge">应用事件 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>CodexBot · vjsx</strong><span>解析命令；SQLite 保存会话绑定和任务状态</span></div>
+              <span class="flow-edge">启动或继续会话 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd · Codex provider</strong><span>JSON-RPC 初始化与请求关联</span></div>
+              <span class="flow-edge">WebSocket <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Codex app-server</strong><span>在选定会话中运行 turn</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>回传链路 · 进度与结果</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>Codex app-server</strong><span>发出 turn / item 通知</span></div>
+              <span class="flow-edge">WebSocket <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd → CodexBot</strong><span>关联会话并处理增量输出</span></div>
+              <span class="flow-edge">飞书消息 / 卡片更新 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>飞书聊天</strong><span>查看进度和最终结果</span></div>
+            </li>
+          </ol>
+        </figure>
+      </div>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-steps">
+      <div class="section-heading"><h2 id="app-steps">链路详解</h2></div>
+      <ol class="app-flow-details">
+          <li>飞书 provider 收到事件后交给 vjsx。CodexBot 识别命令或普通任务，从应用的 SQLite 状态找到当前项目及会话。</li>
+          <li>首次任务建立 Codex thread 并发起 turn，后续任务可沿用已绑定 thread。vhttpd 的 Codex provider 管理连接和 RPC 关联。</li>
+          <li>Codex 的通知沿 provider 回到应用。应用按 thread / turn 更新状态，并通过飞书 provider 更新聊天消息或卡片。</li>
+      </ol>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-capabilities">
+      <div class="section-heading"><h2 id="app-capabilities">用到了哪些能力</h2></div>
+      <div class="products">
+        <article class="feature"><h3>vhttpd 运行时</h3><p>飞书和 Codex provider、长连接生命周期、RPC 传输、vjsx 应用钩子和日志。组件中的 HTTP 入口用于健康检查和受鉴权的应用状态查看。</p></article>
+        <article class="feature"><h3>vhttpd 工作台</h3><p>将 component.toml 安装到运行环境，管理启停、重启和日志。部署时还需配置飞书应用及独立运行的 Codex app-server。</p></article>
+      </div>
+      <p class="section-description"><strong>集成说明</strong> 此页描述仓库中的 TypeScript 版。任务和审批语义由应用处理，外部连接由 vhttpd provider 维护。</p>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>本站由 vhttpd 运行时 提供服务</span>
+      <div><a href="/docs">文档</a><a href="https://github.com/guweigang/vhttpd/issues">反馈</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

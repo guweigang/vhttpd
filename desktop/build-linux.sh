@@ -17,7 +17,7 @@ release_date="$(python3 "$root/desktop/workbench_version.py" --field release_dat
 mkdir -p "$root/desktop/bin"
 stage="$(mktemp -d "$root/desktop/bin/.linux-build.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
-bash "$root/desktop/prepare-ui2.sh" "$stage/modules/ui2" >/dev/null
+bash "$root/desktop/prepare-ui.sh" "$stage/modules/ui" >/dev/null
 name="vhttpd-workbench-linux-$arch-$version"
 package="$stage/$name"
 mkdir -p "$package/resources" "$package/runtime/admin" "$package/runtime/runtime"

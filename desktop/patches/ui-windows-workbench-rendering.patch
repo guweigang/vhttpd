@@ -3,12 +3,12 @@
 @@ -1,6 +1,9 @@
  // vfmt off
  // Keep Win32 declarations out of opt-in custom-renderer builds.
- module ui2
+ module ui
 +
 +import os
 +import stbi
  
- $if !ui2_custom_rendering ? {
+ $if !ui_custom_rendering ? {
  
 @@ -300,7 +303,7 @@
  	}
@@ -75,7 +75,7 @@
 +	}
  	root := windows_symbol_images_as_labels(apply_widget_animations(declared))
  	validate_element_tree(root) or {
- 		eprintln('ui2: ${err}')
+ 		eprintln('ui: ${err}')
  		return
  	}
  	st.rendering = true
@@ -258,10 +258,10 @@
 -				wide_path := el.image_path.to_wide()
 -				bitmap := C.ui2_win_set_bitmap(hwnd, wide_path, int(el.frame.width), int(el.frame.height))
 -				if bitmap == unsafe { nil } && el.image_path.len > 0 {
--					eprintln('ui2: Windows native images currently require a BMP file: ${el.image_path}')
+-					eprintln('ui: Windows native images currently require a BMP file: ${el.image_path}')
 +				bitmap := windows_load_image(hwnd, el.image_path, el.frame) or {
 +					C.ui2_win_clear_bitmap(hwnd)
-+					eprintln('ui2: ${err}')
++					eprintln('ui: ${err}')
 +					voidptr(unsafe { nil })
  				}
  				if bitmap == unsafe { nil } {

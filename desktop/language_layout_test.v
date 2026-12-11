@@ -1,7 +1,7 @@
 module main
 
 import os
-import ui2
+import ui
 
 fn test_compact_action_caption_keeps_equal_vertical_insets_at_different_scales() {
 	for title in ['返回工作台', 'Back to workbench'] {
@@ -31,7 +31,7 @@ fn language_layout_fonts() ! {
 
 fn test_long_localized_labels_move_following_rows_and_preserve_values() ! {
 	language_layout_fonts()!
-	root:=ui2.view('form',ui2.rect(0,0,220,80),ui2.BoxStyle{},[
+	root:=ui.view('form',ui.rect(0,0,220,80),ui.BoxStyle{},[
 		label('intro','Choose an environment before installing apps and configuring shared resources.',0,0,200,14,workbench_colors.ink),
 		input('value','原始配置值','',0,24,200,true),
 	])
@@ -46,7 +46,7 @@ fn test_long_localized_labels_move_following_rows_and_preserve_values() ! {
 
 fn test_single_line_buttons_wrap_as_controls_and_preserve_hit_areas() ! {
 	language_layout_fonts()!
-	root:=ui2.view('actions',ui2.rect(0,0,240,90),ui2.BoxStyle{},[
+	root:=ui.view('actions',ui.rect(0,0,240,90),ui.BoxStyle{},[
 		button('long','Manage runtime packages',0,0,100,false,true),
 		button('short','Back',112,0,100,false,false),
 		label('after','Next row',0,42,200,14,workbench_colors.ink),
@@ -65,7 +65,7 @@ fn test_single_line_buttons_wrap_as_controls_and_preserve_hit_areas() ! {
 fn test_mixed_cjk_text_wraps_without_broken_utf8_or_growing_log_editors() ! {
 	language_layout_fonts()!
 	text:='这是没有空格的中文说明并且包含English和数据库资源。'
-	style:=ui2.TextStyle{size:14,font_family:workbench_ui_font}
+	style:=ui.TextStyle{size:14,font_family:workbench_ui_font}
 	wrapped:=workbench_wrap_label(text,style,110)
 	assert wrapped.lines>1
 	mixed:=workbench_wrap_label('项目中的 Relay 配置仍保留。启动本地运行环境后，再检查连接并开启指定账号接管。',style,456)
@@ -80,6 +80,6 @@ fn test_mixed_cjk_text_wraps_without_broken_utf8_or_growing_log_editors() ! {
 
 fn test_localized_label_cache_stays_bounded_for_dynamic_statuses() ! {
 	language_layout_fonts()!
-	for i in 0..600 {workbench_wrap_label('Dynamic UI status ${i}',ui2.TextStyle{size:14,font_family:workbench_ui_font},130)}
+	for i in 0..600 {workbench_wrap_label('Dynamic UI status ${i}',ui.TextStyle{size:14,font_family:workbench_ui_font},130)}
 	assert workbench_text_layout_cache.len<=512
 }

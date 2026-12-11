@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 // Project runtime data into service rows; never infer a healthy connection from
 // a saved profile, or turn an unavailable runtime counter into zero.
@@ -62,46 +62,46 @@ fn relay_service_rows(data host.RuntimeWorkspace) []RelayServiceRow {
 	return rows
 }
 
-fn relay_status_badge(id string, title string, tone string, x f64, y f64, width f64) ui2.Element {
+fn relay_status_badge(id string, title string, tone string, x f64, y f64, width f64) ui.Element {
 	bg, ink := state_colors(tone)
-	return ui2.badge(ui2.BadgeConfig{
+	return ui.badge(ui.BadgeConfig{
 		id: id
-		frame: ui2.rect(x, y, width, 26)
+		frame: ui.rect(x, y, width, 26)
 		text: ui_text(title)
 		size: .small
-		theme: ui2.ComponentTheme{...workbench_component_theme, primary: bg, primary_foreground: ink}
+		theme: ui.ComponentTheme{...workbench_component_theme, primary: bg, primary_foreground: ink}
 	}) or { label(id, title, x, y, width, 11, ink) }
 }
 
-fn relay_service_card(item RelayServiceRow, prefix string, y f64, width f64, compact bool) ui2.Element {
+fn relay_service_card(item RelayServiceRow, prefix string, y f64, width f64, compact bool) ui.Element {
 	id := prefix + '_' + item.id
 	height := if compact { 88.0 } else { 112.0 }
 	mut children := [
-		ui2.label(id+'_name',item.name,ui2.rect(16,10,width-160,26),ui2.TextStyle{size:15,bold:true,color:workbench_colors.ink}),
+		ui.label(id+'_name',item.name,ui.rect(16,10,width-160,26),ui.TextStyle{size:15,bold:true,color:workbench_colors.ink}),
 		relay_status_badge(id+'_state',item.status,item.tone,width-124,12,108),
-		ui2.label(id+'_kind',item.kind,ui2.rect(16,39,width-32,18),ui2.TextStyle{size:11,color:workbench_colors.muted}),
+		ui.label(id+'_kind',item.kind,ui.rect(16,39,width-32,18),ui.TextStyle{size:11,color:workbench_colors.muted}),
 	]
 	if !compact {
-		children << ui2.label(id+'_detail',item.detail,ui2.rect(16,64,width-168,18),ui2.TextStyle{size:11,color:workbench_colors.muted})
-		children << ui2.label(id+'_metrics',item.metrics,ui2.rect(16,87,width-32,18),ui2.TextStyle{size:11,color:workbench_colors.ink})
+		children << ui.label(id+'_detail',item.detail,ui.rect(16,64,width-168,18),ui.TextStyle{size:11,color:workbench_colors.muted})
+		children << ui.label(id+'_metrics',item.metrics,ui.rect(16,87,width-32,18),ui.TextStyle{size:11,color:workbench_colors.ink})
 		if item.application != '' {
 			children << button('workspace_application_'+item.application,'查看应用',width-112,57,96,false,true)
 		}
 	} else {
 		children << label(id+'_metrics',item.metrics,16,57,width-32,11,workbench_colors.ink)
 	}
-	return ui2.view(id,ui2.rect(0,y,width,height),ui2.BoxStyle{bg:workbench_colors.paper,radius:8,border_color:workbench_colors.line,border_left:1,border_right:1,border_top:1,border_bottom:1},children)
+	return ui.view(id,ui.rect(0,y,width,height),ui.BoxStyle{bg:workbench_colors.paper,radius:8,border_color:workbench_colors.line,border_left:1,border_right:1,border_top:1,border_bottom:1},children)
 }
 
-fn relay_metric(id string, title string, value string, hint string, frame ui2.Rect) ui2.Element {
-	return ui2.view(id,frame,ui2.BoxStyle{bg:workbench_colors.sidebar,radius:8},[
+fn relay_metric(id string, title string, value string, hint string, frame ui.Rect) ui.Element {
+	return ui.view(id,frame,ui.BoxStyle{bg:workbench_colors.sidebar,radius:8},[
 		label(id+'_title',title,14,9,frame.width-28,11,workbench_colors.muted),
 		label(id+'_value',value,14,32,frame.width-28,24,workbench_colors.ink),
 		label(id+'_hint',hint,14,72,frame.width-28,10,workbench_colors.muted),
 	])
 }
 
-fn relay_overview_view(app &Workshop, width f64, remote bool) []ui2.Element {
+fn relay_overview_view(app &Workshop, width f64, remote bool) []ui.Element {
 	data := app.workspace_data()
 	live := data.relay
 	mut rows := [label('relay_overview_title','连接与通道',0,164,width-196,18,workbench_colors.ink),
@@ -126,7 +126,7 @@ fn relay_overview_view(app &Workshop, width f64, remote bool) []ui2.Element {
 		} else {
 			'正在确认配置生效状态。'
 		}
-		rows << state_notice('relay_attach_result',app.relay_attach_message,app.relay_attach_name + ' · ' + app.relay_attach_id + '\n' + ui_text(detail),ui2.rect(0,origin,width,84),'info')
+		rows << state_notice('relay_attach_result',app.relay_attach_message,app.relay_attach_name + ' · ' + app.relay_attach_id + '\n' + ui_text(detail),ui.rect(0,origin,width,84),'info')
 		origin += 96
 	}
 	columns := if width >= 620 { 4 } else { 2 }
@@ -135,18 +135,18 @@ fn relay_overview_view(app &Workshop, width f64, remote bool) []ui2.Element {
 	values := [if live.known {live.data.carrier_count.str()} else {'—'},if data.websocket_known {data.websocket_connections.str()} else {'—'},if live.known {live.data.open_channels.str()} else {'—'},if live.known {live.data.diagnostics.failed.str()} else {'—'}]
 	hints := ['Agent 与 Hub 之间','全部应用的连接总数','完成后自动释放','原生 Relay · 本次运行']
 	for i in 0..4 {
-		rows << relay_metric('relay_metric_${i}',titles[i],values[i],hints[i],ui2.rect(f64(i%columns)*(cell+12),origin+f64(i/columns)*112,cell,100))
+		rows << relay_metric('relay_metric_${i}',titles[i],values[i],hints[i],ui.rect(f64(i%columns)*(cell+12),origin+f64(i/columns)*112,cell,100))
 	}
 	mut y := origin + f64(4/columns)*112 + 8
 	rows << label('relay_services_title','环境中的服务',0,y,width-160,14,workbench_colors.ink)
-	rows << ui2.label('relay_services_updated',if data.checked_at != '' {'更新 '+data.checked_at} else {'等待运行时'},ui2.rect(width-160,y,160,25),ui2.TextStyle{size:11,color:workbench_colors.muted,align:.right})
+	rows << ui.label('relay_services_updated',if data.checked_at != '' {'更新 '+data.checked_at} else {'等待运行时'},ui.rect(width-160,y,160,25),ui.TextStyle{size:11,color:workbench_colors.muted,align:.right})
 	y += 36
 	services := relay_service_rows(data)
 	if !data.known && data.relays.len == 0 {
-		rows << state_notice('relay_services_unknown','运行状态未确认',if data.error != '' {data.error} else {'请先启动或连接当前运行环境。'},ui2.rect(0,y,width,84),'info')
+		rows << state_notice('relay_services_unknown','运行状态未确认',if data.error != '' {data.error} else {'请先启动或连接当前运行环境。'},ui.rect(0,y,width,84),'info')
 		y += 96
 	} else if services.len == 0 {
-		rows << state_notice('relay_services_empty','暂无中继服务','当前环境尚未声明原生 Relay 或 WebSocket 应用。',ui2.rect(0,y,width,84),'info')
+		rows << state_notice('relay_services_empty','暂无中继服务','当前环境尚未声明原生 Relay 或 WebSocket 应用。',ui.rect(0,y,width,84),'info')
 		y += 96
 	} else {
 		for service in services {
@@ -157,7 +157,7 @@ fn relay_overview_view(app &Workshop, width f64, remote bool) []ui2.Element {
 	if data.websocket_error != '' || !live.known {
 		message := [data.websocket_error,if !live.known {live.error} else {''}].filter(it != '').join(' · ')
 		if message != '' {
-			rows << ui2.label('relay_overview_error',message,ui2.rect(0,y,width,42),ui2.TextStyle{size:12,color:workbench_colors.warning,lines:2})
+			rows << ui.label('relay_overview_error',message,ui.rect(0,y,width,42),ui.TextStyle{size:12,color:workbench_colors.warning,lines:2})
 			y += 50
 		}
 	}
@@ -175,7 +175,7 @@ fn relay_overview_view(app &Workshop, width f64, remote bool) []ui2.Element {
 	} else {
 		for i,event in events {
 			f := event.fields
-			rows << ui2.view('relay_recent_${i}',ui2.rect(0,y,width,64),ui2.BoxStyle{bg:workbench_colors.sidebar,radius:6},[
+			rows << ui.view('relay_recent_${i}',ui.rect(0,y,width,64),ui.BoxStyle{bg:workbench_colors.sidebar,radius:6},[
 				label('relay_recent_${i}_summary',relay_event_line(event).all_before('\n'),12,7,width-24,12,workbench_colors.ink),
 				label('relay_recent_${i}_scope',f['relay_id'] + if f['route'] != '' {' · '+f['route']} else {''},12,34,width-24,11,workbench_colors.muted),
 			])

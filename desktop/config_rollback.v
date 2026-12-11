@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 fn (mut app Workshop) confirm_config_restore() {
 	preview := app.snapshot.rollback_preview
@@ -13,12 +13,12 @@ fn (mut app Workshop) confirm_config_restore() {
 	}
 }
 
-fn config_rollback_view(app &Workshop, width f64) []ui2.Element {
+fn config_rollback_view(app &Workshop, width f64) []ui.Element {
 	preview := app.snapshot.rollback_preview
 	need_restart := preview.id == '' && app.snapshot.phase == .running && app.snapshot.config_status.pending
 	need_start := preview.id == '' && app.snapshot.phase in [.stopped, .failed] && app.snapshot.message.contains('配置文件已恢复')
 	mut rows := [
-		workbench_child_breadcrumb('rollback_breadcrumb', ui2.rect(0, 25, width, 32),
+		workbench_child_breadcrumb('rollback_breadcrumb', ui.rect(0, 25, width, 32),
 			ui_text(if app.show_history { '版本历史' } else { '配置差异' }), 'rollback_close', ui_text('配置恢复')),
 		label('rollback_title', ui_text('恢复到所选已生效版本'), 0, 65, width, 24, workbench_colors.ink),
 		back_button('rollback_close', if app.show_history { ui_text('返回版本历史') } else { ui_text('返回差异详情') }, 0, 108, 125, true),

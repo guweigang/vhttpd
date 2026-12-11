@@ -1,5 +1,5 @@
---- a/ui/ui_immediate.c.v
-+++ b/ui/ui_immediate.c.v
+--- a/core/ui_immediate.c.v
++++ b/core/ui_immediate.c.v
 @@ -4523,3 +4523,16 @@
  		return draw_text(ctx, t, x, y, w, h, centered_style)
  	}

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>Marketplace — vhttpd</title>
+  <meta name="description" content="Explore the vhttpd marketplace, including Paseo Relay, CodexBot, WeChat Cloud Functions, and automated TLS certificates with ACME.">
+  <link rel="canonical" href="https://vhttpd.dev/en/marketplace">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Marketplace — vhttpd">
+  <meta property="og:description" content="Explore the vhttpd marketplace, including Paseo Relay, CodexBot, WeChat Cloud Functions, and automated TLS certificates with ACME.">
+  <meta property="og:url" content="https://vhttpd.dev/en/marketplace">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/en" aria-label="vhttpd home"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="Main navigation"><a href="/en">Home</a><a href="/en/runtime">Runtime</a><a href="/en/workbench">Workbench</a><a href="/en/marketplace" aria-current="page">Marketplace</a></nav>
+      <div class="header-actions"><a class="language-link" href="/marketplace" lang="zh-CN" hreflang="zh-CN">简体中文</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+
+<section class="hero market-hero"><div class="wrap">
+  <p class="kicker">vhttpd Marketplace</p>
+  <h1>App <span>marketplace</span></h1>
+  <p class="lede">Explore built-in apps, Workbench components, and integration examples for vhttpd. See how each app is built and what it needs to run.</p>
+</div></section>
+<section class="wrap content-section catalog" aria-labelledby="catalog-title">
+  <div class="catalog-heading"><h2 id="catalog-title">Apps and examples</h2>
+    <div class="filters" role="group" aria-label="Filter apps by type" hidden>
+      <button type="button" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" data-filter="component" aria-pressed="false">Components</button>
+      <button type="button" data-filter="builtin" aria-pressed="false">Built-in apps</button>
+      <button type="button" data-filter="example" aria-pressed="false">Examples</button>
+    </div>
+  </div>
+  <p class="filter-status sr-only" role="status"></p>
+  <div class="app-grid"><article class="app-card" data-kind="component">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">⇄</span><span class="app-type">Workbench component</span></div>
+        <h3>Paseo Relay</h3><p>Connect Paseo clients to backends through a WebSocket relay. The vhttpd runtime manages connection state.</p>
+        <div class="app-detail">WebSocket · vjsx · component.toml</div>
+        <a class="inline-link" href="/en/marketplace/paseo-relay">Architecture and request flow <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="component">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">&gt;_</span><span class="app-type">Workbench component</span></div>
+        <h3>CodexBot</h3><p>Start and resume Codex tasks from Feishu, with streamed progress and results in chat.</p>
+        <div class="app-detail">Feishu · Codex · TypeScript</div>
+        <a class="inline-link" href="/en/marketplace/codexbot">Architecture and request flow <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="example">
+        <div class="app-top"><span class="app-icon example" aria-hidden="true">☁</span><span class="app-type">Integration example</span></div>
+        <h3>WeChat Cloud Functions</h3><p>Call functions hosted by vhttpd from a WeChat Mini Program. The example includes a client wrapper, a sample Mini Program, and a local development workflow.</p>
+        <div class="app-detail">WeChat Mini Program · vjsx · MySQL / PostgreSQL</div>
+        <a class="inline-link" href="/en/marketplace/wechat-cloud-functions">Architecture and request flow <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="builtin">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">↻</span><span class="app-type">Built-in app</span></div>
+        <h3>ACME</h3><p>Use vhttpd scheduled jobs to issue and renew TLS certificates. Validate domains with HTTP-01 and reload certificates on the live HTTPS listener.</p>
+        <div class="app-detail">Scheduled jobs · HTTP-01 · Live TLS reload</div>
+        <a class="inline-link" href="/en/marketplace/acme">See the certificate flow <span aria-hidden="true">→</span></a>
+      </article></div>
+</section>
+<section class="wrap content-section">
+      <div class="section-heading"><p class="kicker">Installing apps</p><h2>Install a component into an existing environment</h2></div>
+      <p class="section-description">Open Workbench and select your target environment. Under Apps, choose Install an Existing App and select <code>component.toml</code> in the component directory. Review the configuration and ports before confirming. Follow each integration example’s own setup instructions.</p><div class="actions"><a class="button primary" href="/en/workbench">Explore Workbench <span aria-hidden="true">→</span></a><a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/desktop/APP-INSTALLATION.md">Read the installation guide <span aria-hidden="true">↗</span></a></div>
+    </section>
+
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/en"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>Served by vhttpd Runtime</span>
+      <div><a href="/docs">Docs</a><a href="https://github.com/guweigang/vhttpd/issues">Feedback</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

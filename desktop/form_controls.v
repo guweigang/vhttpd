@@ -1,11 +1,11 @@
 module main
 
-import ui2
+import ui
 
-fn workbench_radio_group(config ui2.RadioGroupConfig, actions []string) !ui2.Element {
-	group := ui2.radio_group(ui2.RadioGroupConfig{
+fn workbench_radio_group(config ui.RadioGroupConfig, actions []string) !ui.Element {
+	group := ui.radio_group(ui.RadioGroupConfig{
 		...config
-		theme: ui2.ComponentTheme{
+		theme: ui.ComponentTheme{
 			...workbench_component_theme
 			background: workbench_colors.paper
 			foreground: workbench_colors.ink
@@ -16,19 +16,19 @@ fn workbench_radio_group(config ui2.RadioGroupConfig, actions []string) !ui2.Ele
 		}
 	})!
 	focused := workbench_focused_id()
-	mut children := []ui2.Element{cap: group.children.len}
+	mut children := []ui.Element{cap: group.children.len}
 	for i, option in group.children {
 		mut content := option.children.clone()
-		content << ui2.Element{
-			...ui2.button(option.id, '', ui2.rect(0, 0, option.frame.width, option.frame.height),
-				ui2.BoxStyle{transparent: true}, ui2.TextStyle{})
+		content << ui.Element{
+			...ui.button(option.id, '', ui.rect(0, 0, option.frame.width, option.frame.height),
+				ui.BoxStyle{transparent: true}, ui.TextStyle{})
 			action_id: actions[i]
 			enabled: option.enabled
 			accessibility_role: 'radio'
 			accessibility_label: option.accessibility_label
 			accessibility_value: option.accessibility_value
 		}
-		children << ui2.Element{
+		children << ui.Element{
 			...option
 			id: option.id + '_container'
 			button_behavior: false
@@ -38,17 +38,17 @@ fn workbench_radio_group(config ui2.RadioGroupConfig, actions []string) !ui2.Ele
 			children: content
 		}
 	}
-	return ui2.Element{...group, children: children}
+	return ui.Element{...group, children: children}
 }
 
-fn ssh_auth_choices(id string, frame ui2.Rect, auth string, enabled bool, key_action string, password_action string) !ui2.Element {
+fn ssh_auth_choices(id string, frame ui.Rect, auth string, enabled bool, key_action string, password_action string) !ui.Element {
 	compact := frame.width < 460
-	return workbench_radio_group(ui2.RadioGroupConfig{
+	return workbench_radio_group(ui.RadioGroupConfig{
 		id: id
 		frame: frame
 		options: [
-			ui2.RadioOption{value: 'key', label: ui_text(if compact { 'SSH 密钥' } else { '密钥 / SSH 配置' })},
-			ui2.RadioOption{value: 'password', label: ui_text('密码登录')},
+			ui.RadioOption{value: 'key', label: ui_text(if compact { 'SSH 密钥' } else { '密钥 / SSH 配置' })},
+			ui.RadioOption{value: 'password', label: ui_text('密码登录')},
 		]
 		selected: if auth == 'password' { 'password' } else { 'key' }
 		size: if compact { .small } else { .medium }
@@ -61,8 +61,8 @@ fn ssh_auth_choices(id string, frame ui2.Rect, auth string, enabled bool, key_ac
 // Keep the native selection/keyboard behavior, while matching our text fields.
 // AppKit's rounded popup bezel imposes a compact intrinsic height, so draw the
 // field ourselves and let its borderless popup fill the entire hit area.
-fn form_select(id string, title string, choices []string, frame ui2.Rect, enabled bool) ui2.Element {
-	box := ui2.BoxStyle{
+fn form_select(id string, title string, choices []string, frame ui.Rect, enabled bool) ui.Element {
+	box := ui.BoxStyle{
 		bg: workbench_colors.paper
 		radius: 6
 		border_color: if enabled && workbench_focused_id() == id { workbench_colors.accent } else { workbench_colors.line }
@@ -71,13 +71,13 @@ fn form_select(id string, title string, choices []string, frame ui2.Rect, enable
 		border_top: 1
 		border_bottom: 1
 	}
-	style := ui2.TextStyle{size: 13, color: if enabled { workbench_colors.ink } else { workbench_colors.muted }}
+	style := ui.TextStyle{size: 13, color: if enabled { workbench_colors.ink } else { workbench_colors.muted }}
 	$if macos {
-		popup := ui2.Element{
-			...ui2.dropdown(id, title, choices, ui2.rect(10, 0, frame.width - 20, frame.height), ui2.BoxStyle{transparent: true}, style)
+		popup := ui.Element{
+			...ui.dropdown(id, title, choices, ui.rect(10, 0, frame.width - 20, frame.height), ui.BoxStyle{transparent: true}, style)
 			enabled: enabled
 		}
-		return ui2.view(id + '_field', frame, box, [popup])
+		return ui.view(id + '_field', frame, box, [popup])
 	}
-	return ui2.Element{...ui2.dropdown(id, title, choices, frame, box, style), enabled: enabled}
+	return ui.Element{...ui.dropdown(id, title, choices, frame, box, style), enabled: enabled}
 }

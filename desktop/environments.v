@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 struct EnvironmentChoice {
 	id    string
@@ -66,15 +66,15 @@ fn (app &Workshop) can_switch_environment() bool {
 	]
 }
 
-fn (app &Workshop) environment_menu_items() []ui2.DropdownMenuItem {
-	return app.environment_choices().map(ui2.dropdown_menu_radio('environment_choice_' + it.id, it.title, it.id == app.environment_id))
+fn (app &Workshop) environment_menu_items() []ui.DropdownMenuItem {
+	return app.environment_choices().map(ui.dropdown_menu_radio('environment_choice_' + it.id, it.title, it.id == app.environment_id))
 }
 
-fn (app &Workshop) environment_selector() ui2.Element {
-	return painted_button(ui2.dropdown_menu_toggle_action('environment_menu'), app.display_environment_name() + ' ▾', ui2.rect(16, 82, app.sidebar_width() - 34, 34), ui2.BoxStyle{bg: workbench_colors.paper, radius: 6}, workbench_colors.ink, app.can_switch_environment(), .left, 10)
+fn (app &Workshop) environment_selector() ui.Element {
+	return painted_button(ui.dropdown_menu_toggle_action('environment_menu'), app.display_environment_name() + ' ▾', ui.rect(16, 82, app.sidebar_width() - 34, 34), ui.BoxStyle{bg: workbench_colors.paper, radius: 6}, workbench_colors.ink, app.can_switch_environment(), .left, 10)
 }
 
-fn (mut app Workshop) apply_environment_menu(step ui2.DropdownMenuStep) {
+fn (mut app Workshop) apply_environment_menu(step ui.DropdownMenuStep) {
 	app.environment_menu = step.state
 	if step.chosen { app.open_environment_projects(step.item.id.all_after('environment_choice_')) }
 }
@@ -211,12 +211,12 @@ fn (mut app Workshop) open_environment_runtime() {
 
 fn (mut app Workshop) handle_environment_event(event string) bool {
  $if windows {
-  if event == ui2.dropdown_menu_toggle_action('environment_menu') {
+  if event == ui.dropdown_menu_toggle_action('environment_menu') {
    app.choose_windows_environment()
    return true
   }
  }
-	if step := ui2.dropdown_menu_update('environment_menu', app.environment_menu_items(), app.environment_menu, event) {
+	if step := ui.dropdown_menu_update('environment_menu', app.environment_menu_items(), app.environment_menu, event) {
 		if !app.can_switch_environment() { return true }
 		if step.chosen { app.reload_remote_profiles() }
 		app.apply_environment_menu(step)

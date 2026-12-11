@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>Runtime — vhttpd</title>
+  <meta name="description" content="Explore vhttpd pipelines for HTTP, WebSocket, SSE, and MCP, plus PHP workers, vjsx scheduled jobs, and automated ACME certificates.">
+  <link rel="canonical" href="https://vhttpd.dev/en/runtime">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/runtime">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/runtime">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/runtime">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Runtime — vhttpd">
+  <meta property="og:description" content="Explore vhttpd pipelines for HTTP, WebSocket, SSE, and MCP, plus PHP workers, vjsx scheduled jobs, and automated ACME certificates.">
+  <meta property="og:url" content="https://vhttpd.dev/en/runtime">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css?v=runtime-admin-screenshot">
+  <script defer src="/assets/site.js?v=pipeline"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/en" aria-label="vhttpd home"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="Main navigation"><a href="/en">Home</a><a href="/en/runtime" aria-current="page">Runtime</a><a href="/en/workbench">Workbench</a><a href="/en/marketplace">Marketplace</a></nav>
+      <div class="header-actions"><a class="language-link" href="/runtime" lang="zh-CN" hreflang="zh-CN">简体中文</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+<section class="hero subhero hub-runtime-hero"><div class="wrap hero-grid">
+      <div><p class="kicker">vhttpd Runtime</p><h1>Keep real-time apps <span>connected</span></h1><p class="lede">Route traffic between clients, application code, and upstream services. Use pipelines to connect HTTP, WebSocket, SSE, MCP, and model APIs.</p><div class="actions"><a class="button primary" href="#pipeline">Explore Pipeline <span aria-hidden="true">→</span></a><a class="button secondary" href="#quickstart">Quickstart <span aria-hidden="true">→</span></a></div></div>
+    </div></section>
+    <section class="wrap content-section pipeline-section" id="pipeline" aria-labelledby="pipeline-heading">
+      <div class="section-heading"><p class="kicker">vhttpd Pipeline</p><h2 id="pipeline-heading">One vhttpd, many routes</h2></div>
+      <p class="section-description">Use pipelines to send requests and events to local apps, models, and remote services. vhttpd also runs vjsx jobs on a schedule, such as renewing a TLS certificate with ACME before it expires.</p>
+      <figure class="pipeline-hub">
+        <figcaption><span>vhttpd Pipeline topology</span><span>Requests and events · Scheduled triggers</span></figcaption>
+        <div class="hub-graph hub-graph--scheduled">
+          <div class="hub-side hub-inputs">
+            <strong class="hub-side-label">Clients & triggers</strong>
+            <ul role="list">
+            <li class="hub-node" data-link="web"><strong>Browser & web apps</strong><span>HTTP / SSE</span></li>
+            <li class="hub-node" data-link="ai"><strong>AI apps</strong><span>OpenAI-compatible /v1</span></li>
+            <li class="hub-node" data-link="mini"><strong>WeChat Mini Programs</strong><span>HTTPS / cloud functions</span></li>
+            <li class="hub-node" data-link="socket"><strong>Paseo client</strong><span>WebSocket</span></li>
+            <li class="hub-node" data-link="scheduled"><strong>Scheduled trigger</strong><span>Runs at a set interval</span></li>
+            <li class="hub-node" data-link="bot"><strong>Feishu</strong><span>Provider connection</span></li>
+            <li class="hub-node" data-link="mcp"><strong>MCP clients</strong><span>Streamable HTTP</span></li>
+            <li class="hub-node" data-link="relay"><strong>Relay Agent</strong><span>Remote calls</span></li>
+            </ul>
+          </div>
+          <div class="hub-wire hub-wire-in" aria-hidden="true"></div>
+          <div class="hub-core">
+            <div class="hub-core-heading">
+              <img src="/assets/vhttpd-mark.png" alt="" width="50" height="50">
+              <strong>vhttpd</strong>
+              <span>One runtime, multiple pipelines</span>
+            </div>
+            <span class="hub-scheduler">Scheduler · <code>renew</code></span>
+            <ul role="list">
+              <li>Ingress</li>
+              <li>Match</li>
+              <li>Policy / transform</li>
+              <li>Egress</li>
+            </ul>
+          </div>
+          <div class="hub-wire hub-wire-out" aria-hidden="true"></div>
+          <div class="hub-side hub-outputs">
+            <strong class="hub-side-label">Runtimes & upstreams</strong>
+            <ul role="list">
+            <li class="hub-node" data-link="web"><strong>vjsx / PHP Worker</strong><span>Application code / PHP CGI</span></li>
+            <li class="hub-node" data-link="ai"><strong>Ollama</strong><span>Local model service</span></li>
+            <li class="hub-node" data-link="ai"><strong>OpenAI API</strong><span>GPT models</span></li>
+            <li class="hub-node" data-link="ai"><strong>Alibaba Cloud Bailian</strong><span>DashScope Coding Plan</span></li>
+            <li class="hub-node" data-link="scheduled"><a href="/en/marketplace/acme#architecture"><strong>ACME <span aria-hidden="true">↗</span></strong><span>Issue and renew TLS certificates</span></a></li>
+            <li class="hub-node" data-link="bot"><strong>Codex app-server</strong><span>Sessions & streamed events</span></li>
+            <li class="hub-node" data-link="mcp"><strong>MCP upstream</strong><span>Remote MCP service</span></li>
+            <li class="hub-node" data-link="relay"><strong>MySQL / PostgreSQL</strong><span>Database resources</span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="hub-caption"><i aria-hidden="true"></i><span>One /v1 endpoint routes by model to Ollama or the OpenAI API.</span> <a href="https://github.com/guweigang/vhttpd/blob/main/examples/config/openai-gateway.toml">View gateway example <span aria-hidden="true">↗</span></a></div>
+      </figure>
+      <details class="pipeline-config hub-capabilities">
+        <summary>Supported ingress and destinations</summary>
+        <dl>
+          <div><dt>Ingress</dt><dd>HTTP and HTTPS listeners, WebSocket connections, and MCP Streamable HTTP. HTTP responses can stream as SSE or text.</dd></div>
+          <div><dt>Event ingress</dt><dd>Provider events (Feishu and Codex), Relay messages, and internal events such as upload completion.</dd></div>
+          <div><dt>Local destinations</dt><dd>vjsx, PHP Worker, and PHP CGI. Adapters can also serve static files, accept uploads, or return a fixed response.</dd></div>
+          <div><dt>Upstream destinations</dt><dd>Ollama, the OpenAI API, and DashScope Coding Plan are examples of model backends. Other routes can deliver to an MCP upstream, a vhttpd Relay, or a MySQL or PostgreSQL resource.</dd></div>
+        </dl>
+      </details>
+      <div class="pipeline-explorer">
+        <h3>Trace an individual pipeline</h3>
+        <p class="pipeline-intro">Select an example to follow its stages and open the matching TOML.</p>
+        <div class="pipeline-switch" role="group" aria-label="Pipeline examples" hidden>
+          <button type="button" data-pipeline="static" aria-pressed="true" aria-controls="pipeline-static">Website assets</button>
+          <button type="button" data-pipeline="websocket" aria-pressed="false" aria-controls="pipeline-websocket">Paseo WebSocket</button>
+          <button type="button" data-pipeline="rewrite" aria-pressed="false" aria-controls="pipeline-rewrite">WordPress REST</button>
+          <button type="button" data-pipeline="relay" aria-pressed="false" aria-controls="pipeline-relay">Database Relay</button>
+        </div>
+        <article class="pipeline-example" id="pipeline-static" data-pipeline-example="static" aria-label="Website assets">
+          <figure class="pipeline-figure">
+            <figcaption><strong>Website assets</strong><code>GET /assets/site.css</code></figcaption>
+            <ol class="pipeline-map" role="list">
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Ingress</span><strong>Website listener</strong><span>Incoming HTTP request</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Match</span><strong>Asset path</strong><span>Exact paths for CSS, JavaScript, and other assets</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Policies / transforms</span><strong>Direct dispatch</strong><span>This pipeline has no policies or transforms</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Egress adapter</span><strong>Static adapter</strong><span>Reads the file and produces a response</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Destination</span><strong>public/assets/site.css</strong><span>CSS file</span></div>
+              </li>
+            </ol>
+            <div class="pipeline-return"><span aria-hidden="true">↵</span><strong>Return path</strong> <span>HTTP response to the browser</span></div>
+          </figure>
+          <p class="pipeline-summary">An HTTP request reaches the website listener. After vhttpd matches the asset path, the static adapter serves the CSS from public.</p>
+          <details class="pipeline-config">
+            <summary>View the pipeline in TOML</summary>
+            <pre><code>[[pipelines]]
+id = &quot;website.files&quot;
+ingress = &quot;listener:website&quot;
+match.paths = [&quot;/assets/site.css&quot;, &quot;/assets/site.js&quot;, &quot;/assets/vhttpd-mark.png&quot;, &quot;/robots.txt&quot;, &quot;/sitemap.xml&quot;]
+egress = &quot;adapter:files&quot;</code></pre>
+            <a class="inline-link" href="https://github.com/guweigang/vhttpd/blob/main/website/routes.toml">Open source configuration <span aria-hidden="true">↗</span></a>
+          </details>
+        </article>
+        <article class="pipeline-example" id="pipeline-websocket" data-pipeline-example="websocket" aria-label="Paseo WebSocket">
+          <figure class="pipeline-figure">
+            <figcaption><strong>Paseo WebSocket</strong><code>WebSocket /ws</code></figcaption>
+            <ol class="pipeline-map" role="list">
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Ingress</span><strong>Paseo listener</strong><span>Incoming WebSocket connection</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Match</span><strong>Paths on this listener</strong><span>The pipeline matches any path. The app handles /ws.</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Policies / transforms</span><strong>WebSocket actor</strong><span>Concurrency policy serializes events by connection key</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Egress adapter</span><strong>Paseo handler</strong><span>Dispatches events to engine:paseo</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Destination</span><strong>Paseo Relay</strong><span>vjsx pairs channels and forwards frames</span></div>
+              </li>
+            </ol>
+            <div class="pipeline-return"><span aria-hidden="true">↵</span><strong>Return path</strong> <span>The app forwards frames both ways through the WebSocket hub</span></div>
+          </figure>
+          <p class="pipeline-summary">The connection enters the Paseo listener. vhttpd serializes events by connection key. The vjsx app pairs channels and forwards frames.</p>
+          <details class="pipeline-config">
+            <summary>View the pipeline in TOML</summary>
+            <pre><code>[[pipelines]]
+id = &quot;paseo.relay&quot;
+group = &quot;paseo&quot;
+ingress = &quot;listener:paseo&quot;
+match.paths = [&quot;*&quot;]
+policies = [&quot;policy:concurrency/paseo_websocket&quot;]
+egress = &quot;adapter:paseo&quot;</code></pre>
+            <a class="inline-link" href="https://github.com/guweigang/vhttpd/blob/main/examples/paseo-relay/component.toml">Open source configuration <span aria-hidden="true">↗</span></a>
+          </details>
+        </article>
+        <article class="pipeline-example" id="pipeline-rewrite" data-pipeline-example="rewrite" aria-label="WordPress REST">
+          <figure class="pipeline-figure">
+            <figcaption><strong>WordPress REST</strong><code>GET /wp-json/wp/v2/posts</code></figcaption>
+            <ol class="pipeline-map" role="list">
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Ingress</span><strong>Web listener</strong><span>Incoming HTTP request</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Match</span><strong>REST route</strong><span>Checks the request method and /wp-json path</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Policies / transforms</span><strong>Policies and rewrite</strong><span>Limits the body, rewrites rest_route, and adds a response header</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Egress adapter</span><strong>PHP CGI adapter</strong><span>Calls PHP CGI with the rewritten target</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Destination</span><strong>WordPress</strong><span>index.php handles the REST request</span></div>
+              </li>
+            </ol>
+            <div class="pipeline-return"><span aria-hidden="true">↵</span><strong>Return path</strong> <span>PHP response returns through vhttpd</span></div>
+          </figure>
+          <p class="pipeline-summary">vhttpd matches the REST path and method, applies request-body and response-header policies, and rewrites the path for WordPress.</p>
+          <details class="pipeline-config">
+            <summary>View the pipeline in TOML</summary>
+            <pre><code>[[pipelines]]
+id = &quot;rest.pretty-route&quot;
+group = &quot;wordpress.rest&quot;
+ingress = &quot;listener:web&quot;
+match.methods = [&quot;GET&quot;, &quot;HEAD&quot;, &quot;POST&quot;, &quot;PUT&quot;, &quot;PATCH&quot;, &quot;DELETE&quot;]
+match.paths = [&quot;/wp-json&quot;, &quot;/wp-json/*&quot;]
+transforms = [&quot;transform:wp-json-rewrite&quot;]
+policies = [
+    &quot;policy:limits/wordpress-request&quot;,
+    &quot;policy:response/nosniff&quot;
+]
+egress = &quot;adapter:wordpress-cgi&quot;</code></pre>
+            <a class="inline-link" href="https://github.com/guweigang/vhttpd/blob/main/examples/wordpress/vhttpd-v2.toml">Open source configuration <span aria-hidden="true">↗</span></a>
+          </details>
+        </article>
+        <article class="pipeline-example" id="pipeline-relay" data-pipeline-example="relay" aria-label="Database Relay">
+          <figure class="pipeline-figure">
+            <figcaption><strong>Database Relay</strong><code>Relay · resource/database</code></figcaption>
+            <ol class="pipeline-map" role="list">
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Ingress</span><strong>Database Hub</strong><span>Receives a Relay call from the Agent</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Match</span><strong>Relay route</strong><span>Selects the resource/database pipeline</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Policies / transforms</span><strong>Direct dispatch</strong><span>The database adapter configures access</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Egress adapter</span><strong>Database adapter</strong><span>Binds db/wechat with read-only access by default</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">Destination</span><strong>Remote MySQL</strong><span>Remote vhttpd manages the connection</span></div>
+              </li>
+            </ol>
+            <div class="pipeline-return"><span aria-hidden="true">↵</span><strong>Return path</strong> <span>Database results return over the Relay</span></div>
+          </figure>
+          <p class="pipeline-summary">The WeChat debugging example sends local database calls to a remote Hub over an authenticated Relay. The adapter uses the remote environment’s existing MySQL resource.</p>
+          <details class="pipeline-config">
+            <summary>View the pipeline in TOML</summary>
+            <pre><code>[[pipelines]]
+id = &quot;resource/database&quot;
+ingress = &quot;relay:database&quot;
+egress = &quot;adapter:remote_database&quot;</code></pre>
+            <a class="inline-link" href="https://github.com/guweigang/vhttpd/blob/main/examples/wechat-cloud-functions/relay/mysql-hub.toml">Open source configuration <span aria-hidden="true">↗</span></a>
+          </details>
+        </article>
+      </div>
+    </section>
+<section class="wrap content-section">
+      <div class="section-heading"><p class="kicker">Runtime features</p><h2>From incoming requests to runtime diagnostics</h2></div>
+      <div class="feature-grid"><article class="feature"><span class="feature-icon" aria-hidden="true">⇄</span><h3>Protocols and routing</h3><p>Build pipelines that match listeners, hostnames, paths, and request attributes. Serve static files and handle HTTP, WebSocket, SSE, text streams, and MCP Streamable HTTP.</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">&gt;_</span><h3>PHP workers and vjsx</h3><p>Configure external worker pools for PHP apps, or run JavaScript and TypeScript handlers in the vhttpd process with vjsx.</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">≋</span><h3>Upstream streaming</h3><p>Let the runtime manage upstream and downstream streams for AI output, event forwarding, and streaming integrations.</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">⋈</span><h3>Relay and integrations</h3><p>Connect local services to remote entry points with a Hub and Agent, or receive events over persistent connections from services such as Feishu.</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">◎</span><h3>Observability</h3><p>Inspect listeners, routes, workers, recent requests, and runtime events in the Admin UI or through the admin API.</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">◫</span><h3>Static sites and TLS</h3><p>Serve static sites like this one with the static file adapter. Configure TLS and ACME certificates for public endpoints.</p></article></div>
+      <figure class="runtime-screenshot">
+        <a href="/assets/vhttpd_admin_screenshot.png?v=runtime-admin" aria-label="View the full-size vhttpd Admin UI screenshot">
+          <img src="/assets/vhttpd_admin_screenshot.png?v=runtime-admin" alt="vhttpd Admin UI overview showing service listeners, configuration status, request metrics, and executor load" width="1032" height="843" loading="lazy" decoding="async">
+        </a>
+      </figure>
+    </section>
+    <section class="wrap content-section" id="scheduled-jobs" aria-labelledby="scheduled-jobs-heading">
+      <div class="section-heading"><h2 id="scheduled-jobs-heading">Run scheduled jobs in vhttpd</h2></div>
+      <p class="section-description">At startup, a vjsx app can register a job with <code>runtime.schedule(name, intervalSeconds, handler)</code>. vhttpd invokes the matching handler in <code>jobs</code> at that interval, even when there is no incoming traffic. If the previous run is still active, vhttpd skips that occurrence.</p>
+      <ol class="steps">
+        <li><h3>Check on a schedule</h3><p>The built-in ACME app registers a <code>renew</code> job to check each configured hostname. It requests a certificate when none is usable and renews it within the renewal window.</p></li>
+        <li><h3>Validate the domain and issue</h3><p>The certificate authority verifies the domain over public HTTP. A vhttpd pipeline routes the HTTP-01 challenge to the ACME app.</p></li>
+        <li><h3>Serve the new certificate</h3><p>ACME saves the issued certificate. vhttpd activates the HTTPS listener or reloads its certificate, so subsequent TLS handshakes use the new one.</p></li>
+      </ol>
+      <div class="actions"><a class="button secondary" href="/en/marketplace/acme#architecture">See the ACME certificate flow <span aria-hidden="true">→</span></a></div>
+    </section>
+    <section class="wrap content-section" id="quickstart">
+      <div class="section-heading"><p class="kicker">Quickstart</p><h2>Run your first vhttpd site</h2></div>
+      
+<div class="quickstart">
+  <div><h3>Run this site locally</h3><p>Install vhttpd for your platform from GitHub Releases and make sure it is on your PATH. Clone the repository and run the site with its own configuration. These steps were tested with vhttpd 0.9.4.</p>
+  <p>Open <a href="http://127.0.0.1:8787/en">http://127.0.0.1:8787/en</a> in your browser. For a public deployment, use the site’s HTTPS configuration.</p></div>
+  <div class="code-panel">
+    <div class="code-bar"><span>Terminal</span><button type="button" data-copy="start-command" hidden>Copy commands</button></div>
+    <pre><code id="start-command">git clone https://github.com/guweigang/vhttpd.git
+cd vhttpd
+vhttpd --config website/vhttpd.toml</code></pre>
+    <p class="copy-status" role="status"></p>
+  </div>
+</div>
+<div class="actions"><a class="button primary" href="https://github.com/guweigang/vhttpd/releases/latest">Get vhttpd <span aria-hidden="true">↗</span></a><a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/website/vhttpd.production.toml">Production configuration <span aria-hidden="true">↗</span></a></div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/en"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>Served by vhttpd Runtime</span>
+      <div><a href="/docs">Docs</a><a href="https://github.com/guweigang/vhttpd/issues">Feedback</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

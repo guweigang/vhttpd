@@ -84,24 +84,24 @@ jobs:
         with:
           path: .cache/vcpkg-binary-cache
           key: ${{ steps.openssl-cache.outputs.cache-primary-key }}
-      - name: Prepare pinned native V, QuickJS and build-local ui2
+      - name: Prepare pinned native V, QuickJS and build-local ui
         id: toolchain
         run: |
           $output = "$PWD/desktop/ci/results/windows-build"
           New-Item -ItemType Directory -Force $output | Out-Null
           ./desktop/ci/prepare_windows_toolchain.ps1 2>&1 | Tee-Object "$output/toolchain-build.log"
-      - name: Build and launch native ui2 window
-        id: ui2
+      - name: Build and launch native ui window
+        id: ui
         run: |
           $output = "$PWD/desktop/ci/results/windows-build"
           $path = "$env:WORKBENCH_WINDOWS_MODULES|@vlib|@vmodules"
           $sdkCompatibility = '/FI"' + "$PWD/desktop/ci/msvc_sdk_compat.h" + '"'
           & v -prod -cc msvc -subsystem console -gc boehm -cflags $sdkCompatibility -w -enable-globals -path $path `
-            -o "$output/ui2-windows-probe.exe" desktop/ci/windows_display_probe.v 2>&1 | Tee-Object "$output/ui2-build.log"
-          if ($LASTEXITCODE -ne 0) { throw 'ui2 native build failed' }
-          foreach ($probe in @(@{name='ui2'; ready='native-window-ready.txt'}, @{name='multiline'; ready='native-multiline-ready.txt'})) {
+            -o "$output/ui-windows-probe.exe" desktop/ci/windows_display_probe.v 2>&1 | Tee-Object "$output/ui-build.log"
+          if ($LASTEXITCODE -ne 0) { throw 'ui native build failed' }
+          foreach ($probe in @(@{name='ui'; ready='native-window-ready.txt'}, @{name='multiline'; ready='native-multiline-ready.txt'})) {
             $env:VHTTPD_WINDOWS_PROBE_READY = "$output/$($probe.ready)"
-            $probeStart = @{FilePath="$output/ui2-windows-probe.exe"; PassThru=$true; RedirectStandardOutput="$output/$($probe.name)-stdout.log"; RedirectStandardError="$output/$($probe.name)-stderr.log"}
+            $probeStart = @{FilePath="$output/ui-windows-probe.exe"; PassThru=$true; RedirectStandardOutput="$output/$($probe.name)-stdout.log"; RedirectStandardError="$output/$($probe.name)-stderr.log"}
             if ($probe.name -eq 'multiline') { $probeStart.ArgumentList = '--multiline' }
             $process = Start-Process @probeStart
             try {
@@ -131,7 +131,7 @@ jobs:
           } finally { if (!$storage.HasExited) { Stop-Process -Id $storage.Id -Force } }
       - name: Verify native application creation and proxy selection
         id: regressions
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.ui2.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.ui.outcome == 'success' }}
         run: |
           $output = "$PWD/desktop/ci/results/windows-build"
           $path = "$PWD/desktop|$PWD/src|$env:WORKBENCH_WINDOWS_MODULES|$env:WORKBENCH_WINDOWS_SDK_PARENT|$PWD/.deps|@vlib|@vmodules"
@@ -165,7 +165,7 @@ jobs:
             desktop/ci/results/windows-build/storage-*.log
       - name: Build and launch full Desktop
         id: desktop
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.ui2.outcome == 'success' && steps.regressions.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.ui.outcome == 'success' && steps.regressions.outcome == 'success' }}
         run: |
           $output = "$PWD/desktop/ci/results/windows-build"
           $path = "$PWD/desktop|$PWD/src|$env:WORKBENCH_WINDOWS_MODULES|$env:WORKBENCH_WINDOWS_SDK_PARENT|$PWD/.deps|@vlib|@vmodules"
@@ -277,11 +277,11 @@ jobs:
       - name: Record supported scope and enforce result
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: |
-          $result = @{ compiler = 'MSVC'; ui2 = '${{ steps.ui2.outcome }}'; desktop = '${{ steps.desktop.outcome }}'; storage = '${{ steps.storage.outcome }}'; portable = '${{ steps.portable.outcome }}';
+          $result = @{ compiler = 'MSVC'; ui = '${{ steps.ui.outcome }}'; desktop = '${{ steps.desktop.outcome }}'; storage = '${{ steps.storage.outcome }}'; portable = '${{ steps.portable.outcome }}';
             scope = 'Portable MSVC Desktop test archive; bundled OpenSSL, VC runtime and OpenSSH; extracted startup and password helper checked; real-server Windows acceptance pending; no Windows vhttpd runtime';
             commit = '${{ github.sha }}' }
           $result | ConvertTo-Json | Set-Content desktop/ci/results/windows-build/result.json
-          if ($result.ui2 -ne 'success' -or $result.desktop -ne 'success' -or $result.storage -ne 'success' -or $result.portable -ne 'success') { throw 'Windows is not ready for delivery; diagnostic artifacts retained' }
+          if ($result.ui -ne 'success' -or $result.desktop -ne 'success' -or $result.storage -ne 'success' -or $result.portable -ne 'success') { throw 'Windows is not ready for delivery; diagnostic artifacts retained' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

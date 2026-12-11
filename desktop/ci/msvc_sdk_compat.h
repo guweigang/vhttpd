@@ -1,6 +1,6 @@
 #ifndef VHTTPD_MSVC_SDK_COMPAT_H
 #define VHTTPD_MSVC_SDK_COMPAT_H
-/* Load the SDK declarations before removing its RPC `small` macro. ui2's
+/* Load the SDK declarations before removing its RPC `small` macro. ui's
  * metrics contain fields named `small`; expanding them to `char` corrupts
  * generated C declarations. Keep this hygiene in the host build boundary. */
 #ifndef UNICODE

@@ -7,7 +7,7 @@ import math
 import os
 import json2 as json
 import time
-import ui2
+import ui
 
 fn test_linux_title_fits_existing_logical_frame() {
 	$if linux {
@@ -33,7 +33,7 @@ fn test_linux_small_project_window_preserves_readable_logs() ! {
 		logs := page[0].children.filter(it.id == 'workspace_logs')
 		assert logs.len == 1 && logs[0].readonly
 		assert logs[0].frame.height >= 120
-		ui2.validate_element_tree(root)!
+		ui.validate_element_tree(root)!
 	}
 }
 
@@ -50,8 +50,8 @@ fn test_runtime_version_picker_requires_explicit_compatible_selection() ! {
 	app.handle_runtime_catalog_event('runtime_release_0')
 	assert app.can_install_selected_runtime()
 	for width in [320.0, 510.0] {
-		root := ui2.screen(workbench_colors.paper, runtime_downloads_view(app, width))
-		ui2.validate_element_tree(root)!
+		root := ui.screen(workbench_colors.paper, runtime_downloads_view(app, width))
+		ui.validate_element_tree(root)!
 		releases := focus_targets(root).filter(it.id.starts_with('runtime_release_'))
 		assert releases.map(it.action) == ['runtime_release_0'] && releases[0].selected
 	}
@@ -66,12 +66,12 @@ fn test_runtime_version_picker_requires_explicit_compatible_selection() ! {
 }
 
 fn test_keyboard_focus_order_skips_unavailable_controls_and_reverses() ! {
-	root := ui2.screen(workbench_colors.paper, [
-		ui2.view('workbench_sidebar', ui2.rect(0, 0, 200, 500), ui2.BoxStyle{}, [button('nav', 'Navigation', 0, 0, 100, false, true)]),
-		ui2.scroll('form', ui2.rect(200, 0, 500, 500), workbench_colors.paper, [
+	root := ui.screen(workbench_colors.paper, [
+		ui.view('workbench_sidebar', ui.rect(0, 0, 200, 500), ui.BoxStyle{}, [button('nav', 'Navigation', 0, 0, 100, false, true)]),
+		ui.scroll('form', ui.rect(200, 0, 500, 500), workbench_colors.paper, [
 			input('first', '', 'First', 0, 20, 200, true),
 			input('disabled', '', 'Unavailable', 0, 70, 200, false),
-			ui2.Element{...input('secret', '', 'Password', 0, 700, 200, true), secure: true},
+			ui.Element{...input('secret', '', 'Password', 0, 700, 200, true), secure: true},
 			button('submit', 'Connect', 0, 760, 100, true, true),
 		])])
 	targets := focus_targets(root)
@@ -92,17 +92,17 @@ fn test_shared_button_feedback_changes_only_the_background_of_enabled_buttons() 
 	id := 'button_feedback_fixture'
 	target := '${id}_container'
 	mut feedback := ButtonFeedback{pending: id}
-	defer { ui2.clear_animation(target) }
+	defer { ui.clear_animation(target) }
 	background := workbench_colors.primary_background
 	foreground := workbench_colors.primary_foreground
 	feedback.paint(id, background, foreground, false)
 	feedback.finish_frame()
-	assert ui2.animation_info(target).status == .idle
+	assert ui.animation_info(target).status == .idle
 	assert feedback.pending == '' && feedback.active == ''
 	feedback.pending = id
 	feedback.paint(id, background, foreground, true)
 	feedback.finish_frame()
-	animation := ui2.animation_info(target)
+	animation := ui.animation_info(target)
 	assert animation.status == .running
 	assert animation.animated_properties == ['background']
 	assert animation.duration == 0.16
@@ -114,7 +114,7 @@ fn test_shared_button_feedback_changes_only_the_background_of_enabled_buttons() 
 	feedback.paint(id, background, foreground, false)
 	feedback.finish_frame()
 	assert feedback.active == ''
-	assert ui2.animation_info(target).status == .idle
+	assert ui.animation_info(target).status == .idle
 }
 
 fn test_runtime_loading_states_keep_the_cancel_button_in_keyboard_order() ! {
@@ -128,8 +128,8 @@ fn test_runtime_loading_states_keep_the_cancel_button_in_keyboard_order() ! {
 		assert spinner.accessibility_role == 'progressbar'
 		assert spinner.accessibility_label == ui_text(stage)
 		assert notice.children[0].frame.x + notice.children[0].frame.width < spinner.frame.x
-		root := ui2.screen(workbench_colors.paper, rows)
-		ui2.validate_element_tree(root)!
+		root := ui.screen(workbench_colors.paper, rows)
+		ui.validate_element_tree(root)!
 		assert focus_targets(root).map(it.id) == ['runtime_cancel']
 	}
 	app.runtime_busy = false
@@ -137,8 +137,8 @@ fn test_runtime_loading_states_keep_the_cancel_button_in_keyboard_order() ! {
 	assert !rows.filter(it.id == 'runtime_notice')[0].children.any(it.accessibility_role == 'progressbar')
 	assert !rows.any(it.id == 'runtime_cancel')
 	app.runtime_catalog_busy = true
-	catalog := ui2.screen(workbench_colors.paper, runtime_downloads_view(app, 320))
-	ui2.validate_element_tree(catalog)!
+	catalog := ui.screen(workbench_colors.paper, runtime_downloads_view(app, 320))
+	ui.validate_element_tree(catalog)!
 	assert focus_targets(catalog).map(it.id) == ['runtime_catalog_cancel']
 }
 
@@ -146,8 +146,8 @@ fn test_runtime_catalog_header_has_a_breadcrumb_and_one_right_aligned_back_butto
 	for width in [488.0, 708.0] {
 		mut app := Workshop{show_runtime: true, show_runtime_downloads: true, runtime_catalog_busy: true}
 		rows := runtime_settings_view(&app, width)
-		root := ui2.screen(workbench_colors.paper, rows)
-		ui2.validate_element_tree(root)!
+		root := ui.screen(workbench_colors.paper, rows)
+		ui.validate_element_tree(root)!
 		trail := rows.filter(it.id == 'runtime_catalog_breadcrumb')[0]
 		back := rows.filter(it.id == 'runtime_catalog_close_container')[0]
 		assert trail.accessibility_role == 'navigation'
@@ -162,7 +162,7 @@ fn test_runtime_catalog_header_has_a_breadcrumb_and_one_right_aligned_back_butto
 		assert !focus.any(it.id == 'runtime_close')
 		assert app.handle_runtime_catalog_event(focus[0].action)
 		assert app.show_runtime && !app.show_runtime_downloads
-		parent := focus_targets(ui2.screen(workbench_colors.paper, runtime_settings_view(&app, width)))
+		parent := focus_targets(ui.screen(workbench_colors.paper, runtime_settings_view(&app, width)))
 		assert parent.any(it.id == 'runtime_close')
 	}
 }
@@ -174,8 +174,8 @@ fn test_desktop_details_fit_compact_windows() ! {
 	app.server_snapshot = host.ServerSnapshot{}
 	app.select_server(host.RemoteServer{id: 'ab'.repeat(12), name: 'Fixture', ssh_host: 'fixture', auth_method: 'password'})
 	for width in [488.0, 708.0, 1000.0] {
-		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, remote_servers_view(app, width)))!
-		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, runtime_settings_view(app, width)))!
+		ui.validate_element_tree(ui.screen(workbench_colors.paper, remote_servers_view(app, width)))!
+		ui.validate_element_tree(ui.screen(workbench_colors.paper, runtime_settings_view(app, width)))!
 	}
 	for row in server_detail_view(app, 320) { assert row.frame.x + row.frame.width <= 320 }
 	app.new_error = ''
@@ -193,7 +193,7 @@ fn test_ssh_terminal_entry_requires_the_selected_connected_host() {
 	app.server_snapshot = host.ServerSnapshot{server: server, server_id: server.id, connected: true, control_path: '/tmp/control', platform: 'linux-arm64'}
 	rows := server_detail_view(&app, 320)
 	$if macos {
-		root := ui2.screen(workbench_colors.paper, rows)
+		root := ui.screen(workbench_colors.paper, rows)
 		assert menu_button_enabled(root, 'server_terminal_open')
 		terminal := rows.filter(it.id == 'server_terminal_open_container')[0]
 		title := rows.filter(it.id == 'server_detail_title')[0]
@@ -230,8 +230,8 @@ fn test_server_form_swaps_connection_actions_and_places_runtime_shortcut_last() 
 
 		app.server_snapshot = host.ServerSnapshot{server: server, server_id: server.id, connected: true}
 		online := server_detail_view(&app, width)
-		root := ui2.screen(workbench_colors.paper, online)
-		ui2.validate_element_tree(root)!
+		root := ui.screen(workbench_colors.paper, online)
+		ui.validate_element_tree(root)!
 		assert !online.any(it.id == 'server_connect_container')
 		assert failure_test_element(online, 'server_disconnect_caption')!.text == '断开连接'
 		assert failure_test_element(online, 'server_disconnect_container')!.frame == connect.frame
@@ -240,7 +240,7 @@ fn test_server_form_swaps_connection_actions_and_places_runtime_shortcut_last() 
 		assert focus_targets(root).last().id == 'server_runtime'
 
 		app.remote_host = 'unsaved.example'
-		dirty := ui2.screen(workbench_colors.paper, server_detail_view(&app, width))
+		dirty := ui.screen(workbench_colors.paper, server_detail_view(&app, width))
 		assert menu_button_enabled(dirty, 'server_disconnect')
 		assert !menu_button_enabled(dirty, 'server_runtime')
 		assert !dirty.children.any(it.id == 'server_connect_container')
@@ -260,7 +260,7 @@ fn test_leaving_new_project_does_not_disable_future_navigation() {
 	assert !app.new_project && app.show_remote
 	app.show_remote = false
 	app.new_project = true
-	workbench_physical_key(ui2.KeyEvent{code: .escape})
+	workbench_physical_key(ui.KeyEvent{code: .escape})
 	assert !app.new_project
 }
 
@@ -303,11 +303,11 @@ fn test_remote_server_and_runtime_target_states() ! {
 	app.server_busy = false
 	app.remote_servers = []host.RemoteServer{}
 	app.remote_id = ''
-	ui2.validate_element_tree(ui2.screen(workbench_colors.paper, remote_servers_view(app, 700)))!
+	ui.validate_element_tree(ui.screen(workbench_colors.paper, remote_servers_view(app, 700)))!
 	app.select_server(host.RemoteServer{id: 'cd'.repeat(12), name: 'Linux', ssh_host: 'fixture'})
 	rows := remote_servers_view(app, 700)
 	assert !rows.any(it.id == 'remote_token' || it.id == 'remote_admin_port')
-	ui2.validate_element_tree(ui2.screen(workbench_colors.paper, rows))!
+	ui.validate_element_tree(ui.screen(workbench_colors.paper, rows))!
 	app.remote_auth = 'password'
 	app.remote_password = 'ephemeral-test'
 	app.server_command(.connect, '')
@@ -317,19 +317,19 @@ fn test_remote_server_and_runtime_target_states() ! {
 	app.server_busy = false
 	app.remote_servers = [app.server_form()]
 	app.runtime_server_id = app.remote_id
-	ui2.validate_element_tree(ui2.screen(workbench_colors.paper, runtime_settings_view(app, 700)))!
+	ui.validate_element_tree(ui.screen(workbench_colors.paper, runtime_settings_view(app, 700)))!
 	assert runtime_test_enabled(runtime_settings_view(app, 700), 'server_go_connect')!
 	app.server_snapshot = host.ServerSnapshot{server: app.server_form(), server_id: app.remote_id, connected: true, platform: 'linux-arm64', root: '/home/fixture/.local/share/vhttpd-workbench'}
 	assert runtime_test_enabled(runtime_settings_view(app, 700), 'server_install')!
 	app.server_snapshot = host.ServerSnapshot{...app.server_snapshot, version: '0.1.0', runtimes: [host.RemoteRuntime{id: 'legacy', version: '0.1.0', path: '/fixture/runtime'}]}
 	assert runtime_test_enabled(runtime_settings_view(app, 700), 'server_install')!
 	assert runtime_test_enabled(runtime_settings_view(app, 700), 'runtime_create_open')!
-	assert !menu_button_enabled(ui2.screen(workbench_colors.paper, runtime_settings_view(app, 700)), 'server_create')
+	assert !menu_button_enabled(ui.screen(workbench_colors.paper, runtime_settings_view(app, 700)), 'server_create')
 	handled := app.handle_server_event('runtime_create_open')
 	assert handled
 	assert app.runtime_create_open
 	assert runtime_test_enabled(runtime_settings_view(app, 700), 'server_create')!
-	ui2.validate_element_tree(ui2.screen(workbench_colors.paper, runtime_settings_view(app, 700)))!
+	ui.validate_element_tree(ui.screen(workbench_colors.paper, runtime_settings_view(app, 700)))!
 	app.remote_servers = [host.RemoteServer{...app.remote_servers[0], ssh_host: 'changed-host'}]
 	assert runtime_test_enabled(runtime_settings_view(app, 700), 'server_go_connect')!
 	app.server_snapshot = host.ServerSnapshot{}
@@ -346,7 +346,7 @@ fn test_unknown_and_changed_host_fingerprint_screens() ! {
 	app.remote_worker = host.RemoteWorker{}
 	app.remote_snapshot = host.RemoteSnapshot{profile_id: app.remote_id, busy: true, host_key: host.RemoteHostKey{id: 'challenge', algorithm: 'ED25519', fingerprint: 'SHA256:fixture'}}
 	app.remote_connected_form = app.remote_form()
-	ui2.validate_element_tree(ui2.screen(workbench_colors.paper, remote_instances_view(app, 700)))!
+	ui.validate_element_tree(ui.screen(workbench_colors.paper, remote_instances_view(app, 700)))!
 	assert runtime_test_enabled(remote_instances_view(app, 700), 'remote_trust_host')!
 	handle_event('remote_trust_host')
 	command := <-app.remote_worker.commands
@@ -354,7 +354,7 @@ fn test_unknown_and_changed_host_fingerprint_screens() ! {
 	assert command.password == ''
 	assert app.remote_snapshot.host_key.id == ''
 	app.remote_snapshot = host.RemoteSnapshot{profile_id: app.remote_id, host_key_changed: true, host_key: host.RemoteHostKey{fingerprint: 'SHA256:changed'}}
-	ui2.validate_element_tree(ui2.screen(workbench_colors.paper, remote_instances_view(app, 700)))!
+	ui.validate_element_tree(ui.screen(workbench_colors.paper, remote_instances_view(app, 700)))!
 	assert !runtime_test_enabled(remote_instances_view(app, 700), 'remote_open')!
 	app.remote_snapshot = host.RemoteSnapshot{}
 }
@@ -368,7 +368,7 @@ fn test_password_auth_form_and_ephemeral_connect_command() ! {
 	handle_event('remote_auth_password')
 	assert app.remote_auth == 'password'
 	rows := remote_instances_view(app, 700)
-	ui2.validate_element_tree(ui2.screen(workbench_colors.paper, rows))!
+	ui.validate_element_tree(ui.screen(workbench_colors.paper, rows))!
 	mut password_secure := false
 	for row in rows {
 		if row.id == 'remote_password' { password_secure = row.secure }
@@ -423,7 +423,7 @@ fn test_window_build_consumes_worker_status_on_ui_thread() ! {
 		app.snapshot = previous_snapshot
 		app.sequence = previous_sequence
 	}
-	ui2.validate_element_tree(build_window())!
+	ui.validate_element_tree(build_window())!
 	assert app.snapshot.phase == .failed
 }
 
@@ -433,7 +433,7 @@ fn test_shared_relay_screens_and_use_project_command() ! {
 	app.show_shared_relays = true
 	app.shared_relays = []host.SharedRelay{}
 	app.projects = []host.Project{}
-	ui2.validate_element_tree(build_window())!
+	ui.validate_element_tree(build_window())!
 	handle_event('shared_new')
 	app.shared_name = 'Hub'
 	app.shared_url = 'ws://127.0.0.1:1234/vhttpd/relay'
@@ -443,13 +443,13 @@ fn test_shared_relay_screens_and_use_project_command() ! {
 	app.selected = 0
 	app.worker = host.Worker{}
 	app.snapshot = host.Snapshot{ phase: .running }
-	ui2.validate_element_tree(build_window())!
+	ui.validate_element_tree(build_window())!
 	handle_event('shared_use')
 	command := <-app.worker.commands
 	assert command.action == .use_shared_relay
 	assert command.shared_relay.token == 'private-token'
 	app.shared_testing = true
-	ui2.validate_element_tree(build_window())!
+	ui.validate_element_tree(build_window())!
 	app.shared_testing = false
 	app.show_shared_relays = false
 }
@@ -458,17 +458,17 @@ fn test_empty_new_project_and_failure_screens_have_valid_element_trees() ! {
 	mut app := unsafe { workshop }
 	app.environment_id = ''
 	app.projects = []host.Project{}
-	ui2.validate_element_tree(build_window())!
+	ui.validate_element_tree(build_window())!
 	app.new_project = true
 	app.new_name = 'first-app'
 	app.new_parent = '/tmp'
 	for creating in [false, true] {
 		app.creating = creating
-		ui2.validate_element_tree(build_window())!
+		ui.validate_element_tree(build_window())!
 	}
 	app.creating = false
 	app.new_error = '项目目录已经存在，请更换名称。'
-	ui2.validate_element_tree(build_window())!
+	ui.validate_element_tree(build_window())!
 	app.new_project = false
 }
 
@@ -482,17 +482,17 @@ fn test_running_pending_and_offline_recovery_screens_can_refresh() ! {
 		app.snapshot = host.Snapshot{ phase: phase }
 		for state in [host.ConfigState.unknown, .checking, .effective, .pending, .unavailable] {
 			app.config_statuses[project.config_path] = host.ConfigStatus{ state: state, pending: state == .pending, recovery_available: true }
-			ui2.validate_element_tree(build_window())!
+			ui.validate_element_tree(build_window())!
 		}
 	}
 	app.show_config_diff = true
-	ui2.validate_element_tree(build_window())!
+	ui.validate_element_tree(build_window())!
 	app.show_config_diff = false
 	app.show_history = true
-	ui2.validate_element_tree(build_window())!
+	ui.validate_element_tree(build_window())!
 	app.show_history = false
 	app.show_rollback = true
-	ui2.validate_element_tree(build_window())!
+	ui.validate_element_tree(build_window())!
 	app.show_rollback = false
 }
 
@@ -571,7 +571,7 @@ fn test_runtime_settings_disable_switches_while_project_runs_and_resume_missing_
 	app.launch()
 	assert app.show_runtime && app.runtime_resume_start
 	assert app.snapshot.phase != .starting
-	ui2.validate_element_tree(build_window())!
+	ui.validate_element_tree(build_window())!
 	app.runtime_results <- RuntimeResult{ path: '/installed/vhttpd', select_path: true, downloaded: true, info: host.RuntimeInfo{ path: '/installed/vhttpd', version: '0.1.0', ready: true, source: '已下载' } }
 	app.poll_runtime()
 	selected := <-app.worker.commands
@@ -593,7 +593,7 @@ fn test_runtime_settings_disable_switches_while_project_runs_and_resume_missing_
 	assert app.runtime_error && !app.runtime_busy
 }
 
-fn runtime_test_enabled(elements []ui2.Element, id string) !bool {
+fn runtime_test_enabled(elements []ui.Element, id string) !bool {
 	for element in elements {
 		if element.id == id { return element.enabled }
 		if element.children.len > 0 {
@@ -613,7 +613,7 @@ fn test_remote_instance_form_and_navigation_are_valid() ! {
 	app.remote_profiles = [host.RemoteProfile{id: app.remote_id, name: '测试实例', ssh_host: 'dev-server', token: 'private'}]
 	for connected in [false, true] {
 		app.remote_snapshot = host.RemoteSnapshot{profile_id: app.remote_id, connected: connected, instance: host.RemoteInstance{version: 'test', ready: connected, manual_restart: true}}
-		ui2.validate_element_tree(build_window())!
+		ui.validate_element_tree(build_window())!
 	}
 	app.remote_name = '测试实例'
 	app.remote_host = 'dev-server'
@@ -629,7 +629,7 @@ fn test_remote_instance_form_and_navigation_are_valid() ! {
 	assert command.action == .connect && command.profile.ssh_host == 'another-server'
 	assert command.sequence == app.remote_sequence && app.remote_snapshot.busy
 	app.remote_snapshot = host.RemoteSnapshot{busy: true, message: '正在重启…'}
-	ui2.validate_element_tree(build_window())!
+	ui.validate_element_tree(build_window())!
 	handle_event('runtime')
 	assert !app.show_remote
 	app.show_runtime = false
@@ -693,8 +693,8 @@ fn test_environment_and_remote_tunnel_summary_layouts() ! {
 	assert choices[1].title != choices[2].title
 	assert app.environment_version_label() == '远端 vhttpd 0.1.0'
 	for width in [320.0, 510.0] {
-		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, remote_instances_view(app, width)))!
-		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, [app.environment_selector()]))!
+		ui.validate_element_tree(ui.screen(workbench_colors.paper, remote_instances_view(app, width)))!
+		ui.validate_element_tree(ui.screen(workbench_colors.paper, [app.environment_selector()]))!
 	}
 	app.set_environment('b')
 	assert app.environment_version_label() == '远端 · 未连接'
@@ -714,21 +714,21 @@ fn test_full_window_environment_navigation_has_unique_control_ids() ! {
 	app.remote_profiles = [host.RemoteProfile{id: 'project-a', server_id: 'environment-a', name: 'API A', ssh_host: 'a.example'}, host.RemoteProfile{id: 'project-b', server_id: 'environment-b', name: 'API B', ssh_host: 'b.example'}]
 	for environment in ['', 'environment-a', 'environment-b'] {
 		app.open_environment_projects(environment)
-		ui2.validate_element_tree(build_window())!
-		app.environment_menu = ui2.DropdownMenuState{open: true}
-		ui2.validate_element_tree(ui2.dropdown_menu(ui2.DropdownMenuConfig{id: 'environment_menu', state: app.environment_menu, items: app.environment_menu_items(), anchor: ui2.rect(16, 82, 180, 34), window: ui2.rect(0, 0, 980, 740), width: 260})!)!
-		step := ui2.dropdown_menu_update('environment_menu', app.environment_menu_items(), app.environment_menu, ui2.dropdown_menu_item_action('environment_menu', [1])) or { return error('environment selection not handled') }
+		ui.validate_element_tree(build_window())!
+		app.environment_menu = ui.DropdownMenuState{open: true}
+		ui.validate_element_tree(ui.dropdown_menu(ui.DropdownMenuConfig{id: 'environment_menu', state: app.environment_menu, items: app.environment_menu_items(), anchor: ui.rect(16, 82, 180, 34), window: ui.rect(0, 0, 980, 740), width: 260})!)!
+		step := ui.dropdown_menu_update('environment_menu', app.environment_menu_items(), app.environment_menu, ui.dropdown_menu_item_action('environment_menu', [1])) or { return error('environment selection not handled') }
 		app.apply_environment_menu(step)
 		assert app.environment_id == 'environment-a' && !app.environment_menu.open
 		app.open_environment_projects(environment)
 		if environment != '' {
 			assert app.handle_environment_event('remote_create_project')
 			assert app.show_runtime && app.runtime_server_id == environment
-			ui2.validate_element_tree(build_window())!
+			ui.validate_element_tree(build_window())!
 			app.show_runtime = false
 			app.show_remote = true
 			app.show_servers = true
-			ui2.validate_element_tree(build_window())!
+			ui.validate_element_tree(build_window())!
 		}
 	}
 	app.open_environment_projects('')
@@ -802,7 +802,7 @@ fn test_remote_project_connect_discovers_credentials_and_reuses_server_session()
 	assert app.remote_pending_connect == ''
 }
 
-fn failure_test_element(elements []ui2.Element, id string) !ui2.Element {
+fn failure_test_element(elements []ui.Element, id string) !ui.Element {
 	for element in elements {
 		if element.id == id { return element }
 		if element.children.len > 0 {
@@ -825,8 +825,8 @@ fn test_workspace_overview_keeps_feedback_with_lifecycle_actions_and_groups_appl
 					if !remote && message == '连接正常，整个项目配置已生效。' { continue }
 					app := Workshop{notice: message, remote_snapshot: host.RemoteSnapshot{message: message}}
 					rows := workspace_environment_details(&app, data, width, 382, remote)
-					root := workbench_text_layout(localize_element(workbench_font_layout(ui2.screen(workbench_colors.paper, rows))))
-					ui2.validate_element_tree(root)!
+					root := workbench_text_layout(localize_element(workbench_font_layout(ui.screen(workbench_colors.paper, rows))))
+					ui.validate_element_tree(root)!
 					hint := failure_test_element(root.children, 'workspace_lifecycle_hint')!
 					card := failure_test_element(root.children, 'workspace_environment_details')!
 					process := failure_test_element(card.children, 'workspace_process')!
@@ -870,8 +870,8 @@ fn test_registered_remote_instance_groups_actions_and_keeps_removal_below_the_co
 		for connected in [false, true] {
 			app.server_snapshot = host.ServerSnapshot{server_id: server.id, server: server, root: root_dir,
 				connected: connected, control_path: if connected { '/tmp/fixture-control' } else { '' }}
-			root := ui2.screen(workbench_colors.paper, remote_instances_view(&app, width))
-			ui2.validate_element_tree(root)!
+			root := ui.screen(workbench_colors.paper, remote_instances_view(&app, width))
+			ui.validate_element_tree(root)!
 			assert !root.children.any(it.id in ['remote_new_container', 'remote_create_project_container'])
 			connect_id := if connected { 'remote_open' } else { 'remote_connect' }
 			connect := failure_test_element(root.children, connect_id + '_container')!
@@ -899,10 +899,10 @@ fn test_registered_remote_instance_groups_actions_and_keeps_removal_below_the_co
 			edited := app.handle_remote_event('remote_edit')
 			assert edited
 			assert app.remote_connection_edit_active()
-			modal := remote_connection_edit_view(&app, ui2.rect(0, 0, width + 272, 660))!
+			modal := remote_connection_edit_view(&app, ui.rect(0, 0, width + 272, 660))!
 			mut content := remote_instances_view(&app, width)
 			content << modal
-			ui2.validate_element_tree(ui2.screen(workbench_colors.paper, content))!
+			ui.validate_element_tree(ui.screen(workbench_colors.paper, content))!
 			closed := app.handle_remote_event('remote_edit_cancel')
 			assert closed
 		}
@@ -921,7 +921,7 @@ fn test_remote_failed_startup_has_persistent_failure_and_recovery_actions() ! {
 			instance: host.RemoteInstance{ready: reported_ready, manual_restart: true, operation: host.RemoteOperation{state: 'failed', error: 'executor_warmup_failed'}},
 			message: '执行器初始化失败。请修复配置、发布后重试。'}
 		rows := remote_instance_summary(app, 700, 0)
-		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, rows))!
+		ui.validate_element_tree(ui.screen(workbench_colors.paper, rows))!
 		title := failure_test_element(rows, 'remote_state_summary_title')!
 		assert title.text == '重启失败 · 需修复配置'
 		assert title.text_style.color == workbench_colors.danger
@@ -954,7 +954,7 @@ fn test_remote_runtime_selection_is_explicit_and_does_not_rebind_instances() ! {
 	assert app.selected_server_runtime() == 'legacy'
 	app.server_runtime_selection = 'missing'
 	assert app.selected_server_runtime() == ''
-	for width in [360.0, 700.0] { ui2.validate_element_tree(ui2.screen(workbench_colors.paper, runtime_remote_view(app, width)))! }
+	for width in [360.0, 700.0] { ui.validate_element_tree(ui.screen(workbench_colors.paper, runtime_remote_view(app, width)))! }
 }
 
 fn test_runtime_upgrade_controls_and_recovery_states() ! {
@@ -981,7 +981,7 @@ fn test_runtime_upgrade_controls_and_recovery_states() ! {
  for phase in ['completed','rolled_back','rollback_failed'] {
   status := host.RemoteRuntimeUpgrade{...operation,phase:phase,error:if phase == 'rolled_back' { 'new_process_exited' } else { '' }}
   app.server_snapshot = host.ServerSnapshot{...app.server_snapshot,upgrades:[status]}
-  for width in [360.0,700.0] { ui2.validate_element_tree(ui2.screen(workbench_colors.paper,runtime_remote_view(app,width)))! }
+  for width in [360.0,700.0] { ui.validate_element_tree(ui.screen(workbench_colors.paper,runtime_remote_view(app,width)))! }
  }
  assert host.upgrade_phase_title(host.RemoteRuntimeUpgrade{phase:'rolled_back'}).contains('原版本已恢复')
  assert host.upgrade_phase_title(host.RemoteRuntimeUpgrade{phase:'rollback_failed'}).contains('需要处理')
@@ -1004,14 +1004,14 @@ fn test_application_deployment_preview_is_bound_to_selected_target_and_status_di
  app.remote_profiles=[host.RemoteProfile{id:app.deployment_remote,server_id:'b'.repeat(24),name:'test instance',ssh_host:'fixture',token:'do-not-render',config_path:'/server/instances/test/vhttpd.toml'}]
  app.server_snapshot=host.ServerSnapshot{connected:true,server_id:'b'.repeat(24),deployment_preview:host.ApplicationDeploymentPreview{id:'c'.repeat(24),config_path:'/server/instances/test/vhttpd.toml',files:[]}}
  for width in [360.0,488.0,708.0] {
-  tree := ui2.screen(workbench_colors.paper,application_deployment_view(app,width))
-  ui2.validate_element_tree(tree)!
+  tree := ui.screen(workbench_colors.paper,application_deployment_view(app,width))
+  ui.validate_element_tree(tree)!
   assert focus_targets(tree).any(it.id=='deploy_commit')
  }
  app.server_snapshot=host.ServerSnapshot{...app.server_snapshot,deployments:[host.ApplicationDeploymentStatus{id:'c'.repeat(24),config_path:'/server/instances/test/vhttpd.toml',phase:'starting'}]}
- assert !focus_targets(ui2.screen(workbench_colors.paper,application_deployment_view(app,488))).any(it.id=='deploy_commit')
+ assert !focus_targets(ui.screen(workbench_colors.paper,application_deployment_view(app,488))).any(it.id=='deploy_commit')
  app.server_snapshot=host.ServerSnapshot{...app.server_snapshot,deployments:[],deployment_preview:host.ApplicationDeploymentPreview{id:'c'.repeat(24),config_path:'/other/instance.toml'}}
- assert !focus_targets(ui2.screen(workbench_colors.paper,application_deployment_view(app,488))).any(it.id=='deploy_commit')
+ assert !focus_targets(ui.screen(workbench_colors.paper,application_deployment_view(app,488))).any(it.id=='deploy_commit')
 }
 
 fn test_stopped_managed_remote_has_start_action_without_admin_connection() ! {
@@ -1030,7 +1030,7 @@ fn test_stopped_managed_remote_has_start_action_without_admin_connection() ! {
  for width in [320.0,700.0] {
   rows := remote_instances_view(app,width)
   assert runtime_test_enabled(rows,'remote_start')!
-  ui2.validate_element_tree(ui2.screen(workbench_colors.paper,rows))!
+  ui.validate_element_tree(ui.screen(workbench_colors.paper,rows))!
  }
  app.handle_remote_event('remote_start')
  command := <-app.server_worker.commands
@@ -1048,12 +1048,12 @@ fn test_stopped_managed_remote_has_start_action_without_admin_connection() ! {
 
 // Native-feel navigation, responsive rows and configuration state regressions.
 fn test_keyboard_reaches_navigation_selectors_and_readonly_content() {
-	root := ui2.screen(workbench_colors.paper, [
-		ui2.view('workbench_sidebar', ui2.rect(0, 0, 200, 500), ui2.BoxStyle{}, [button('project_0', '项目', 0, 0, 180, false, true), button('project_1', '第二个项目', 0, 40, 180, false, true)]),
-		ui2.scroll('form', ui2.rect(220, 0, 500, 500), workbench_colors.paper, [
-			form_select('application', '应用', ['应用'], ui2.rect(0, 20, 200, 36), true),
-			ui2.Element{...workspace_text('connection', 'readonly', 70, 300, 100), readonly: true},
-			ui2.Element{...button('hidden', 'Hidden', 0, 180, 100, false, true), hidden: true},
+	root := ui.screen(workbench_colors.paper, [
+		ui.view('workbench_sidebar', ui.rect(0, 0, 200, 500), ui.BoxStyle{}, [button('project_0', '项目', 0, 0, 180, false, true), button('project_1', '第二个项目', 0, 40, 180, false, true)]),
+		ui.scroll('form', ui.rect(220, 0, 500, 500), workbench_colors.paper, [
+			form_select('application', '应用', ['应用'], ui.rect(0, 20, 200, 36), true),
+			ui.Element{...workspace_text('connection', 'readonly', 70, 300, 100), readonly: true},
+			ui.Element{...button('hidden', 'Hidden', 0, 180, 100, false, true), hidden: true},
 			button('disabled', 'Disabled', 0, 220, 100, false, false),
 			button('back', 'Back', 0, 260, 100, false, true),
 		])])
@@ -1067,14 +1067,14 @@ fn test_keyboard_reaches_navigation_selectors_and_readonly_content() {
 
 fn test_selection_arrows_stay_in_the_current_group_and_never_edit_fields() ! {
 	tabs := workbench_text_layout(workbench_font_layout(workspace_tabs(.environment, 420)!))
-	assert tabs.frame.height == ui2.tab_bar_height(.pill, .medium)
+	assert tabs.frame.height == ui.tab_bar_height(.pill, .medium)
 	tab_targets := all_focus_targets(tabs)
 	assert tab_targets.len == 5
 	assert tab_targets[0].selected
 	assert tab_targets.filter(it.selected).len == 1
 	assert tab_targets.last().frame.x + tab_targets.last().frame.width <= 420
 	environment := tab_targets[0].id
-	targets := all_focus_targets(ui2.screen(workbench_colors.paper, [
+	targets := all_focus_targets(ui.screen(workbench_colors.paper, [
 		tabs,
 		button('project_0', 'One', 0, 160, 90, false, true),
 		button('project_1', 'Two', 0, 200, 90, false, true),
@@ -1088,7 +1088,7 @@ fn test_selection_arrows_stay_in_the_current_group_and_never_edit_fields() ! {
 }
 
 fn test_template_group_keeps_selection_keyboard_access_and_busy_guard() ! {
-	choices := new_template_choices(&Workshop{new_template: 2}, ui2.rect(0, 0, 480, 171))!
+	choices := new_template_choices(&Workshop{new_template: 2}, ui.rect(0, 0, 480, 171))!
 	targets := all_focus_targets(choices)
 	assert targets.map(it.action) == ['new_template_0', 'new_template_1', 'new_template_2']
 	assert focus_targets(choices).map(it.action) == ['new_template_2']
@@ -1101,8 +1101,8 @@ fn test_new_project_uses_equal_step_gaps_and_separates_footer_buttons() ! {
 	for width in [488.0, 708.0] {
 		for creating in [false, true] {
 			rows := new_project_view(&Workshop{new_template: 2, creating: creating}, 0, width)
-			root := ui2.screen(workbench_colors.paper, rows)
-			ui2.validate_element_tree(root)!
+			root := ui.screen(workbench_colors.paper, rows)
+			ui.validate_element_tree(root)!
 			group := rows.filter(it.id == 'new_template_group')[0]
 			step_two := rows.filter(it.id == 'new_name_label')[0]
 			step_three := rows.filter(it.id == 'new_parent_label')[0]
@@ -1126,7 +1126,7 @@ fn test_ssh_auth_choices_keep_existing_actions_and_one_keyboard_stop() ! {
 		} else {
 			['remote_auth_key', 'remote_auth_password']
 		}
-		frame := ui2.rect(0, 0, 320, 36)
+		frame := ui.rect(0, 0, 320, 36)
 		group := ssh_auth_choices(id, frame, 'key', true, actions[0], actions[1])!
 		targets := all_focus_targets(group)
 		assert targets.map(it.action) == actions
@@ -1142,13 +1142,13 @@ fn test_ssh_auth_choices_keep_existing_actions_and_one_keyboard_stop() ! {
 
 fn test_relay_protocol_radio_preserves_actions_and_busy_state() {
 	mut app := Workshop{shared_id: 'fixture', shared_protocol: 'websocket'}
-	root := ui2.screen(workbench_colors.paper, shared_relay_detail(&app, 320))
+	root := ui.screen(workbench_colors.paper, shared_relay_detail(&app, 320))
 	protocols := all_focus_targets(root).filter(it.id.starts_with('shared_protocol_choices:'))
 	assert protocols.map(it.action) == ['shared_protocol_native', 'shared_protocol_websocket']
 	assert protocols[1].selected
 	assert protocols[0].frame.y == protocols[1].frame.y
 	app.shared_testing = true
-	busy := ui2.screen(workbench_colors.paper, shared_relay_detail(&app, 320))
+	busy := ui.screen(workbench_colors.paper, shared_relay_detail(&app, 320))
 	assert all_focus_targets(busy).all(!it.id.starts_with('shared_protocol_choices:'))
 }
 
@@ -1174,14 +1174,14 @@ fn test_log_source_tabs_preserve_scope_and_request_filter() ! {
 
 fn test_runtime_channels_are_one_tab_stop_and_disabled_during_lookup() {
 	mut app := Workshop{runtime_catalog_channel: 'stable'}
-	root := ui2.screen(workbench_colors.paper, runtime_downloads_view(&app, 360))
+	root := ui.screen(workbench_colors.paper, runtime_downloads_view(&app, 360))
 	assert all_focus_targets(root).any(it.action == 'runtime_catalog_load')
 	assert root.children.any(it.id == 'runtime_catalog_empty')
 	channels := all_focus_targets(root).filter(it.id.starts_with('runtime_channel_filter:'))
 	assert channels.map(it.action) == ['runtime_channel_all', 'runtime_channel_stable', 'runtime_channel_development']
 	assert focus_targets(root).filter(it.id.starts_with('runtime_channel_filter:')).map(it.action) == ['runtime_channel_stable']
 	app.runtime_catalog_busy = true
-	busy := ui2.screen(workbench_colors.paper, runtime_downloads_view(&app, 360))
+	busy := ui.screen(workbench_colors.paper, runtime_downloads_view(&app, 360))
 	assert busy.children.all(it.id != 'runtime_catalog_empty')
 	assert all_focus_targets(busy).all(!it.id.starts_with('runtime_channel_filter:'))
 }
@@ -1200,12 +1200,12 @@ fn test_history_list_selection_does_not_compare_or_restore_until_action() ! {
 		}
 	}
 	app.open_version_history()
-	initial := ui2.screen(workbench_colors.paper, version_history_view(app, 488))
+	initial := ui.screen(workbench_colors.paper, version_history_view(app, 488))
 	assert !menu_button_enabled(initial, 'history_restore_latest')
 	handle_event('history_select_previous')
 	assert app.history_after == 'previous' && app.sequence == 0 && !app.show_history_diff && !app.show_rollback
-	root := ui2.screen(workbench_colors.paper, version_history_view(app, 488))
-	ui2.validate_element_tree(root)!
+	root := ui.screen(workbench_colors.paper, version_history_view(app, 488))
+	ui.validate_element_tree(root)!
 	assert focus_targets(root).filter(it.id.starts_with('history_select_')).map(it.action) == ['history_select_previous']
 	assert menu_button_enabled(root, 'history_restore_previous')
 	handle_event('history_restore_previous')
@@ -1227,7 +1227,7 @@ fn test_field_comparison_keeps_redacted_changes_and_sources_in_both_panes() ! {
 	for width in [488.0, 708.0] {
 		panes, end := config_field_comparison('fixture_fields', fields, 'Before', 'After', 30, width)
 		assert panes.len == 2
-		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, panes))!
+		ui.validate_element_tree(ui.screen(workbench_colors.paper, panes))!
 		left := panes[0].children.last().children[0]
 		right := panes[1].children.last().children[0]
 		assert left.readonly && right.readonly
@@ -1253,8 +1253,8 @@ fn test_variable_list_omits_secret_values_and_preserves_selection() ! {
 			app_variables.Entry{name: 'MISSING', secret: true},
 		]
 	}}
-	root := ui2.screen(workbench_colors.paper, application_variables_view(&app, 488))
-	ui2.validate_element_tree(root)!
+	root := ui.screen(workbench_colors.paper, application_variables_view(&app, 488))
+	ui.validate_element_tree(root)!
 	assert focus_targets(root).filter(it.id.starts_with('application_variable_pick_')).map(it.action) == ['application_variable_pick_TOKEN']
 	selector := root.children.filter(it.id == 'application_variable_selector')[0]
 	assert selector.box.bg == workbench_colors.sidebar
@@ -1272,7 +1272,7 @@ fn test_variable_list_omits_secret_values_and_preserves_selection() ! {
 	assert app.variable_editor.value == '' && app.variable_editor.secret
 	for width in [488.0, 720.0] {
 		rows := application_variables_view(&app, width)
-		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, rows))!
+		ui.validate_element_tree(ui.screen(workbench_colors.paper, rows))!
 		assert rows.any(it.id == 'application_variables_subtitle')
 		field := rows.filter(it.id == 'application_variable_value')[0]
 		assert field.text == ''
@@ -1294,7 +1294,7 @@ fn test_long_variable_list_has_a_taller_viewport_and_visible_scroll_hint() ! {
 	} }
 	for width in [488.0, 720.0] {
 		rows := application_variables_view(&app, width)
-		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, rows))!
+		ui.validate_element_tree(ui.screen(workbench_colors.paper, rows))!
 		panel := rows.filter(it.id == 'application_variable_selector')[0]
 		heading := panel.children.filter(it.id == 'application_variables_list_title')[0]
 		hint := panel.children.filter(it.id == 'application_variables_scroll_hint')[0]
@@ -1342,18 +1342,18 @@ fn test_disabling_secret_sends_an_explicit_type_change_without_clearing_the_valu
 fn test_sidebar_reveals_restored_and_appended_environments_without_resetting_manual_scroll() ! {
 	projects := []host.Project{len: 12, init: host.Project{name: 'Environment ${index}', config_path: '/fixture/${index}/vhttpd.toml'}}
 	mut app := Workshop{projects: projects, selected: 8}
-	frame := ui2.rect(0, 0, 218, 204)
+	frame := ui.rect(0, 0, 218, 204)
 	config, identity, index, colors := app.sidebar_environment_list(frame)
 	assert config.state.selected == ['project_8']
 	mut reveal := SidebarEnvironmentReveal{}
 	offset := reveal.next_offset(config, identity, index) or { return error('restored selection was not revealed') }
 	assert offset > 0
-	assert reveal.next_offset(ui2.ListConfig{...config, offset: offset}, identity, index) == none
+	assert reveal.next_offset(ui.ListConfig{...config, offset: offset}, identity, index) == none
 	assert reveal.next_offset(config, identity, index) == none
-	resized := ui2.ListConfig{...config, offset: offset, frame: ui2.rect(0, 0, 218, 160)}
+	resized := ui.ListConfig{...config, offset: offset, frame: ui.rect(0, 0, 218, 160)}
 	assert (reveal.next_offset(resized, identity, index) or { return error('resized viewport hid the selected row') }) > offset
 
-	tree := workbench_list_rows(ui2.list(config)!, config.id, colors, '')
+	tree := workbench_list_rows(ui.list(config)!, config.id, colors, '')
 	targets := all_focus_targets(tree)
 	assert targets.len == projects.len
 	assert focus_targets(tree).map(it.action) == ['project_8']
@@ -1362,7 +1362,7 @@ fn test_sidebar_reveals_restored_and_appended_environments_without_resetting_man
 	app.projects << host.Project{name: 'Appended', config_path: '/fixture/appended.toml'}
 	app.selected = app.projects.len - 1
 	next, next_identity, next_index, _ := app.sidebar_environment_list(frame)
-	assert (reveal.next_offset(ui2.ListConfig{...next, offset: offset}, next_identity, next_index) or { return error('new selection was not revealed') }) > offset
+	assert (reveal.next_offset(ui.ListConfig{...next, offset: offset}, next_identity, next_index) or { return error('new selection was not revealed') }) > offset
 }
 
 fn test_sidebar_remote_list_preserves_current_host_filter_and_actions() ! {
@@ -1375,10 +1375,10 @@ fn test_sidebar_remote_list_preserves_current_host_filter_and_actions() ! {
 			host.RemoteProfile{id: 'instance-c', server_id: 'server-b', name: 'Different server'},
 		]
 	}
-	config, identity, index, colors := app.sidebar_environment_list(ui2.rect(0, 0, 218, 204))
+	config, identity, index, colors := app.sidebar_environment_list(ui.rect(0, 0, 218, 204))
 	assert index == 1 && identity == 'server-a/instance-b'
 	assert config.items.map(it.title) == ['First', 'Second']
-	tree := workbench_list_rows(ui2.list(config)!, config.id, colors, '')
+	tree := workbench_list_rows(ui.list(config)!, config.id, colors, '')
 	assert focus_targets(tree).map(it.action) == ['remote_select_instance-b']
 }
 
@@ -1392,16 +1392,16 @@ fn test_server_and_runtime_host_lists_keep_selection_and_existing_actions() ! {
 		]
 	}
 	for width in [488.0, 708.0] {
-		servers := ui2.screen(workbench_colors.paper, remote_servers_view(&app, width))
-		ui2.validate_element_tree(servers)!
+		servers := ui.screen(workbench_colors.paper, remote_servers_view(&app, width))
+		ui.validate_element_tree(servers)!
 		assert focus_targets(servers).filter(it.action.starts_with('server_select_')).map(it.action) == ['server_select_second']
-		runtimes := ui2.screen(workbench_colors.paper, runtime_settings_view(&app, width))
-		ui2.validate_element_tree(runtimes)!
+		runtimes := ui.screen(workbench_colors.paper, runtime_settings_view(&app, width))
+		ui.validate_element_tree(runtimes)!
 		assert all_focus_targets(runtimes).filter(it.action.starts_with('runtime_target_')).map(it.action) == ['runtime_target_', 'runtime_target_first', 'runtime_target_second']
 		assert focus_targets(runtimes).filter(it.action.starts_with('runtime_target_')).map(it.action) == ['runtime_target_second']
 	}
 	app.server_busy = true
-	busy := ui2.screen(workbench_colors.paper, remote_servers_view(&app, 488))
+	busy := ui.screen(workbench_colors.paper, remote_servers_view(&app, 488))
 	assert all_focus_targets(busy).all(!it.action.starts_with('server_select_'))
 }
 
@@ -1411,12 +1411,12 @@ fn test_shared_status_components_keep_tone_and_accessible_text() ! {
 		workbench_appearance_mode = previous_mode
 		apply_workbench_appearance()
 	}
-	for mode in [ui2.ComponentThemeMode.light, .dark] {
+	for mode in [ui.ComponentThemeMode.light, .dark] {
 		workbench_appearance_mode = mode
 		apply_workbench_appearance()
 		for tone in ['info', 'warning', 'danger', 'good'] {
 			alert := state_notice('fixture_notice', 'Status', 'Check the host name.',
-				ui2.rect(0, 0, 360, 80), tone)
+				ui.rect(0, 0, 360, 80), tone)
 			assert alert.accessibility_role == 'alert'
 			assert alert.accessibility_label.contains('Check the host name.')
 			assert alert.children[1].text_style.color == workbench_colors.muted
@@ -1431,10 +1431,35 @@ fn test_shared_status_components_keep_tone_and_accessible_text() ! {
 	}
 }
 
+fn test_sidebar_running_status_emphasizes_light_theme_only() ! {
+	previous_mode := workbench_appearance_mode
+	defer {
+		workbench_appearance_mode = previous_mode
+		apply_workbench_appearance()
+	}
+	path := '/fixture/running/vhttpd.toml'
+	app := Workshop{
+		projects: [host.Project{name: 'Running', config_path: path},
+			host.Project{name: 'Stopped', config_path: '/fixture/stopped/vhttpd.toml'}]
+		local_processes: {path: host.Phase.running}
+	}
+	for mode in [ui.ComponentThemeMode.light, .dark] {
+		set_workbench_appearance_mode(mode)
+		config, _, _, colors := app.sidebar_environment_list(ui.rect(0, 0, 218, 204))
+		tree := workbench_list_rows(ui.list(config)!, config.id, colors, '')
+		running := failure_test_element([tree], ui.list_row_action(config.id, 'project_0') + '_container')!
+		stopped := failure_test_element([tree], ui.list_row_action(config.id, 'project_1') + '_container')!
+		assert running.children[1].text_style.bold == (mode == .light)
+		assert running.children[1].text_style.color == if mode == .light { u32(0x006b31) } else { workbench_component_theme.success }
+		assert !stopped.children[1].text_style.bold
+		assert stopped.children[1].text_style.color == workbench_colors.muted
+	}
+}
+
 fn test_relay_detail_tabs_follow_connection_scope_and_testing_state() {
 	mut app := Workshop{shared_id: 'fixture', shared_protocol: 'vhttpd', shared_detail_tab: 'history'}
 	for width in [320.0, 520.0] {
-		tabs := all_focus_targets(ui2.screen(workbench_colors.paper, shared_relay_detail(&app, width))).filter(it.id.starts_with('shared_detail_tabs:'))
+		tabs := all_focus_targets(ui.screen(workbench_colors.paper, shared_relay_detail(&app, width))).filter(it.id.starts_with('shared_detail_tabs:'))
 		assert tabs.map(it.action) == ['shared_detail_connection', 'shared_detail_history', 'shared_detail_binding']
 		assert tabs[1].selected
 		assert tabs.last().frame.x + tabs.last().frame.width <= width
@@ -1442,11 +1467,11 @@ fn test_relay_detail_tabs_follow_connection_scope_and_testing_state() {
 	}
 	app.shared_protocol = 'websocket'
 	app.shared_detail_tab = 'binding'
-	tabs := all_focus_targets(ui2.screen(workbench_colors.paper, shared_relay_detail(&app, 320))).filter(it.id.starts_with('shared_detail_tabs:'))
+	tabs := all_focus_targets(ui.screen(workbench_colors.paper, shared_relay_detail(&app, 320))).filter(it.id.starts_with('shared_detail_tabs:'))
 	assert tabs.map(it.action) == ['shared_detail_connection', 'shared_detail_history']
 	assert tabs[0].selected
 	app.shared_testing = true
-	assert all_focus_targets(ui2.screen(workbench_colors.paper, shared_relay_detail(&app, 320))).all(!it.id.starts_with('shared_detail_tabs:'))
+	assert all_focus_targets(ui.screen(workbench_colors.paper, shared_relay_detail(&app, 320))).all(!it.id.starts_with('shared_detail_tabs:'))
 }
 
 fn test_saved_relay_actions_follow_form_fields_in_layout_and_tab_order() ! {
@@ -1456,8 +1481,8 @@ fn test_saved_relay_actions_follow_form_fields_in_layout_and_tab_order() ! {
 		shared_name: relay.name, shared_url: relay.url, shared_remote_id: relay.relay_id, shared_detail_tab: 'connection'}
 	for width in [280.0, 520.0] {
 		rows := shared_relay_detail(&app, width)
-		root := ui2.screen(workbench_colors.paper, rows)
-		ui2.validate_element_tree(root)!
+		root := ui.screen(workbench_colors.paper, rows)
+		ui.validate_element_tree(root)!
 		hint := failure_test_element(rows, 'shared_auth_hint')!
 		for action in ['shared_save', 'shared_test', 'shared_delete'] {
 			control := failure_test_element(rows, action + '_container')!
@@ -1497,7 +1522,7 @@ fn test_buttons_measure_single_line_titles_wrap_rows_and_keep_trailing_header_ac
 		for _, path in load_workbench_fonts(os.join_path(@VMODROOT, 'desktop/bin/vhttpd-workbench.app/Contents/Resources/fonts'))! { register_workbench_font(path)! }
 	}
 	for width in [320.0, 488.0, 708.0] {
-		root := ui2.view('form', ui2.rect(0, 0, width, 180), ui2.BoxStyle{}, [
+		root := ui.view('form', ui.rect(0, 0, width, 180), ui.BoxStyle{}, [
 			label('heading', '服务器', 0, 0, width - 120, 24, workbench_colors.ink),
 			button('back', '返回运行环境', width - 100, 0, 100, false, true),
 			button('restart', '重启并检查整个项目生效', 0, 60, 150, true, true),
@@ -1517,7 +1542,7 @@ fn test_buttons_measure_single_line_titles_wrap_rows_and_keep_trailing_header_ac
 		assert layout.children[4].frame.y >= second.frame.y + second.frame.height
 		assert second.children.last().enabled == false
 		assert first.children.last().frame.width == first.frame.width
-		ui2.validate_element_tree(layout)!
+		ui.validate_element_tree(layout)!
 	}
 }
 
@@ -1530,11 +1555,11 @@ fn test_arrowing_runtime_list_never_stops_the_running_process() {
 			projects: [host.Project{name: 'A', config_path: '/fixture/a.toml'}, host.Project{name: 'B', config_path: '/fixture/b.toml'}]
 			selected: 0
 			snapshot: host.Snapshot{phase: .running, pid: 123, project: '/fixture/a.toml'}
-			keyboard_navigation_focus: ui2.list_row_action(sidebar_environments_id, 'project_0')
+			keyboard_navigation_focus: ui.list_row_action(sidebar_environments_id, 'project_0')
 		}
 	}
-	workbench_physical_key(ui2.KeyEvent{code: .down})
-	assert app.keyboard_navigation_focus == ui2.list_row_action(sidebar_environments_id, 'project_1')
+	workbench_physical_key(ui.KeyEvent{code: .down})
+	assert app.keyboard_navigation_focus == ui.list_row_action(sidebar_environments_id, 'project_1')
 	assert app.selected == 0 && app.snapshot.pid == 123 && app.snapshot.phase == .running
 	assert app.sequence == 0
 	select {
@@ -1559,7 +1584,7 @@ fn test_selecting_another_local_environment_only_selects_its_manager() {
 		_ := <-app.worker.commands { assert false, 'switch dispatched an extra command' }
 		else {}
 	}
-	config, _, _, _ := app.sidebar_environment_list(ui2.rect(0, 0, 220, 300))
+	config, _, _, _ := app.sidebar_environment_list(ui.rect(0, 0, 220, 300))
 	assert config.items[0].description.contains(ui_text('运行中'))
 	assert !app.can_change_default_runtime()
 }
@@ -1569,7 +1594,7 @@ fn test_standalone_trailing_button_grows_left_and_preserves_full_title() ! {
 		for _, path in load_workbench_fonts(os.join_path(@VMODROOT, 'desktop/bin/vhttpd-workbench.app/Contents/Resources/fonts'))! { register_workbench_font(path)! }
 	}
 	for width in [320.0, 488.0, 583.0, 708.0] {
-		root := ui2.view('remote_page', ui2.rect(0, 0, width, 150), ui2.BoxStyle{}, [
+		root := ui.view('remote_page', ui.rect(0, 0, width, 150), ui.BoxStyle{}, [
 			label('heading', '远端运行环境', 0, 0, width - 120, 24, workbench_colors.ink),
 			button('back', '运行环境概览', width - 100, 8, 100, false, true),
 			label('hint', 'Following content', 0, 62, width, 12, workbench_colors.muted),
@@ -1582,7 +1607,7 @@ fn test_standalone_trailing_button_grows_left_and_preserves_full_title() ! {
 		assert back.children.last().frame.width == back.frame.width
 		assert back.frame.x >= 0
 	}
-	root := ui2.view('actions', ui2.rect(0, 0, 488, 100), ui2.BoxStyle{}, [
+	root := ui.view('actions', ui.rect(0, 0, 488, 100), ui.BoxStyle{}, [
 		button('save', '保存', 0, 0, 75, false, true),
 		button('connect', '保存并连接', 324, 0, 164, true, true),
 	])
@@ -1595,7 +1620,7 @@ fn test_cjk_wrapping_does_not_orphan_closing_punctuation() ! {
 	$if macos {
 		for _, path in load_workbench_fonts(os.join_path(@VMODROOT, 'desktop/bin/vhttpd-workbench.app/Contents/Resources/fonts'))! { register_workbench_font(path)! }
 	}
-	style := ui2.TextStyle{size: 14, font_family: workbench_ui_font}
+	style := ui.TextStyle{size: 14, font_family: workbench_ui_font}
 	for punctuation in ['。', '，', '）', '】'] {
 		source := '实例实例实例实例' + punctuation
 		width := math.max(workbench_label_width('实例', style),

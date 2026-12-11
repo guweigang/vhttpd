@@ -2,16 +2,16 @@ module main
 
 import os
 import host
-import ui2
+import ui
 
-fn config_status_view(app &Workshop, x f64, y f64, width f64) ui2.Element {
+fn config_status_view(app &Workshop, x f64, y f64, width f64) ui.Element {
 	path := app.projects[app.selected].config_path
 	status := app.config_statuses[path] or { host.ConfigStatus{} }
 	running := app.snapshot.phase == .running
 	title, detail, tone := config_status_copy(app.snapshot, status)
 	bg, color := state_colors(tone)
-	return ui2.view('config_status_card', ui2.rect(x, y, width, 81), ui2.BoxStyle{bg: bg, radius: 8, border_color: color, border_left: 3}, [
-		ui2.label('config_effectiveness', title, ui2.rect(16, 8, width - 236, 20), ui2.TextStyle{size: 13, bold: true, color: color}),
+	return ui.view('config_status_card', ui.rect(x, y, width, 81), ui.BoxStyle{bg: bg, radius: 8, border_color: color, border_left: 3}, [
+		ui.label('config_effectiveness', title, ui.rect(16, 8, width - 236, 20), ui.TextStyle{size: 13, bold: true, color: color}),
 		label('config_changes', detail, 16, 31, width - 236, 11, workbench_colors.muted),
 		label('config_checked', if running && status.checked_at != '' { ui_text('整项目检查 ${status.checked_at} · 每 2 秒刷新') } else { ui_text('仅检查工作台拥有的实例') }, 12, 53, width - 24, 10, workbench_colors.muted),
 		button(if status.recovery_available && !status.pending && status.state != .unavailable { 'history_open' } else { 'config_diff' }, if status.recovery_available && !status.pending && status.state != .unavailable { ui_text('版本历史') } else { ui_text('差异详情') }, width - 208, 9, 94, false, app.local_command_enabled(if status.recovery_available && !status.pending && status.state != .unavailable { 'history_open' } else { 'config_diff' })),
@@ -55,11 +55,11 @@ fn (mut app Workshop) open_config_diff_source(index int) {
 	}
 }
 
-fn config_diff_view(app &Workshop, width f64) []ui2.Element {
+fn config_diff_view(app &Workshop, width f64) []ui.Element {
 	project := app.projects[app.selected]
 	status := app.config_statuses[project.config_path] or { host.ConfigStatus{} }
 	mut rows := [
-		workbench_child_breadcrumb('diff_breadcrumb', ui2.rect(0, 25, width, 32), project.name, 'config_diff_close', ui_text('配置差异')),
+		workbench_child_breadcrumb('diff_breadcrumb', ui.rect(0, 25, width, 32), project.name, 'config_diff_close', ui_text('配置差异')),
 		label('diff_title', if app.snapshot.phase != .running { ui_text('已生效版本 · 恢复与差异') } else if status.state == .unavailable { ui_text('配置检查失败 · 差异详情') } else if status.pending { ui_text('待生效配置 · 差异详情') } else { ui_text('配置已生效 · 差异详情') }, 0, 65, width, 24, workbench_colors.ink),
 		back_button('config_diff_close', ui_text('返回工作台'), 0, 108, 104, true),
 		button('check_config', ui_text('重新检查'), 116, 108, 94, false, app.snapshot.phase == .running),
@@ -72,8 +72,8 @@ fn config_diff_view(app &Workshop, width f64) []ui2.Element {
 		ui_text('受影响 Relay：') + if status.relays.len > 0 { status.relays.join(', ') } else { ui_text('无') },
 		ui_text('受影响 Pipeline：') + if status.pipelines.len > 0 { status.pipelines.join(', ') } else { ui_text('无') },
 		ui_text('文件与上次确认已生效的版本比较。')]
-	body := ui2.text_area('diff_summary', lines.join('\n'), ui2.rect(0, 159, width, 132), ui2.BoxStyle{bg: workbench_colors.sidebar, radius: 6}, ui2.TextStyle{size: 11, color: workbench_colors.ink, font_family: workbench_detail_font()})
-	rows << ui2.Element{...body, readonly: true}
+	body := ui.text_area('diff_summary', lines.join('\n'), ui.rect(0, 159, width, 132), ui.BoxStyle{bg: workbench_colors.sidebar, radius: 6}, ui.TextStyle{size: 11, color: workbench_colors.ink, font_family: workbench_detail_font()})
+	rows << ui.Element{...body, readonly: true}
 	mut y := 311.0
 	if status.pending {
 		rows << label('diff_fields_title', ui_text('Relay / Pipeline 字段变化'), 0, y, width, 16, workbench_colors.ink)

@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 fn test_unknown_inventory_never_displays_zero_installed_apps() ! {
 	app := Workshop{ projects: [host.Project{ name: 'fixture' }] }
@@ -21,10 +21,10 @@ fn test_offline_inventory_remains_selectable_and_labels_its_source() ! {
 	assert inventory_test_element(rows, 'workspace_application_alpha')!.enabled
 	assert inventory_test_element(rows, 'workspace_application_beta')!.enabled
 	assert inventory_test_element(rows, 'workspace_application_details')!.text.contains('本地配置；运行状态未确认')
-	ui2.validate_element_tree(ui2.screen(workbench_colors.paper, rows))!
+	ui.validate_element_tree(ui.screen(workbench_colors.paper, rows))!
 }
 
-fn inventory_test_element(elements []ui2.Element, id string) !ui2.Element {
+fn inventory_test_element(elements []ui.Element, id string) !ui.Element {
 	for element in elements {
 		if element.id == id { return element }
 		found := inventory_test_element(element.children, id) or { continue }

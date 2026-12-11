@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 fn fixture_workspace() host.RuntimeWorkspace {
 	return host.RuntimeWorkspace{
@@ -26,8 +26,8 @@ fn test_remote_workspace_breadcrumb_round_trip_preserves_instance_tab_and_sessio
 	app.workspace_log_application = 'paseo'
 	app.workspace_application = 'paseo'
 	assert !app.server_page_selected()
-	root := ui2.screen(workbench_colors.paper, runtime_workspace_view(mut app, 488, 740))
-	ui2.validate_element_tree(root)!
+	root := ui.screen(workbench_colors.paper, runtime_workspace_view(mut app, 488, 740))
+	ui.validate_element_tree(root)!
 	trail := root.children.filter(it.id == 'workspace_breadcrumb')[0]
 	assert trail.children[0].text == 'bullsoft'
 	assert trail.children.last().text == 'bodytest'
@@ -60,9 +60,9 @@ fn test_remote_connection_dialog_cancel_restores_the_previous_instance() ! {
 	assert !remote_instances_view(&app, 488).any(it.id == 'remote_close_container')
 	assert app.handle_remote_event('remote_edit')
 	assert app.remote_connection_edit_active()
-	modal := remote_connection_edit_view(&app, ui2.rect(0, 0, 760, 660))!
-	modal_root := ui2.screen(workbench_colors.paper, [button('new', '+ 新建', 0, 0, 80, false, true), modal])
-	ui2.validate_element_tree(modal_root)!
+	modal := remote_connection_edit_view(&app, ui.rect(0, 0, 760, 660))!
+	modal_root := ui.screen(workbench_colors.paper, [button('new', '+ 新建', 0, 0, 80, false, true), modal])
+	ui.validate_element_tree(modal_root)!
 	items := focus_targets(modal_root)
 	assert items.any(it.id == 'remote_admin_port')
 	assert items.any(it.id == 'remote_save')
@@ -103,7 +103,7 @@ fn test_remote_instance_edit_button_opens_the_same_dialog_in_both_connection_sta
 		edit := all_focus_targets(page).filter(it.id == 'remote_edit')[0]
 		handle_event(edit.action)
 		root := build_window_tree()
-		ui2.validate_element_tree(root)!
+		ui.validate_element_tree(root)!
 		assert root.children.any(it.id == page_id)
 		assert root.children.last().id == remote_connection_edit_modal_id
 		ids := all_focus_targets(root).map(it.id)
@@ -130,8 +130,8 @@ fn test_application_master_detail_keeps_both_selector_and_detail_visible() ! {
 		for width in [488.0,708.0] {
 			for id in ['bodytest','paseo'] {
 				assert app.handle_workspace_event('workspace_application_'+id)
-				root := ui2.screen(workbench_colors.paper,runtime_workspace_view(mut app,width,740))
-				ui2.validate_element_tree(root)!
+				root := ui.screen(workbench_colors.paper,runtime_workspace_view(mut app,width,740))
+				ui.validate_element_tree(root)!
 				selector := root.children.filter(it.id=='workspace_app_selector')[0]
 				detail := root.children.filter(it.id=='workspace_app_detail')[0]
 				assert selector.frame.x+selector.frame.width < detail.frame.x
@@ -185,7 +185,7 @@ fn test_workspace_application_navigation_never_changes_process_owner() ! {
 	assert app.workspace_application == 'paseo'
 	assert app.snapshot.pid == 123 && app.selected == 0 && app.sequence == 0
 	rows := runtime_workspace_view(mut app, 560, 740)
-	root := ui2.screen(workbench_colors.paper, rows)
+	root := ui.screen(workbench_colors.paper, rows)
 	for action in ['start', 'stop', 'restart', 'remote_restart'] {
 		assert !workspace_has_action(root, action)
 	}
@@ -207,8 +207,8 @@ fn test_workspace_pages_validate_local_and_remote_multiapp_trees() ! {
 		for page in [WorkspacePage.environment, .applications, .relay, .configuration, .logs, .variables] {
 			app.workspace_page = page
 			for width in [488.0, 708.0] {
-				root := ui2.screen(workbench_colors.paper, runtime_workspace_view(mut app, width, 740))
-				ui2.validate_element_tree(root)!
+				root := ui.screen(workbench_colors.paper, runtime_workspace_view(mut app, width, 740))
+				ui.validate_element_tree(root)!
 			}
 		}
 	}
@@ -249,7 +249,7 @@ fn test_cancelled_environment_restart_never_dispatches_stop() {
 	}
 }
 
-fn workspace_has_action(element ui2.Element, action string) bool {
+fn workspace_has_action(element ui.Element, action string) bool {
 	if element.id == action { return true }
 	return element.children.any(workspace_has_action(it, action))
 }
@@ -362,7 +362,7 @@ fn test_every_workspace_page_validates_with_sidebar_in_both_locations() ! {
 		}
 		for page in [WorkspacePage.environment, .applications, .relay, .configuration, .logs, .variables] {
 			app.workspace_page = page
-			ui2.validate_element_tree(build_window())!
+			ui.validate_element_tree(build_window())!
 		}
 		app.workspace_page = .relay
 		assert app.handle_workspace_event('workspace_relay_library')

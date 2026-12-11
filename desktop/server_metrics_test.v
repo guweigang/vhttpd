@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 fn test_server_status_requires_current_session_and_stops_sampling_when_closed() ! {
 	server := host.RemoteServer{ id: 'server', name: 'Fixture', ssh_host: 'linux.example' }
@@ -38,7 +38,7 @@ fn test_server_status_requires_current_session_and_stops_sampling_when_closed() 
 		app.server_snapshot = host.ServerSnapshot{ ...app.server_snapshot, platform: platform }
 		assert server_detail_view(&app, 340).any(it.id == 'server_metrics_open_container')
 	}
-	assert menu_button_enabled(ui2.screen(workbench_colors.paper, server_detail_view(&app, 340)), 'server_metrics_open')
+	assert menu_button_enabled(ui.screen(workbench_colors.paper, server_detail_view(&app, 340)), 'server_metrics_open')
 	assert app.handle_server_monitor_event('server_metrics_open')
 	command := <-app.server_worker.commands
 	assert command.action == .metrics && command.metrics_session == '/tmp/fixture'
@@ -52,8 +52,8 @@ fn test_server_status_requires_current_session_and_stops_sampling_when_closed() 
 			}
 		}]
 		for width in [620.0, 980.0] {
-			root := ui2.screen(workbench_colors.paper, [server_monitor_view(&app, ui2.rect(0, 0, width, 680))!])
-			ui2.validate_element_tree(root)!
+			root := ui.screen(workbench_colors.paper, [server_monitor_view(&app, ui.rect(0, 0, width, 680))!])
+			ui.validate_element_tree(root)!
 			assert all_focus_targets(root).any(it.id == 'server_metrics_close')
 			chart_id := if disk { 'server_metrics_io_chart' } else { 'server_metrics_net_chart' }
 			assert server_monitor_chart(app.server_monitor, 500).id == chart_id
@@ -127,7 +127,7 @@ fn test_monitor_chart_keeps_ui2_label_geometry_and_one_rate_unit() ! {
 			}]}
 			chart := server_monitor_chart(monitor, 360)
 			laid_out := workbench_text_layout(workbench_font_layout(chart))
-			ui2.validate_element_tree(laid_out)!
+			ui.validate_element_tree(laid_out)!
 			assert laid_out.children.last().text == 'KiB/s'
 			assert chart_label_signature(laid_out) == chart_label_signature(chart)
 			assert chart_label_signature(laid_out).any(it.starts_with('22:28:54|'))
@@ -135,7 +135,7 @@ fn test_monitor_chart_keeps_ui2_label_geometry_and_one_rate_unit() ! {
 	}
 }
 
-fn chart_label_signature(element ui2.Element) []string {
+fn chart_label_signature(element ui.Element) []string {
 	mut signature := []string{}
 	if element.kind == .label {
 		assert !element.text.contains('\n')
@@ -151,12 +151,12 @@ fn test_shared_modal_visually_separates_surface_from_background() ! {
 		workbench_appearance_mode = previous_mode
 		apply_workbench_appearance()
 	}
-	for mode in [ui2.ComponentThemeMode.light, .dark] {
+	for mode in [ui.ComponentThemeMode.light, .dark] {
 		workbench_appearance_mode = mode
 		apply_workbench_appearance()
-		modal := connection_dialog('fixture', 'close', 'Dialog', ui2.rect(0, 0, 800, 680),
+		modal := connection_dialog('fixture', 'close', 'Dialog', ui.rect(0, 0, 800, 680),
 			[label('fixture_body_text', 'Server status', 0, 0, 200, 12, workbench_colors.ink)])!
-		ui2.validate_element_tree(ui2.screen(workbench_colors.paper, [modal]))!
+		ui.validate_element_tree(ui.screen(workbench_colors.paper, [modal]))!
 		assert modal.children[0].box.opacity == if mode == .dark { 0.62 } else { 0.44 }
 		surface := modal.children[1].box
 		assert surface.opacity == 1 && surface.bg == workbench_colors.paper

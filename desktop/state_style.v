@@ -1,6 +1,6 @@
 module main
 
-import ui2
+import ui
 
 fn state_colors(tone string) (u32, u32) {
 	return match tone {
@@ -21,8 +21,8 @@ fn mix_workbench_color(base u32, tint u32, percent u32) u32 {
 	return color
 }
 
-fn workbench_loading(id string, stage string, frame ui2.Rect, background u32) !ui2.Element {
-	return ui2.loading_spinner(ui2.LoadingSpinnerConfig{
+fn workbench_loading(id string, stage string, frame ui.Rect, background u32) !ui.Element {
+	return ui.loading_spinner(ui.LoadingSpinnerConfig{
 		id: id
 		frame: frame
 		kind: .dots
@@ -34,7 +34,7 @@ fn workbench_loading(id string, stage string, frame ui2.Rect, background u32) !u
 	})
 }
 
-fn state_notice(id string, title string, detail string, frame ui2.Rect, tone string, loading ...bool) ui2.Element {
+fn state_notice(id string, title string, detail string, frame ui.Rect, tone string, loading ...bool) ui.Element {
 	tinted_bg, tint := state_colors(tone)
 	semantic := tone in ['warning', 'danger', 'good']
 	bg := if semantic {
@@ -44,13 +44,13 @@ fn state_notice(id string, title string, detail string, frame ui2.Rect, tone str
 	}
 	border := if semantic { mix_workbench_color(bg, tint, 22) } else { workbench_colors.line }
 	ink := if semantic { tint } else { workbench_colors.ink }
-	alert := ui2.inline_alert(ui2.InlineAlertConfig{
+	alert := ui.inline_alert(ui.InlineAlertConfig{
 		id: id
 		frame: frame
 		title: ui_text(title)
 		description: ui_text(detail)
 		size: .small
-		theme: ui2.ComponentTheme{
+		theme: ui.ComponentTheme{
 			...workbench_component_theme
 			background: bg
 			primary: border
@@ -58,21 +58,21 @@ fn state_notice(id string, title string, detail string, frame ui2.Rect, tone str
 			muted_foreground: workbench_colors.muted
 		}
 	}) or { return label(id, title + ' · ' + detail, frame.x, frame.y, frame.width, 12, ink) }
-	mut children := []ui2.Element{cap: alert.children.len}
+	mut children := []ui.Element{cap: alert.children.len}
 	for i, child in alert.children {
 		part := if i == 0 && title != '' { 'title' } else { 'detail' }
-		children << ui2.Element{...child, id: id + '_' + part}
+		children << ui.Element{...child, id: id + '_' + part}
 	}
 	if loading.len > 0 && loading[0] {
 		if spinner := workbench_loading(id + '_loading', if detail == '' { title } else { detail },
-			ui2.rect(frame.width - 34, 12, 20, 20), bg) {
+			ui.rect(frame.width - 34, 12, 20, 20), bg) {
 			if title != '' && children.len > 0 {
 				header := children[0]
-				children[0] = ui2.Element{...header, frame: ui2.rect(header.frame.x, header.frame.y,
+				children[0] = ui.Element{...header, frame: ui.rect(header.frame.x, header.frame.y,
 					frame.width - header.frame.x - 44, header.frame.height)}
 			}
 			children << spinner
 		}
 	}
-	return ui2.Element{...alert, children: children}
+	return ui.Element{...alert, children: children}
 }

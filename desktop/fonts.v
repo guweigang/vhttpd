@@ -1,7 +1,7 @@
 module main
 
 import os
-import ui2
+import ui
 
 const workbench_ui_font = 'Sarasa Term SC'
 const workbench_mono_font = workbench_ui_font
@@ -32,15 +32,15 @@ fn configure_workbench_fonts() ! {
 	}
 	$if linux {
 		// The custom renderer reads the same packaged faces directly.
-		os.setenv('UI2_FONT', workbench_regular_font_path, true)
-		os.setenv('UI2_FONT_BOLD', workbench_bold_font_path, true)
+		os.setenv('UI_FONT', workbench_regular_font_path, true)
+		os.setenv('UI_FONT_BOLD', workbench_bold_font_path, true)
 	}
 }
 
-fn workbench_font_layout(element ui2.Element) ui2.Element {
-	// ui2 measures the plot labels with its own typography when placing them.
+fn workbench_font_layout(element ui.Element) ui.Element {
+	// ui measures the plot labels with its own typography when placing them.
 	if server_metrics_plot(element.id) { return element }
-	mut children := []ui2.Element{cap: element.children.len}
+	mut children := []ui.Element{cap: element.children.len}
 	for child in element.children { children << workbench_font_layout(child) }
 	mut family := if element.text_style.font_family in ['Menlo', 'Consolas', 'monospace', 'mono',
 		'Roboto Mono', '', 'Microsoft YaHei UI', 'Segoe UI', workbench_ui_font] {
@@ -64,5 +64,5 @@ fn workbench_font_layout(element ui2.Element) ui2.Element {
 	} else {
 		element.text_style.size
 	}
-	return ui2.Element{ ...element, children: children, text_style: ui2.TextStyle{ ...element.text_style, size: size, font_family: family } }
+	return ui.Element{ ...element, children: children, text_style: ui.TextStyle{ ...element.text_style, size: size, font_family: family } }
 }

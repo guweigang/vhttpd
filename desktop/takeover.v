@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 fn (mut app Workshop) handle_takeover_event(event string) bool {
 	if !event.starts_with('takeover_') { return false }
@@ -73,17 +73,17 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 		'takeover_monitor_back' { app.show_relay_monitor = false }
 		'takeover_relay' {
 			if !app.snapshot.takeover_status.active && app.snapshot.takeover_status.local_in_flight == 0 {
-				app.takeover_relay = ui2.text(event)
+				app.takeover_relay = ui.text(event)
 			}
 		}
-		'takeover_account' { app.takeover_account = ui2.text(event) }
+		'takeover_account' { app.takeover_account = ui.text(event) }
 		'takeover_binding' {
 			if app.snapshot.takeover_status.active || app.snapshot.takeover_status.local_in_flight > 0 {
 				return true
 			}
 			app.takeover_binding_id = ''
 			for target in app.takeover_targets() {
-				if target.label == ui2.text(event) {
+				if target.label == ui.text(event) {
 					if app.takeover_binding_id != target.key() {
 						app.takeover_account = ''
 					}
@@ -140,7 +140,7 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 	return true
 }
 
-fn takeover_view(app &Workshop, width f64) []ui2.Element {
+fn takeover_view(app &Workshop, width f64) []ui.Element {
 	status := if app.snapshot.takeover_relay_id == app.takeover_relay.trim_space() {
 		app.snapshot.takeover_status
 	} else {
@@ -157,7 +157,7 @@ fn takeover_view(app &Workshop, width f64) []ui2.Element {
 	mut elements := [
 		label('takeover_title', '远端调试 / 本地接管', 0, 26, width - 120, 24, workbench_colors.ink),
 		back_button('takeover_close', '返回应用', width - 100, 26, 100, !busy),
-		ui2.label('takeover_intro', '只接管当前应用中指定账号的请求；其他应用继续远端执行。本地运行环境仍共用进程，启动会运行其中全部应用。', ui2.rect(0, 82, width, 48), ui2.TextStyle{ size: 12, color: workbench_colors.muted, lines: 2 }),
+		ui.label('takeover_intro', '只接管当前应用中指定账号的请求；其他应用继续远端执行。本地运行环境仍共用进程，启动会运行其中全部应用。', ui.rect(0, 82, width, 48), ui.TextStyle{ size: 12, color: workbench_colors.muted, lines: 2 }),
 		state_notice('takeover_state', if busy { '正在准备本地接管' } else if !ready {
 			'本地运行环境未启动'
 		} else if !status.known {
@@ -184,7 +184,7 @@ fn takeover_view(app &Workshop, width f64) []ui2.Element {
 			} else {
 				''
 			} + ui_text('上次检查 ') + status.checked_at
-		}, ui2.rect(0, 148, width, 96), if app.notice != '' || (status.active && !owned) {
+		}, ui.rect(0, 148, width, 96), if app.notice != '' || (status.active && !owned) {
 			'warning'
 		} else if status.known && status.active {
 			'good'
@@ -196,7 +196,7 @@ fn takeover_view(app &Workshop, width f64) []ui2.Element {
 		button('takeover_status', '检查连接', width - 140, 294, 140, false, ready && !busy && app.takeover_relay != ''),
 		label('takeover_account_label', '账号标识', 0, 438, width, 12, workbench_colors.ink),
 		input('takeover_account', app.takeover_account, '远端认证确认的用户标识', 0, 462, width, !status.active && !busy),
-		ui2.label('takeover_identity_hint', '两项标识须与应用认证适配器提供的身份一致，仅接管该账号的请求。', ui2.rect(0, 512, width, 42), ui2.TextStyle{ size: 12, color: workbench_colors.muted, lines: 2 }),
+		ui.label('takeover_identity_hint', '两项标识须与应用认证适配器提供的身份一致，仅接管该账号的请求。', ui.rect(0, 512, width, 42), ui.TextStyle{ size: 12, color: workbench_colors.muted, lines: 2 }),
 		button(if status.active { 'takeover_stop' } else { 'takeover_start' }, if status.active {
 			'结束本地接管'
 		} else if busy { '正在准备…' } else {
@@ -207,7 +207,7 @@ fn takeover_view(app &Workshop, width f64) []ui2.Element {
 			can_start
 		}),
 		button('takeover_monitor', '实时日志…', 180, 574, 144, false, ready),
-		ui2.label('takeover_rules', '接管期间会读写远端真实数据库。已转交本地的请求遇到超时或断线会明确失败，不会再次在远端执行。', ui2.rect(0, 632, width, 64), ui2.TextStyle{ size: 12, color: workbench_colors.muted, lines: 3 }),
+		ui.label('takeover_rules', '接管期间会读写远端真实数据库。已转交本地的请求遇到超时或断线会明确失败，不会再次在远端执行。', ui.rect(0, 632, width, 64), ui.TextStyle{ size: 12, color: workbench_colors.muted, lines: 3 }),
 	]
 	open_app_label := if target.open_app_id != '' {
 		ui_text('开放平台应用标识') + ' · ' + target.open_app_id
@@ -222,10 +222,10 @@ fn takeover_view(app &Workshop, width f64) []ui2.Element {
 
 	targets := app.takeover_targets()
 	scope_offset := if targets.len == 1 { 176.0 } else { 272.0 }
-	mut scoped := []ui2.Element{}
+	mut scoped := []ui.Element{}
 	for element in elements {
 		scoped << if element.frame.y >= 148 {
-			ui2.Element{ ...element, frame: ui2.Rect{ ...element.frame, y: element.frame.y + scope_offset } }
+			ui.Element{ ...element, frame: ui.Rect{ ...element.frame, y: element.frame.y + scope_offset } }
 		} else {
 			element
 		}
@@ -242,11 +242,11 @@ fn takeover_view(app &Workshop, width f64) []ui2.Element {
 		ui_text('尚未选择远端安装')
 	}
 
-	scoped << ui2.view('takeover_application_scope', ui2.rect(0, 142, width, 160), ui2.BoxStyle{ bg: workbench_colors.sidebar, radius: 8 }, [
-		ui2.label('takeover_scope_title', ui_text('当前应用 · ') + app.takeover_application_id, ui2.rect(16, 12, width - 32, 24), ui2.TextStyle{ size: 13, bold: true, color: workbench_colors.ink }),
-		ui2.label('takeover_local_scope', ui_text('本地：') + local, ui2.rect(16, 40, width - 32, 36), ui2.TextStyle{ size: 12, color: workbench_colors.ink, lines: 2 }),
+	scoped << ui.view('takeover_application_scope', ui.rect(0, 142, width, 160), ui.BoxStyle{ bg: workbench_colors.sidebar, radius: 8 }, [
+		ui.label('takeover_scope_title', ui_text('当前应用 · ') + app.takeover_application_id, ui.rect(16, 12, width - 32, 24), ui.TextStyle{ size: 13, bold: true, color: workbench_colors.ink }),
+		ui.label('takeover_local_scope', ui_text('本地：') + local, ui.rect(16, 40, width - 32, 36), ui.TextStyle{ size: 12, color: workbench_colors.ink, lines: 2 }),
 		label('takeover_engine_scope', ui_text('执行器：') + application.engines.filter(it.kind == 'vjsx').map(it.id).join(', '), 16, 78, width - 32, 12, workbench_colors.muted),
-		ui2.label('takeover_remote_scope', ui_text('远端：') + remote, ui2.rect(16, 108, width - 32, 42), ui2.TextStyle{ size: 12, color: workbench_colors.ink, lines: 2 }),
+		ui.label('takeover_remote_scope', ui_text('远端：') + remote, ui.rect(16, 108, width - 32, 42), ui.TextStyle{ size: 12, color: workbench_colors.ink, lines: 2 }),
 	])
 	if targets.len == 0 {
 		scoped << state_notice('takeover_binding_missing', '尚未关联当前应用的远端安装',
@@ -257,7 +257,7 @@ fn takeover_view(app &Workshop, width f64) []ui2.Element {
 			} else {
 				'请在远端应用详情中关联同一份源码；这里只显示当前应用 UUID 和执行器匹配的安装。'
 			},
-			ui2.rect(0, 316, width, 82), 'warning')
+			ui.rect(0, 316, width, 82), 'warning')
 	} else if targets.len > 1 {
 		title := if target.binding.installation_id == '' {
 			ui_text('请选择当前应用的远端安装')
@@ -267,15 +267,15 @@ fn takeover_view(app &Workshop, width f64) []ui2.Element {
 		scoped << label('takeover_binding_label', '选择远端安装', 0, 316, width, 12, workbench_colors.muted)
 		mut choices := if target.binding.installation_id == '' { [title] } else { []string{} }
 		choices << targets.map(it.label)
-		scoped << form_select('takeover_binding', title, choices, ui2.rect(0, 340, width, 36), !status.active && !busy && status.local_in_flight == 0)
+		scoped << form_select('takeover_binding', title, choices, ui.rect(0, 340, width, 36), !status.active && !busy && status.local_in_flight == 0)
 	}
 	elements = scoped.clone()
 
 	if !ready && !app.show_database_relay {
-		mut shifted := []ui2.Element{}
+		mut shifted := []ui.Element{}
 		for element in elements {
 			shifted << if element.frame.y >= (148.0 + scope_offset) {
-				ui2.Element{ ...element, frame: ui2.Rect{ ...element.frame, y: element.frame.y + 54 } }
+				ui.Element{ ...element, frame: ui.Rect{ ...element.frame, y: element.frame.y + 54 } }
 			} else {
 				element
 			}
@@ -318,7 +318,7 @@ fn takeover_matches_target(status host.TakeoverStatus, target host.TakeoverAppli
 	return target.binding.installation_id != '' && status.application_id == target.binding.app_id && status.installation_id == target.binding.installation_id
 }
 
-fn database_relay_elements(app &Workshop, target host.TakeoverApplicationTarget, status host.TakeoverStatus, valid bool, busy bool, width f64) []ui2.Element {
+fn database_relay_elements(app &Workshop, target host.TakeoverApplicationTarget, status host.TakeoverStatus, valid bool, busy bool, width f64) []ui.Element {
 	installation := app.snapshot.database_relay_installation
 	opened := installation != ''
 	owned := opened && installation == target.binding.installation_id
@@ -326,7 +326,7 @@ fn database_relay_elements(app &Workshop, target host.TakeoverApplicationTarget,
 	return [
 		label('database_relay_title', '数据库 Relay', 0, 26, width - 120, 24, workbench_colors.ink),
 		back_button('takeover_close', '返回', width - 100, 26, 100, !busy),
-		ui2.label('database_relay_intro', '通过 SSH，把当前应用的 MySQL 绑定到所选远端安装。开启期间可读写远端数据，启停会短暂重启两端运行环境。', ui2.rect(0, 82, width, 54), ui2.TextStyle{size: 12, color: workbench_colors.muted, lines: 3}),
+		ui.label('database_relay_intro', '通过 SSH，把当前应用的 MySQL 绑定到所选远端安装。开启期间可读写远端数据，启停会短暂重启两端运行环境。', ui.rect(0, 82, width, 54), ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 3}),
 		state_notice('database_relay_state', if busy { '正在处理' } else if owned && temporary {
 			'由本地接管管理'
 		} else if owned {
@@ -341,7 +341,7 @@ fn database_relay_elements(app &Workshop, target host.TakeoverApplicationTarget,
 			'请选择打开该连接的应用和远端安装。'
 		} else {
 			'关闭时恢复原本的本地数据库绑定。'
-		}, ui2.rect(0, 148, width, 100), 'info'),
+		}, ui.rect(0, 148, width, 100), 'info'),
 		button(if opened { 'takeover_database_stop' } else { 'takeover_database_start' },
 			if opened { '关闭数据库 Relay' } else { '开启数据库 Relay' }, 0, 264, 184, true,
 			valid && !busy && target.binding.installation_id != '' && if opened {

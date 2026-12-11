@@ -3,7 +3,7 @@ module main
 import app_variables
 import host
 import math
-import ui2
+import ui
 
 struct ApplicationVariableEditor {
 mut:
@@ -108,7 +108,7 @@ fn (mut app Workshop) apply_application_variable(action string) {
 }
 
 fn (mut app Workshop) copy_application_variable_to_clipboard(value string) {
-	app.variable_editor.message = if ui2.set_clipboard_text(value) {
+	app.variable_editor.message = if ui.set_clipboard_text(value) {
 		'已复制到剪贴板。'
 	} else {
 		'无法写入系统剪贴板。'
@@ -181,8 +181,8 @@ fn (mut app Workshop) handle_application_variable_event(event string) bool {
 		return true
 	}
 	match event {
-		'application_variable_name' { app.variable_editor.name = ui2.text(event) }
-		'application_variable_value' { app.variable_editor.value = ui2.text(event) }
+		'application_variable_name' { app.variable_editor.name = ui.text(event) }
+		'application_variable_value' { app.variable_editor.value = ui.text(event) }
 		'application_variable_secret' {
 			if !app.variable_editor.entries.any(it.name == app.variable_editor.name && it.secret_required) {
 				app.variable_editor.secret = !app.variable_editor.secret
@@ -221,7 +221,7 @@ fn (editor &ApplicationVariableEditor) value_placeholder(focused bool) string {
 	return '变量值'
 }
 
-fn application_variables_view(app &Workshop, width f64) []ui2.Element {
+fn application_variables_view(app &Workshop, width f64) []ui.Element {
 	editor := app.variable_editor
 	ready := editor.sequence == 0
 	name := editor.name
@@ -235,8 +235,8 @@ fn application_variables_view(app &Workshop, width f64) []ui2.Element {
 	mut rows := [
 		label('application_variables_title', title + ' · ' + ui_text('应用变量'), 0, 166, width - 130, 22, workbench_colors.ink),
 		back_button('application_variable_back', '返回应用', width - 110, 162, 110, true),
-		ui2.label('application_variables_subtitle', ui_text('变量只作用于当前应用。密钥不会回显，可复制已保存的值。'),
-			ui2.rect(0, 205, width, 42), ui2.TextStyle{size: 12, color: workbench_colors.muted, lines: 2}),
+		ui.label('application_variables_subtitle', ui_text('变量只作用于当前应用。密钥不会回显，可复制已保存的值。'),
+			ui.rect(0, 205, width, 42), ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 2}),
 	]
 	columns := width >= 680
 	list_width := if columns { 280.0 } else { width }
@@ -246,9 +246,9 @@ fn application_variables_view(app &Workshop, width f64) []ui2.Element {
 		label('application_variables_list_title', list_title, 10, 14, list_width - 104, 12, workbench_colors.muted),
 		button('application_variable_refresh', '刷新', list_width - 92, 6, 82, false, ready),
 	]
-	mut items := []ui2.ListItem{cap: editor.entries.len}
+	mut items := []ui.ListItem{cap: editor.entries.len}
 	for entry in editor.entries {
-		items << ui2.ListItem{
+		items << ui.ListItem{
 			id: 'application_variable_pick_' + entry.name
 			title: entry.name
 			description: if !entry.configured {
@@ -271,7 +271,7 @@ fn application_variables_view(app &Workshop, width f64) []ui2.Element {
 			list_bottom += 30
 		}
 		if variables := workbench_item_list(application_variables_list_id, ui_text('应用变量'),
-			ui2.rect(6, list_bottom, list_width - 12, list_height), items, 'application_variable_pick_' + name) {
+			ui.rect(6, list_bottom, list_width - 12, list_height), items, 'application_variable_pick_' + name) {
 			selector << variables
 			list_bottom += list_height
 		}
@@ -284,8 +284,8 @@ fn application_variables_view(app &Workshop, width f64) []ui2.Element {
 		list_bottom += 46
 	}
 	selector_height := list_bottom + 10
-	rows << ui2.view('application_variable_selector', ui2.rect(0, list_y, list_width, selector_height),
-		ui2.BoxStyle{bg: workbench_colors.sidebar, radius: 8}, selector)
+	rows << ui.view('application_variable_selector', ui.rect(0, list_y, list_width, selector_height),
+		ui.BoxStyle{bg: workbench_colors.sidebar, radius: 8}, selector)
 	x := if columns { list_width + 24 } else { 0.0 }
 	y := if columns { list_y } else { list_y + selector_height + 22 }
 	form_width := width - x
@@ -294,18 +294,18 @@ fn application_variables_view(app &Workshop, width f64) []ui2.Element {
 	rows << input('application_variable_name', name, '例如 API_TOKEN', x, y + 62, form_width, ready)
 	rows << label('application_variable_value_label', '变量值', x, y + 109, form_width, 12, workbench_colors.muted)
 	value_id := 'application_variable_value'
-	value_hint := editor.value_placeholder(ui2.focused_id() == value_id)
-	rows << ui2.Element{
+	value_hint := editor.value_placeholder(ui.focused_id() == value_id)
+	rows << ui.Element{
 		...input(value_id, editor.value, value_hint,
 			x, y + 133, form_width - 124, ready)
 		secure: editor.secret
 		accessibility_label: '变量值'
 	}
 	rows << button('application_variable_copy', '复制已保存值', x + form_width - 112, y + 133, 112, false, ready && configured)
-	rows << ui2.Element{
-		...ui2.checkbox('application_variable_secret', ui_text(if secret_required { '应用声明为密钥' } else { '设为密钥' }),
+	rows << ui.Element{
+		...ui.checkbox('application_variable_secret', ui_text(if secret_required { '应用声明为密钥' } else { '设为密钥' }),
 			editor.secret || secret_required,
-			ui2.rect(x, y + 178, form_width, 34), ui2.TextStyle{size: 13, color: workbench_colors.ink})
+			ui.rect(x, y + 178, form_width, 34), ui.TextStyle{size: 13, color: workbench_colors.ink})
 		enabled: ready && !secret_required
 	}
 	rows << button('application_variable_delete', '删除变量', x, y + 226, 112, false, ready && configured)
@@ -319,8 +319,8 @@ fn application_variables_view(app &Workshop, width f64) []ui2.Element {
 		'正在读取远端变量…'
 	}
 	if status != '' {
-		rows << ui2.label('application_variable_status', ui_text(status), ui2.rect(x, y + 272, form_width, 48),
-			ui2.TextStyle{size: 12, color: workbench_colors.muted, lines: 3})
+		rows << ui.label('application_variable_status', ui_text(status), ui.rect(x, y + 272, form_width, 48),
+			ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 3})
 	}
 	return rows
 }

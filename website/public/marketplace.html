@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>应用市场 — vhttpd</title>
+  <meta name="description" content="浏览 vhttpd 应用市场，包括 Paseo Relay、CodexBot、微信云函数和 ACME 自动证书管理。">
+  <link rel="canonical" href="https://vhttpd.dev/marketplace">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="应用市场 — vhttpd">
+  <meta property="og:description" content="浏览 vhttpd 应用市场，包括 Paseo Relay、CodexBot、微信云函数和 ACME 自动证书管理。">
+  <meta property="og:url" content="https://vhttpd.dev/marketplace">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="vhttpd 首页"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="主导航"><a href="/">首页</a><a href="/runtime">运行时</a><a href="/workbench">工作台</a><a href="/marketplace" aria-current="page">应用市场</a></nav>
+      <div class="header-actions"><a class="language-link" href="/en/marketplace" lang="en" hreflang="en">English</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+
+<section class="hero market-hero"><div class="wrap">
+  <p class="kicker">vhttpd Marketplace</p>
+  <h1>应用<span>市场</span></h1>
+  <p class="lede">浏览 vhttpd 的内置应用、工作台 组件和集成示例，查看各应用的架构、部署方式和所需服务。</p>
+</div></section>
+<section class="wrap content-section catalog" aria-labelledby="catalog-title">
+  <div class="catalog-heading"><h2 id="catalog-title">应用与示例</h2>
+    <div class="filters" role="group" aria-label="按类型筛选应用" hidden>
+      <button type="button" data-filter="all" aria-pressed="true">全部</button>
+      <button type="button" data-filter="component" aria-pressed="false">工作台 组件</button>
+      <button type="button" data-filter="builtin" aria-pressed="false">内置应用</button>
+      <button type="button" data-filter="example" aria-pressed="false">集成示例</button>
+    </div>
+  </div>
+  <p class="filter-status sr-only" role="status"></p>
+  <div class="app-grid"><article class="app-card" data-kind="component">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">⇄</span><span class="app-type">工作台 组件</span></div>
+        <h3>Paseo Relay</h3><p>将 Paseo 客户端与后端通过 WebSocket 中继连接起来，连接状态由 vhttpd 运行环境管理。</p>
+        <div class="app-detail">WebSocket · vjsx · component.toml</div>
+        <a class="inline-link" href="/marketplace/paseo-relay">查看架构与链路 <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="component">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">&gt;_</span><span class="app-type">工作台 组件</span></div>
+        <h3>CodexBot</h3><p>在飞书聊天里提交或续接 Codex 任务，并实时接收进度和结果。</p>
+        <div class="app-detail">飞书 · Codex · TypeScript</div>
+        <a class="inline-link" href="/marketplace/codexbot">查看架构与链路 <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="example">
+        <div class="app-top"><span class="app-icon example" aria-hidden="true">云</span><span class="app-type">集成示例</span></div>
+        <h3>微信云函数</h3><p>从微信小程序调用由 vhttpd 托管的函数。示例包含客户端封装、小程序和本地开发流程。</p>
+        <div class="app-detail">微信小程序 · vjsx · MySQL / PostgreSQL</div>
+        <a class="inline-link" href="/marketplace/wechat-cloud-functions">查看架构与链路 <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="builtin">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">↻</span><span class="app-type">内置应用</span></div>
+        <h3>ACME</h3><p>用 vhttpd 定时任务自动申请和续期 TLS 证书，经 HTTP-01 验证域名后，将证书热更新到 HTTPS 监听器。</p>
+        <div class="app-detail">定时任务 · HTTP-01 · TLS 热更新</div>
+        <a class="inline-link" href="/marketplace/acme">查看证书链路 <span aria-hidden="true">→</span></a>
+      </article></div>
+</section>
+<section class="wrap content-section">
+      <div class="section-heading"><p class="kicker">应用安装</p><h2>把组件装进现有运行环境</h2></div>
+      <p class="section-description">打开工作台，选中目标环境。在「应用」中选择「安装已有应用」，定位组件目录里的 <code>component.toml</code>，预览配置和端口后确认。集成示例请按各自仓库中的步骤运行。</p><div class="actions"><a class="button primary" href="/workbench">了解工作台 <span aria-hidden="true">→</span></a><a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/desktop/APP-INSTALLATION.md">阅读安装指南 <span aria-hidden="true">↗</span></a></div>
+    </section>
+
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>本站由 vhttpd 运行时 提供服务</span>
+      <div><a href="/docs">文档</a><a href="https://github.com/guweigang/vhttpd/issues">反馈</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

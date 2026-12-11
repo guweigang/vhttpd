@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 fn (app &Workshop) managed_runtime_projects() []host.RemoteProfile {
 	return app.server_snapshot.projects.filter(it.runtime_id != '' && it.config_path == app.server_snapshot.root + '/instances/' + it.name + '/vhttpd.toml')
@@ -23,18 +23,18 @@ fn (app &Workshop) runtime_label(id string) string {
 	return if id == '' { '尚未绑定运行包' } else { '版本信息待刷新' }
 }
 
-fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
+fn runtime_remote_view(app &Workshop, width f64) []ui.Element {
 	state := app.server_snapshot
 	active := state.server_id == app.runtime_server_id && state.connected && app.remote_servers.any(it.id == app.runtime_server_id && it == state.server)
 	busy := app.server_busy || state.busy || state.upgrades.any(!it.finished()) || app.deployment_running()
 	mut rows := [label('server_runtime_title', '远端运行包', 0, 12, width, 22, workbench_colors.ink)]
 	if !active {
-		rows << state_notice('server_need_connect', '先连接目标服务器', '连接后可查看此主机安装的版本，以及各运行环境正在使用的版本。', ui2.rect(0, 58, width, 104), 'info')
+		rows << state_notice('server_need_connect', '先连接目标服务器', '连接后可查看此主机安装的版本，以及各运行环境正在使用的版本。', ui.rect(0, 58, width, 104), 'info')
 		rows << button('server_go_connect', '连接此服务器', 0, 180, 160, true, !busy)
 		return rows
 	}
-	rows << ui2.label('runtime_relationship', '安装到主机的版本库；已有运行环境保持当前版本。',
-		ui2.rect(0, 48, width, 38), ui2.TextStyle{size: 12, color: workbench_colors.muted, lines: 2})
+	rows << ui.label('runtime_relationship', '安装到主机的版本库；已有运行环境保持当前版本。',
+		ui.rect(0, 48, width, 38), ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 2})
 	install_actions, install_bottom := workspace_action_row([
 		button('server_install', '下载运行包…', 0, 0, 136, state.runtimes.len == 0, !busy),
 		button('server_package', '从本地安装…', 0, 0, 142, false, !busy),
@@ -64,7 +64,7 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 		mut choices := projects.map(it.name)
 		if name !in choices { choices.prepend(name) }
 		rows << form_select('server_upgrade_environment', name, choices,
-			ui2.rect(0, y, field_width, 36), !busy && projects.len > 0)
+			ui.rect(0, y, field_width, 36), !busy && projects.len > 0)
 	}
 	if !inline_action { y += 44 }
 	rows << button(if creating { 'runtime_create_back' } else { 'runtime_create_open' },
@@ -78,8 +78,8 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 	} else {
 		ui_text('可选择已有环境切换版本，也可新建运行环境。')
 	}
-	rows << ui2.label('runtime_current_binding', hint, ui2.rect(0, y, width, 38),
-		ui2.TextStyle{size: 12, color: workbench_colors.muted, lines: 2})
+	rows << ui.label('runtime_current_binding', hint, ui.rect(0, y, width, 38),
+		ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 2})
 	y += 50
 	runtime_id := if creating { app.selected_create_runtime() } else { app.selected_server_runtime() }
 	removable := state.runtimes.any(it.id == runtime_id && it.id != 'legacy')
@@ -92,11 +92,11 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 	heading_width := width - 84 - if show_remove && inline_remove { remove_width + 12 } else { 0.0 }
 	rows << label('server_runtime_list_heading', '2. 选择已安装运行包', 0, y, heading_width, 15, workbench_colors.ink)
 	if show_remove && inline_remove {
-		rows << workbench_action_frame(remove_action, ui2.rect(width - 84 - remove_width, y - 6, remove_width, 34))
+		rows << workbench_action_frame(remove_action, ui.rect(width - 84 - remove_width, y - 6, remove_width, 34))
 	}
 	rows << button('server_refresh', '刷新', width - 72, y - 6, 72, false, !busy)
 	y += 34
-	mut packages := []ui2.ListItem{}
+	mut packages := []ui.ListItem{}
 	current_id := if selected.len == 1 {
 		selected[0].runtime_id
 	} else {
@@ -114,7 +114,7 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 		} else {
 			ui_text('尚无运行环境使用')
 		}
-		packages << ui2.ListItem{
+		packages << ui.ListItem{
 			id: 'server_runtime_choice_' + runtime.id
 			title: runtime.label()
 			description: meta
@@ -127,13 +127,13 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 	} else {
 		height := workbench_item_list_height(packages, 228)
 		if list := workbench_item_list('workbench_list_installed_packages', ui_text('运行包'),
-			ui2.rect(0, y, width, height), packages, 'server_runtime_choice_' + runtime_id) {
+			ui.rect(0, y, width, height), packages, 'server_runtime_choice_' + runtime_id) {
 			rows << list
 			y += height + 20
 		}
 	}
 	if show_remove && !inline_remove {
-		rows << workbench_action_frame(remove_action, ui2.rect(width - remove_width, y - 8, remove_width, 34))
+		rows << workbench_action_frame(remove_action, ui.rect(width - remove_width, y - 8, remove_width, 34))
 		y += 42
 	}
 
@@ -143,12 +143,12 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 	} else if selected.len == 1 {
 		target := app.selected_server_runtime()
 		if target == selected[0].runtime_id {
-			rows << ui2.label('runtime_already_current', '当前环境已使用所选版本。点击列表中的其他版本，查看切换预览。', ui2.rect(0, y, width, 48), ui2.TextStyle{ size: 12, color: workbench_colors.muted, lines: 2 })
+			rows << ui.label('runtime_already_current', '当前环境已使用所选版本。点击列表中的其他版本，查看切换预览。', ui.rect(0, y, width, 48), ui.TextStyle{ size: 12, color: workbench_colors.muted, lines: 2 })
 			y += 62
 		} else if target != '' {
 			preview_lines := if width >= 460 { 4 } else { 6 }
 			preview_height := f64(preview_lines * 18)
-			rows << ui2.label('runtime_switch_preview', '切换预览 · ' + selected[0].name + '\n当前：' + app.runtime_label(selected[0].runtime_id) + '\n目标：' + app.runtime_label(target) + '\n确认后，该环境内全部应用将短暂停机并重启。', ui2.rect(0, y, width, preview_height), ui2.TextStyle{ size: 12, color: workbench_colors.ink, lines: preview_lines })
+			rows << ui.label('runtime_switch_preview', '切换预览 · ' + selected[0].name + '\n当前：' + app.runtime_label(selected[0].runtime_id) + '\n目标：' + app.runtime_label(target) + '\n确认后，该环境内全部应用将短暂停机并重启。', ui.rect(0, y, width, preview_height), ui.TextStyle{ size: 12, color: workbench_colors.ink, lines: preview_lines })
 			y += preview_height + 8
 			rows << button('server_upgrade', '切换运行包…', width - 146, y, 146, true, app.can_upgrade_selected_project())
 			y += 54
@@ -168,7 +168,7 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 				'此运行环境已使用 ' + app.runtime_label(upgrade.target_id) + '。'
 			} else {
 				'正在处理 ' + selected[0].name + ' 的版本切换。'
-			}, ui2.rect(0, y, width, 104), if upgrade.phase == 'completed' {
+			}, ui.rect(0, y, width, 104), if upgrade.phase == 'completed' {
 				'good'
 			} else if upgrade.finished() {
 				'warning'
@@ -179,7 +179,7 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 		}
 		history := state.upgrades.filter(it.finished() && it.config_path == selected[0].config_path)
 		if history.len > 0 {
-			mut records := []ui2.Element{}
+			mut records := []ui.Element{}
 			mut record_y := 10.0
 			if app.runtime_history_open {
 				for upgrade in history {
@@ -190,16 +190,16 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 					} else {
 						'该次切换未完成'
 					}
-					records << ui2.label('upgrade_status_' + upgrade.id, '历史记录 · ' + selected[0].name + ' · ' + ui_text(result) + '\n' + app.runtime_label(upgrade.previous_id) + ' → ' + app.runtime_label(upgrade.target_id), ui2.rect(0, record_y, width, 72), ui2.TextStyle{ size: 12, color: workbench_colors.muted, lines: 3 })
+					records << ui.label('upgrade_status_' + upgrade.id, '历史记录 · ' + selected[0].name + ' · ' + ui_text(result) + '\n' + app.runtime_label(upgrade.previous_id) + ' → ' + app.runtime_label(upgrade.target_id), ui.rect(0, record_y, width, 72), ui.TextStyle{ size: 12, color: workbench_colors.muted, lines: 3 })
 					record_y += 82
-					records << ui2.label('upgrade_log_' + upgrade.id, '该次操作日志：' + upgrade.config_path.all_before_last('/') + '/.desktop-upgrades/' + upgrade.id + '/runtime.log', ui2.rect(0, record_y, width, 56), ui2.TextStyle{ size: 11, color: workbench_colors.muted, lines: 3 })
+					records << ui.label('upgrade_log_' + upgrade.id, '该次操作日志：' + upgrade.config_path.all_before_last('/') + '/.desktop-upgrades/' + upgrade.id + '/runtime.log', ui.rect(0, record_y, width, 56), ui.TextStyle{ size: 11, color: workbench_colors.muted, lines: 3 })
 					record_y += 68
 				}
 			}
-			height := ui2.component_metrics(.medium).height + if app.runtime_history_open { record_y } else { 0.0 }
-			if disclosure := ui2.collapsible(ui2.CollapsibleConfig{
+			height := ui.component_metrics(.medium).height + if app.runtime_history_open { record_y } else { 0.0 }
+			if disclosure := ui.collapsible(ui.CollapsibleConfig{
 				id: 'runtime_history'
-				frame: ui2.rect(0, y, width, height)
+				frame: ui.rect(0, y, width, height)
 				title: ui_text('历史切换记录（${history.len}）')
 				open: app.runtime_history_open
 				action_id: 'runtime_history_toggle'
@@ -213,7 +213,7 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 	}
 	result := state.runtime_result
 	if app.runtime_form_error != '' {
-		rows << state_notice('runtime_operation_error', '无法继续', app.runtime_form_error, ui2.rect(0, y, width, 96), 'warning')
+		rows << state_notice('runtime_operation_error', '无法继续', app.runtime_form_error, ui.rect(0, y, width, 96), 'warning')
 		y += 112
 	} else if app.runtime_operation_sequence > 0 && app.runtime_operation_server == state.server_id && result.sequence == app.runtime_operation_sequence && (result.error || result.action != 'upgrade') {
 		rows << state_notice('runtime_operation_result', if result.error {
@@ -222,7 +222,7 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 			'运行包安装完成'
 		} else {
 			'运行环境创建完成'
-		}, result.message, ui2.rect(0, y, width, 104), if result.error { 'warning' } else { 'info' })
+		}, result.message, ui.rect(0, y, width, 104), if result.error { 'warning' } else { 'info' })
 		y += 120
 	} else if busy {
 		installing := app.server_busy && app.runtime_operation_sequence == app.server_sequence
@@ -234,7 +234,7 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 				'正在准备并校验远端运行包…'
 			}
 			if spinner := workbench_loading('runtime_remote_loading', text,
-				ui2.rect(0, y + 4, 20, 20), workbench_colors.paper) {
+				ui.rect(0, y + 4, 20, 20), workbench_colors.paper) {
 				rows << spinner
 			}
 			rows << label('runtime_operation_busy', text, 28, y, width - 28, 12, workbench_colors.muted)
@@ -246,20 +246,20 @@ fn runtime_remote_view(app &Workshop, width f64) []ui2.Element {
 	return rows
 }
 
-fn runtime_create_form(app &Workshop, width f64, top f64) []ui2.Element {
-	mut rows := []ui2.Element{}
+fn runtime_create_form(app &Workshop, width f64, top f64) []ui.Element {
+	mut rows := []ui.Element{}
 	mut y := top
 	state := app.server_snapshot
 	editable := !app.server_busy && !state.busy && !state.upgrades.any(!it.finished()) && !app.deployment_running()
 	rows << label('server_create_heading', '3. 配置新运行环境', 0, y, width, 15, workbench_colors.ink)
 	y += 38
-	if templates := workbench_radio_group(ui2.RadioGroupConfig{
+	if templates := workbench_radio_group(ui.RadioGroupConfig{
 		id: 'server_template_choices'
-		frame: ui2.rect(4, y, width - 8, 84)
+		frame: ui.rect(4, y, width - 8, 84)
 		options: [
-			ui2.RadioOption{value: '2', label: ui_text('仅基础环境（推荐）')},
-			ui2.RadioOption{value: '0', label: ui_text('HTTP 入门')},
-			ui2.RadioOption{value: '1', label: 'JSON API'},
+			ui.RadioOption{value: '2', label: ui_text('仅基础环境（推荐）')},
+			ui.RadioOption{value: '0', label: ui_text('HTTP 入门')},
+			ui.RadioOption{value: '1', label: 'JSON API'},
 		]
 		selected: app.server_template.str()
 		enabled: editable

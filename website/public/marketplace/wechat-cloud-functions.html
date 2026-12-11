@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>微信云函数 — vhttpd</title>
+  <meta name="description" content="把小程序的云函数放到自己的 vhttpd 服务上运行。小程序保留微信登录，经 HTTPS 调用自托管函数，函数继续使用兼容的 wx-server-sdk 写法。">
+  <link rel="canonical" href="https://vhttpd.dev/marketplace/wechat-cloud-functions">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/wechat-cloud-functions">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/wechat-cloud-functions">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/wechat-cloud-functions">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="微信云函数 — vhttpd">
+  <meta property="og:description" content="把小程序的云函数放到自己的 vhttpd 服务上运行。小程序保留微信登录，经 HTTPS 调用自托管函数，函数继续使用兼容的 wx-server-sdk 写法。">
+  <meta property="og:url" content="https://vhttpd.dev/marketplace/wechat-cloud-functions">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="vhttpd 首页"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="主导航"><a href="/">首页</a><a href="/runtime">运行时</a><a href="/workbench">工作台</a><a href="/marketplace" aria-current="true">应用市场</a></nav>
+      <div class="header-actions"><a class="language-link" href="/en/marketplace/wechat-cloud-functions" lang="en" hreflang="en">English</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero app-hero">
+      <div class="wrap">
+        <a class="inline-link" href="/marketplace"><span aria-hidden="true">←</span> 返回应用市场</a>
+        <p class="kicker detail-kind">集成示例</p>
+        <h1>微信云函数</h1>
+        <p class="lede">把小程序的云函数放到自己的 vhttpd 服务上运行。小程序保留微信登录，经 HTTPS 调用自托管函数，函数继续使用兼容的 wx-server-sdk 写法。</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/guweigang/vhttpd/tree/main/examples/wechat-cloud-functions">源码与部署说明 <span aria-hidden="true">↗</span></a>
+          <a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/examples/wechat-cloud-functions/desktop-local/vhttpd.toml">工作台 配置 <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="wrap content-section" id="architecture" aria-labelledby="architecture-heading">
+      <div class="section-heading"><h2 id="architecture-heading">先换取会话，再执行云函数</h2></div>
+      <div class="app-diagrams">
+        <figure class="app-diagram">
+          <figcaption>登录链路 · 建立会话</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>微信小程序</strong><span>wx.login() 获取临时代码</span></div>
+              <span class="flow-edge">POST /auth/login <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd → vjsx</strong><span>校验 code，建立服务端会话</span></div>
+              <span class="flow-edge">HTTPS code 校验 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>微信 jscode2session</strong><span>返回已验证的用户身份</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>调用链路 · 运行函数</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>微信小程序</strong><span>vhttpd.callFunction()</span></div>
+              <span class="flow-edge">HTTPS + 会话令牌 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd HTTP → vjsx</strong><span>校验会话并加载指定函数</span></div>
+              <span class="flow-edge">CommonJS 兼容 SDK <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>业务云函数</strong><span>例如 getUser、updateProfile</span></div>
+              <span class="flow-edge">SDK 读写 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>数据资源</strong><span>MySQL / PostgreSQL；可选私有磁盘存储</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>可选调试 · 访问远端 MySQL</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>本机 vjsx</strong><span>云函数调用绑定的 db/wechat</span></div>
+              <span class="flow-edge">数据库调用 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>本机 vhttpd Agent</strong><span>复用相同的数据库资源接口</span></div>
+              <span class="flow-edge">已认证 WebSocket Relay <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>远端 vhttpd Hub</strong><span>转交到远端 db/wechat 资源</span></div>
+              <span class="flow-edge">数据库连接 <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>远端 MySQL</strong><span>示例默认以只读模式访问</span></div>
+            </li>
+          </ol>
+        </figure>
+      </div>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-steps">
+      <div class="section-heading"><h2 id="app-steps">链路详解</h2></div>
+      <ol class="app-flow-details">
+          <li>客户端把 wx.login() 返回的 code 交给 vhttpd 后端。服务端向微信校验身份，写入会话记录并把令牌交回小程序。</li>
+          <li>小程序携带会话令牌请求 /functions/{name}。vjsx 加载受信任的 CommonJS 函数，用当前调用的身份初始化兼容 SDK。</li>
+          <li>函数通过 SDK 访问文档数据库或已配置的磁盘存储。可选 Relay 示例将本机函数的数据库操作转到远端 MySQL，常规小程序 HTTPS 请求仍走业务入口。</li>
+      </ol>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-capabilities">
+      <div class="section-heading"><h2 id="app-capabilities">用到了哪些能力</h2></div>
+      <div class="products">
+        <article class="feature"><h3>vhttpd 运行时</h3><p>HTTP 请求路由、vjsx 应用执行和数据库资源绑定。应用层提供微信登录、云函数加载器、兼容 SDK 与可选的磁盘文件服务。兼容范围以示例文档为准。</p></article>
+        <article class="feature"><h3>vhttpd 工作台</h3><p>导入 desktop-local/vhttpd.toml，以 desktop-local 为工作目录，管理本机 vhttpd 的启停、日志和 Admin UI。本地 PostgreSQL 由示例脚本单独启动。</p></article>
+      </div>
+      <p class="section-description"><strong>集成说明</strong> 生产示例需接入真实微信凭据、HTTPS 和小程序合法域名。本地模拟身份仅用于本机演示，真实微信登录需另行联调。</p>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>本站由 vhttpd 运行时 提供服务</span>
+      <div><a href="/docs">文档</a><a href="https://github.com/guweigang/vhttpd/issues">反馈</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -3,7 +3,7 @@ module main
 import app_meta
 import host
 import os
-import ui2
+import ui
 
 fn (mut app Workshop) open_local_application_deployment(id string) {
 	if app.environment_id != '' || app.selected < 0 || app.selected >= app.projects.len
@@ -114,12 +114,12 @@ fn (mut app Workshop) handle_component_deployment_target(event string) bool {
 	return true
 }
 
-fn component_deployment_target_view(app &Workshop, width f64, y_start f64, busy bool) ([]ui2.Element, f64) {
+fn component_deployment_target_view(app &Workshop, width f64, y_start f64, busy bool) ([]ui.Element, f64) {
 	mut y := y_start
 	mut rows := [label('component_deploy_machine_label', '选择目标服务器', 0, y, width, 14, workbench_colors.ink)]
 	y += 34
 	if app.remote_servers.len > 0 {
-		items := app.remote_servers.map(ui2.ListItem{
+		items := app.remote_servers.map(ui.ListItem{
 			id: 'component_deploy_server_' + it.id
 			title: it.name
 			description: it.ssh_host
@@ -127,7 +127,7 @@ fn component_deployment_target_view(app &Workshop, width f64, y_start f64, busy 
 		})
 		height := workbench_item_list_height(items, 220)
 		if list := workbench_item_list('workbench_list_component_servers', ui_text('选择目标服务器'),
-			ui2.rect(0, y, width, height), items, 'component_deploy_server_' + app.component_deploy_server) {
+			ui.rect(0, y, width, height), items, 'component_deploy_server_' + app.component_deploy_server) {
 			rows << list
 			y += height + 8
 		}
@@ -145,10 +145,10 @@ fn component_deployment_target_view(app &Workshop, width f64, y_start f64, busy 
 	y += 34
 	targets := app.component_deploy_targets()
 	if targets.len > 0 {
-		items := targets.map(ui2.ListItem{id: 'component_deploy_target_' + it.id, title: it.name, enabled: !busy})
+		items := targets.map(ui.ListItem{id: 'component_deploy_target_' + it.id, title: it.name, enabled: !busy})
 		height := workbench_item_list_height(items, 220)
 		if list := workbench_item_list('workbench_list_component_targets', ui_text('选择目标运行环境'),
-			ui2.rect(0, y, width, height), items, 'component_deploy_target_' + app.component_target) {
+			ui.rect(0, y, width, height), items, 'component_deploy_target_' + app.component_target) {
 			rows << list
 			y += height + 8
 		}
@@ -158,13 +158,13 @@ fn component_deployment_target_view(app &Workshop, width f64, y_start f64, busy 
 		y += 48
 		if app.component_sequence == 0 && app.server_snapshot.error {
 			rows << state_notice('component_deploy_start_error', '运行环境操作未完成',
-				app.server_snapshot.message, ui2.rect(0, y, width, 92), 'warning')
+				app.server_snapshot.message, ui.rect(0, y, width, 92), 'warning')
 			y += 104
 		}
 	}
 	if targets.len == 0 {
 		rows << state_notice('component_deploy_no_environment', '这台服务器还没有可部署的运行环境',
-			'请先在目标服务器上安装运行包并创建运行环境。', ui2.rect(0, y, width, 92), 'info')
+			'请先在目标服务器上安装运行包并创建运行环境。', ui.rect(0, y, width, 92), 'info')
 		y += 104
 		rows << button('component_deploy_manage', '管理运行环境 →', 0, y, 175, true, !busy)
 		y += 52
@@ -196,7 +196,7 @@ fn (mut app Workshop) sync_component_deploy_connection() {
 	}
 }
 
-fn component_deploy_connection_view(app &Workshop, bounds ui2.Rect) !ui2.Element {
+fn component_deploy_connection_view(app &Workshop, bounds ui.Rect) !ui.Element {
 	form := server_detail_view(app, connection_dialog_width(bounds) - 48, true)
 	return connection_dialog(deployment_connection_modal_id, 'component_deploy_connection_close', '连接服务器', bounds, form)
 }

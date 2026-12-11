@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>Workbench — vhttpd</title>
+  <meta name="description" content="Manage hosts, runtimes, applications, relays, and local hosting with vhttpd Workbench.">
+  <link rel="canonical" href="https://vhttpd.dev/en/workbench">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/workbench">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/workbench">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/workbench">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Workbench — vhttpd">
+  <meta property="og:description" content="Manage hosts, runtimes, applications, relays, and local hosting with vhttpd Workbench.">
+  <meta property="og:url" content="https://vhttpd.dev/en/workbench">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css?v=20261209">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/en" aria-label="vhttpd home"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="Main navigation"><a href="/en">Home</a><a href="/en/runtime">Runtime</a><a href="/en/workbench" aria-current="page">Workbench</a><a href="/en/marketplace">Marketplace</a></nav>
+      <div class="header-actions"><a class="language-link" href="/workbench" lang="zh-CN" hreflang="zh-CN">简体中文</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+<section class="hero subhero"><div class="wrap hero-grid">
+      <div><p class="kicker">vhttpd Workbench</p><h1>Manage vhttpd<br>from your <span>desktop</span></h1><p class="lede">Manage hosts, runtime packages, apps, shared relays, and local hosting from one desktop app, whether your projects run locally or on a remote server over SSH.</p><div class="actions"><a class="button primary" href="#download">Download Workbench <span aria-hidden="true">→</span></a><a class="button secondary" href="#workflow">See how it works <span aria-hidden="true">→</span></a></div></div>
+<div class="workbench-map" role="img" aria-label="Workbench manages local and remote SSH hosts. Each host can run vhttpd environments and apps and connect to a shared relay.">
+  <div class="diagram-caption" aria-hidden="true"><span><i></i> WORKBENCH INVENTORY</span><span>Host overview</span></div>
+  <div class="inventory" aria-hidden="true">
+    <div class="inventory-head"><img src="/assets/vhttpd-mark.png" width="30" height="30" alt=""><b>Workbench</b></div>
+    <div class="inventory-branches">
+      <div><span>⌂ &nbsp; Local host</span><span>↳ vhttpd runtime</span><span>↳ HTTP starter</span></div>
+      <div><span>↗ &nbsp; SSH host</span><span>↳ vhttpd runtime</span><span>↳ Paseo Relay</span></div>
+    </div>
+    <div class="inventory-relay"><b>⇄</b> Shared relay</div>
+  </div>
+</div>
+
+    </div></section>
+    <figure class="wrap workbench-screenshot">
+      <a href="/assets/workbench_en.png?v=20261209" aria-label="View the full-size English Workbench screenshot">
+        <img src="/assets/workbench_en.png?v=20261209" alt="Workbench in English, managing the vhttpd website runtime on Altare over SSH" width="1136" height="949" loading="lazy" decoding="async">
+      </a>
+    </figure>
+    <section class="wrap content-section">
+      <div class="section-heading"><p class="kicker">Workbench features</p><h2>Manage hosts, runtimes, and apps</h2></div>
+      <div class="feature-grid"><article class="feature"><span class="feature-icon" aria-hidden="true">⌂</span><h3>Host management</h3><p>Connect to remote servers over SSH, discover existing vhttpd instances, check their status, and open their Admin UI.</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">&gt;_</span><h3>Runtime management</h3><p>Choose a runtime package, create isolated environments, and start, stop, or restart instances to apply configuration changes.</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">◫</span><h3>App management</h3><p>Create apps from templates, or preview and install standalone apps with a component.toml manifest. One environment can host multiple apps.</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">⇄</span><h3>Relay management</h3><p>Register shared relays, inspect connections and diagnostics, and reuse relay configurations across environments.</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">◎</span><h3>Local hosting</h3><p>Run projects locally, open their service URL and Admin UI, and inspect process logs from your desktop.</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">≋</span><h3>Configuration history and recovery</h3><p>Validate and publish project configurations, check pending changes, review diffs, and restore a previous version.</p></article></div>
+    </section><section class="wrap content-section" id="workflow">
+      <div class="section-heading"><p class="kicker">Getting started</p><h2>Set up an environment and run an app</h2></div>
+      
+<ol class="steps">
+  <li><h3>Create or connect an environment</h3><p>Start a local environment or connect to a remote instance over SSH.</p></li>
+  <li><h3>Create or install an app</h3><p>Start with an HTTP or JSON API template, or select a standalone app’s component manifest.</p></li>
+  <li><h3>Verify the service</h3><p>Open the app URL, check runtime logs, and verify listeners and routes in the Admin UI.</p></li>
+</ol>
+<div class="actions"><a class="button primary" href="#download">Download Workbench <span aria-hidden="true">→</span></a><a class="button secondary" href="/en/marketplace">Browse components <span aria-hidden="true">→</span></a></div>
+
+    </section>
+
+    <section class="wrap content-section" id="download">
+      <div class="section-heading"><p class="kicker">Workbench 0.3.0</p><h2>Download Workbench</h2></div>
+      <div class="feature-grid">
+        <article class="feature"><h3>macOS</h3><div class="actions"><a class="button secondary" href="https://github.com/guweigang/vhttpd/releases/download/desktop-v0.3.0/vhttpd-workbench-macos-arm64-0.3.0.zip">Apple Silicon <span aria-hidden="true">↗</span></a></div></article>
+        <article class="feature"><h3>Linux</h3><div class="actions"><a class="button secondary" href="https://github.com/guweigang/vhttpd/releases/download/desktop-v0.3.0/vhttpd-workbench-linux-amd64-0.3.0.tar.gz">x86-64 <span aria-hidden="true">↗</span></a><a class="button secondary" href="https://github.com/guweigang/vhttpd/releases/download/desktop-v0.3.0/vhttpd-workbench-linux-arm64-0.3.0.tar.gz">ARM64 <span aria-hidden="true">↗</span></a></div></article>
+        <article class="feature"><h3>Windows</h3><div class="actions"><a class="button secondary" href="https://github.com/guweigang/vhttpd/releases/download/desktop-v0.3.0/vhttpd-workbench-windows-amd64-0.3.0.zip">x86-64 <span aria-hidden="true">↗</span></a></div></article>
+      </div>
+      <a class="inline-link download-notes" href="https://github.com/guweigang/vhttpd/releases/tag/desktop-v0.3.0">Installation notes and checksums <span aria-hidden="true">↗</span></a>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/en"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>Served by vhttpd Runtime</span>
+      <div><a href="/docs">Docs</a><a href="https://github.com/guweigang/vhttpd/issues">Feedback</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

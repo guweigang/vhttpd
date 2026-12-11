@@ -3,7 +3,7 @@ module main
 import host
 import math
 import time
-import ui2
+import ui
 
 const server_metrics_modal_id = 'server_metrics_modal'
 
@@ -115,23 +115,23 @@ fn metric_percent(total u64, used u64) f64 {
 	return if total > 0 { 100 * f64(used) / f64(total) } else { 0.0 }
 }
 
-fn server_metric_card(id string, title string, value string, detail string, percent f64, known bool, frame ui2.Rect) ui2.Element {
+fn server_metric_card(id string, title string, value string, detail string, percent f64, known bool, frame ui.Rect) ui.Element {
 	mut children := [
 		label(id + '_title', title, 10, 6, frame.width - 20, 13, workbench_colors.ink),
 		label(id + '_value', if known { value } else { '—' }, 10, 31, frame.width - 20, 22, workbench_colors.ink),
 		label(id + '_detail', detail, 10, 82, frame.width - 20, 11, workbench_colors.muted),
 	]
 	if known {
-		if bar := ui2.linear_progress(ui2.LinearProgressConfig{
+		if bar := ui.linear_progress(ui.LinearProgressConfig{
 			id:    id + '_progress'
-			frame: ui2.rect(10, 68, frame.width - 20, 8)
+			frame: ui.rect(10, 68, frame.width - 20, 8)
 			value: percent
 			theme: workbench_component_theme
 		}) {
 			children << bar
 		}
 	}
-	return ui2.view(id, frame, ui2.BoxStyle{ bg: workbench_colors.sidebar, radius: 8 }, children)
+	return ui.view(id, frame, ui.BoxStyle{ bg: workbench_colors.sidebar, radius: 8 }, children)
 }
 
 fn metric_rate_text(known bool, rate f64) string {
@@ -155,7 +155,7 @@ fn server_metrics_axis_unit(peak f64) (f64, string) {
 	return 1, 'B/s'
 }
 
-fn server_monitor_view(app &Workshop, bounds ui2.Rect) !ui2.Element {
+fn server_monitor_view(app &Workshop, bounds ui.Rect) !ui.Element {
 	width := connection_dialog_width(bounds) - 48
 	monitor := app.server_monitor
 	sample := monitor.latest
@@ -203,12 +203,12 @@ fn server_monitor_view(app &Workshop, bounds ui2.Rect) !ui2.Element {
 	known := [has_load, rates.cpu_known, mem_known, sample.space_known]
 	for i, title in titles {
 		rows << server_metric_card('server_metrics_card_${i}', title, values[i], details[i], percents[i], known[i],
-			ui2.rect(f64(i % columns) * (cell + 10), 38 + f64(i / columns) * 130, cell, 120))
+			ui.rect(f64(i % columns) * (cell + 10), 38 + f64(i / columns) * 130, cell, 120))
 	}
 	tabs_y := 40.0 + f64(4 / columns) * 130
 	tabs := [
-		ui2.TabBarItem{ id: 'network', label: ui_text('流量'), action_id: 'server_metrics_network' },
-		ui2.TabBarItem{ id: 'disk', label: ui_text('磁盘 I/O'), action_id: 'server_metrics_disk' },
+		ui.TabBarItem{ id: 'network', label: ui_text('流量'), action_id: 'server_metrics_network' },
+		ui.TabBarItem{ id: 'disk', label: ui_text('磁盘 I/O'), action_id: 'server_metrics_disk' },
 	]
 	if bar := workbench_pill_tabs('server_metrics_tabs', ui_text('监控'), tabs,
 		if monitor.disk_tab { 'disk' } else { 'network' }, width, tabs_y) {
@@ -236,15 +236,15 @@ fn server_monitor_view(app &Workshop, bounds ui2.Rect) !ui2.Element {
 			'—'
 		}, width / 2, y + 27, width / 2, 11, workbench_colors.muted)
 	}
-	rows << ui2.view('server_metrics_chart', ui2.rect(0, y + 66, width, 190),
-		ui2.BoxStyle{ transparent: true }, [server_monitor_chart(monitor, width)])
+	rows << ui.view('server_metrics_chart', ui.rect(0, y + 66, width, 190),
+		ui.BoxStyle{ transparent: true }, [server_monitor_chart(monitor, width)])
 	return connection_dialog(server_metrics_modal_id, 'server_metrics_close',
 		ui_text('服务器状态') + ' · ' + app.server_snapshot.server.name, bounds, rows, '关闭')
 }
 
-fn server_monitor_chart(monitor ServerMonitor, width f64) ui2.Element {
+fn server_monitor_chart(monitor ServerMonitor, width f64) ui.Element {
 	if monitor.error != '' {
-		return state_notice('server_metrics_error', '采样未完成', monitor.error, ui2.rect(0, 0, width, 70), 'warning')
+		return state_notice('server_metrics_error', '采样未完成', monitor.error, ui.rect(0, 0, width, 70), 'warning')
 	}
 	mut first := []f64{}
 	mut second := []f64{}
@@ -267,23 +267,23 @@ fn server_monitor_chart(monitor ServerMonitor, width f64) ui2.Element {
 		scale, unit := server_metrics_axis_unit(peak)
 		title_a := ui_text(if monitor.disk_tab { '读取' } else { '上行' })
 		title_b := ui_text(if monitor.disk_tab { '写入' } else { '下行' })
-		if chart := ui2.line_chart(ui2.LineChartConfig{
+		if chart := ui.line_chart(ui.LineChartConfig{
 			id:                  if monitor.disk_tab {
 				'server_metrics_io_chart'
 			} else {
 				'server_metrics_net_chart'
 			}
-			frame:               ui2.rect(0, 0, width, 190)
+			frame:               ui.rect(0, 0, width, 190)
 			categories:          monitor.history.map(it.at)
 			series:              [
-				ui2.PlotSeries{ key: 'first', name: title_a, values: first.map(it / scale), color: workbench_colors.accent },
-				ui2.PlotSeries{ key: 'second', name: title_b, values: second.map(it / scale), color: workbench_colors.green },
+				ui.PlotSeries{ key: 'first', name: title_a, values: first.map(it / scale), color: workbench_colors.accent },
+				ui.PlotSeries{ key: 'second', name: title_b, values: second.map(it / scale), color: workbench_colors.green },
 			]
 			theme:               workbench_component_theme
 			curve:               .linear
 			x_tick_count:        3
 			y_tick_count:        4
-			margin:              ui2.PlotMargin{top: 23}
+			margin:              ui.PlotMargin{top: 23}
 			y_min:               0.0
 			interactive:         false
 			reduce_motion:       true
@@ -291,9 +291,9 @@ fn server_monitor_chart(monitor ServerMonitor, width f64) ui2.Element {
 			accessibility_label: title_a + ' / ' + title_b
 		}) {
 			mut children := chart.children.clone()
-			children << ui2.label(chart.id + '_unit', unit, ui2.rect(4, 2, width - 8, 16),
-				ui2.TextStyle{size: 11, color: workbench_colors.muted, lines: 1})
-			return ui2.Element{...chart, children: children}
+			children << ui.label(chart.id + '_unit', unit, ui.rect(4, 2, width - 8, 16),
+				ui.TextStyle{size: 11, color: workbench_colors.muted, lines: 1})
+			return ui.Element{...chart, children: children}
 		}
 	}
 	return label('server_metrics_waiting', if monitor.history.len < 2 {

@@ -4,7 +4,7 @@ import host
 import app_meta
 import app_variables
 import os
-import ui2
+import ui
 
 fn (app &Workshop) component_target_missing() bool {
 	return !app.component_remote() && !os.is_file(app.component_target)
@@ -150,7 +150,7 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 	if event.starts_with('component_variable_') {
 		name := event.all_after('component_variable_')
 		if app.component_preview_ready() && name in app.active_component_preview().missing_variables {
-			app.component_variable_values[name] = ui2.text(event)
+			app.component_variable_values[name] = ui.text(event)
 		}
 		return true
 	}
@@ -166,7 +166,7 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 			}
 			app.reset_component_preview()
 		}
-        'component_port' {app.component_port=ui2.text(event);app.reset_component_preview()}
+        'component_port' {app.component_port=ui.text(event);app.reset_component_preview()}
         'component_close' {
 			app.show_component_install = false
 			if app.component_deploy { app.remote_password = '' }
@@ -175,16 +175,16 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 		}
 		'component_file' {
 			if app.component_deploy { return true }
-			app.component_file = ui2.text(event)
+			app.component_file = ui.text(event)
 			app.reset_component_preview()
 		}
 		'component_name' {
-			app.component_name = ui2.text(event)
+			app.component_name = ui.text(event)
 			app.reset_component_preview()
 		}
 		'component_choose' {
 			if app.component_deploy { return true }
-			files := ui2.open_file_dialog(
+			files := ui.open_file_dialog(
 				title: ui_text('选择应用的 app.json 或组件配置（不能包含环境主配置）')
 			)
 			if files.len > 0 {
@@ -253,7 +253,7 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 	return true
 }
 
-fn component_installation_view(app &Workshop, width f64) []ui2.Element {
+fn component_installation_view(app &Workshop, width f64) []ui.Element {
 	remote := app.component_remote()
 	preview := if remote {
 		app.server_snapshot.deployment_preview
@@ -290,17 +290,17 @@ fn component_installation_view(app &Workshop, width f64) []ui2.Element {
 			}
 		}
 		rows << label('component_target_label', ui_text('目标运行环境：') + app.display_environment_name() + ' / ' + target_name, 0, 80, width, 12, workbench_colors.muted)
-		rows << state_notice('component_scope', if app.component_installation_id != '' {'核对绑定 → 预览变更 → 更新应用'} else if app.component_new {'选择模板 → 预览改动 → 创建应用'} else {'选择应用 → 预览改动 → 确认安装'}, if app.component_installation_id != '' {'按应用 UUID 和安装 UUID 更新已绑定副本。保留远端监听地址、环境资源、私有配置和未纳入部署的数据；已部署文件发生外部修改时将拒绝覆盖。'} else if app.component_new {'自动生成应用源码和组件配置，并安装到当前运行环境；无需另建进程或管理入口。'} else {'选择包含 component.toml 的应用工程。预览时会为旧工程创建 app.json；安装只新增代码和 include，资源沿用目标运行环境。'}, ui2.rect(0, 110, width, 115), 'info')
+		rows << state_notice('component_scope', if app.component_installation_id != '' {'核对绑定 → 预览变更 → 更新应用'} else if app.component_new {'选择模板 → 预览改动 → 创建应用'} else {'选择应用 → 预览改动 → 确认安装'}, if app.component_installation_id != '' {'按应用 UUID 和安装 UUID 更新已绑定副本。保留远端监听地址、环境资源、私有配置和未纳入部署的数据；已部署文件发生外部修改时将拒绝覆盖。'} else if app.component_new {'自动生成应用源码和组件配置，并安装到当前运行环境；无需另建进程或管理入口。'} else {'选择包含 component.toml 的应用工程。预览时会为旧工程创建 app.json；安装只新增代码和 include，资源沿用目标运行环境。'}, ui.rect(0, 110, width, 115), 'info')
 		if app.component_new {
-	        if templates := workbench_radio_group(ui2.RadioGroupConfig{
+	        if templates := workbench_radio_group(ui.RadioGroupConfig{
 	            id: 'component_template_choices'
-	            frame: ui2.rect(4, 250, width - 8, 76)
+	            frame: ui.rect(4, 250, width - 8, 76)
 	            options: [
-	                ui2.RadioOption{value: 'vjsx-http', label: ui_text('HTTP 入门')},
-	                ui2.RadioOption{value: 'vjsx-api', label: 'JSON API'},
-	                ui2.RadioOption{value: 'pipeline', label: 'TOML Pipeline'},
-	                ui2.RadioOption{value: 'wechat-cloud-functions', label: ui_text('微信云函数')},
-	                ui2.RadioOption{value: 'codexbot', label: 'Codex Bot'},
+	                ui.RadioOption{value: 'vjsx-http', label: ui_text('HTTP 入门')},
+	                ui.RadioOption{value: 'vjsx-api', label: 'JSON API'},
+	                ui.RadioOption{value: 'pipeline', label: 'TOML Pipeline'},
+	                ui.RadioOption{value: 'wechat-cloud-functions', label: ui_text('微信云函数')},
+	                ui.RadioOption{value: 'codexbot', label: 'Codex Bot'},
 	            ]
 	            selected: app.component_template
 	            orientation: .horizontal
@@ -331,7 +331,7 @@ fn component_installation_view(app &Workshop, width f64) []ui2.Element {
 	mut y := name_top + 140
 	title, message, tone := app.component_feedback()
 	if message != '' {
-		rows << state_notice('component_message', title, message, ui2.rect(0, y, width, 104), tone)
+		rows << state_notice('component_message', title, message, ui.rect(0, y, width, 104), tone)
 		y += 122
 	}
 	if app.component_preview_ready() {
@@ -343,7 +343,7 @@ fn component_installation_view(app &Workshop, width f64) []ui2.Element {
 			y += 34
 			for name in preview.missing_variables {
 				rows << label('component_variable_label_' + name, name, 0, y, width, 12, workbench_colors.muted)
-				rows << ui2.Element{...input('component_variable_' + name, app.component_variable_values[name],
+				rows << ui.Element{...input('component_variable_' + name, app.component_variable_values[name],
 					'目标环境变量值', 0, y + 24, width, !busy), secure: true}
 				y += 72
 			}

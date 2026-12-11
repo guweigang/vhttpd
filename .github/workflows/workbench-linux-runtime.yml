@@ -62,15 +62,15 @@ jobs:
       - name: Verify UI states and SSH manager
         shell: bash
         run: |
-          bash desktop/prepare-ui2.sh "$RUNNER_TEMP/ui-test-modules/ui2"
+          bash desktop/prepare-ui.sh "$RUNNER_TEMP/ui-test-modules/ui"
           path="$PWD/desktop|$PWD/src|$RUNNER_TEMP/ui-test-modules|$(dirname "$VJSX_DIR")|$PWD/.deps|@vlib|@vmodules"
           v -prod -cc gcc -gc boehm -w -nocache -enable-globals -d use_bundled_libgc -d build_quickjs \
             -path "$path" -o "$RUNNER_TEMP/ui-state-test" desktop/ui_state_test.v
           "$RUNNER_TEMP/ui-state-test"
-          cp desktop/ci/ui2_linux_input_test.v "$RUNNER_TEMP/ui-test-modules/ui2/ui/workbench_input_test.v"
+          cp desktop/ci/ui_linux_input_test.v "$RUNNER_TEMP/ui-test-modules/ui/core/workbench_input_test.v"
           v -cc gcc -gc boehm -w -enable-globals -d use_bundled_libgc \
             -path "$path" -o "$RUNNER_TEMP/input-test" \
-            "$RUNNER_TEMP/ui-test-modules/ui2/ui/workbench_input_test.v"
+            "$RUNNER_TEMP/ui-test-modules/ui/core/workbench_input_test.v"
           xvfb-run -a "$RUNNER_TEMP/input-test"
           v -cc gcc -gc boehm -w -enable-globals -d use_bundled_libgc -d build_quickjs \
             -path "$path" -o "$RUNNER_TEMP/opener-test" desktop/host/open_local_test.v
@@ -93,7 +93,7 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/gui-package"
           executable="$(find "$RUNNER_TEMP/gui-package" -maxdepth 2 -name vhttpd-workbench -type f -print -quit)"
           set +e
-          env -i HOME="$RUNNER_TEMP/gui-home" PATH=/usr/bin:/bin UI2_GL_VENDOR=mesa_only \
+          env -i HOME="$RUNNER_TEMP/gui-home" PATH=/usr/bin:/bin UI_GL_VENDOR=mesa_only \
             VHTTPD_DESKTOP_REGISTRY="$RUNNER_TEMP/gui-home/projects.json" \
             timeout 8 xvfb-run -a "$executable" > "$RUNNER_TEMP/gui-startup.log" 2>&1
           result=$?

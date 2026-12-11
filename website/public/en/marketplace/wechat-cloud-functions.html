@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>WeChat Cloud Functions — vhttpd</title>
+  <meta name="description" content="Run Mini Program cloud functions on your own vhttpd service. The Mini Program signs in with WeChat and calls self-hosted functions over HTTPS. The functions can use supported wx-server-sdk APIs.">
+  <link rel="canonical" href="https://vhttpd.dev/en/marketplace/wechat-cloud-functions">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/wechat-cloud-functions">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/wechat-cloud-functions">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/wechat-cloud-functions">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="WeChat Cloud Functions — vhttpd">
+  <meta property="og:description" content="Run Mini Program cloud functions on your own vhttpd service. The Mini Program signs in with WeChat and calls self-hosted functions over HTTPS. The functions can use supported wx-server-sdk APIs.">
+  <meta property="og:url" content="https://vhttpd.dev/en/marketplace/wechat-cloud-functions">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/en" aria-label="vhttpd home"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="Main navigation"><a href="/en">Home</a><a href="/en/runtime">Runtime</a><a href="/en/workbench">Workbench</a><a href="/en/marketplace" aria-current="true">Marketplace</a></nav>
+      <div class="header-actions"><a class="language-link" href="/marketplace/wechat-cloud-functions" lang="zh-CN" hreflang="zh-CN">简体中文</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero app-hero">
+      <div class="wrap">
+        <a class="inline-link" href="/en/marketplace"><span aria-hidden="true">←</span> Back to marketplace</a>
+        <p class="kicker detail-kind">Integration example</p>
+        <h1>WeChat Cloud Functions</h1>
+        <p class="lede">Run Mini Program cloud functions on your own vhttpd service. The Mini Program signs in with WeChat and calls self-hosted functions over HTTPS. The functions can use supported wx-server-sdk APIs.</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/guweigang/vhttpd/tree/main/examples/wechat-cloud-functions">Source and setup <span aria-hidden="true">↗</span></a>
+          <a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/examples/wechat-cloud-functions/desktop-local/vhttpd.toml">Workbench configuration <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="wrap content-section" id="architecture" aria-labelledby="architecture-heading">
+      <div class="section-heading"><h2 id="architecture-heading">Establish a session, then invoke a function</h2></div>
+      <div class="app-diagrams">
+        <figure class="app-diagram">
+          <figcaption>Login path · Establish a session</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>WeChat Mini Program</strong><span>Gets a temporary code with wx.login()</span></div>
+              <span class="flow-edge">POST /auth/login <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd → vjsx</strong><span>Validates the code and creates an app session</span></div>
+              <span class="flow-edge">HTTPS code exchange <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>WeChat jscode2session</strong><span>Returns the verified user identity</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>Invocation path · Run a function</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>WeChat Mini Program</strong><span>vhttpd.callFunction()</span></div>
+              <span class="flow-edge">HTTPS + session token <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd HTTP → vjsx</strong><span>Checks the session and loads the named function</span></div>
+              <span class="flow-edge">CommonJS compatibility SDK <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Cloud function</strong><span>For example, getUser or updateProfile</span></div>
+              <span class="flow-edge">SDK reads and writes <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Data resources</strong><span>MySQL or PostgreSQL and optional private disk storage</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>Optional debugging · Reach remote MySQL</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>Local vjsx app</strong><span>Calls its bound db/wechat resource</span></div>
+              <span class="flow-edge">Database calls <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Local vhttpd Agent</strong><span>Uses the same database resource interface</span></div>
+              <span class="flow-edge">Authenticated WebSocket Relay <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Remote vhttpd Hub</strong><span>Dispatches to the remote db/wechat resource</span></div>
+              <span class="flow-edge">Database connection <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Remote MySQL</strong><span>The example defaults to read-only access</span></div>
+            </li>
+          </ol>
+        </figure>
+      </div>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-steps">
+      <div class="section-heading"><h2 id="app-steps">How the request flows</h2></div>
+      <ol class="app-flow-details">
+          <li>The client sends the code from wx.login() to the vhttpd backend. The backend verifies the identity with WeChat, stores a session record, and returns a token to the Mini Program.</li>
+          <li>The Mini Program sends its session token to /functions/{name}. vjsx loads the trusted CommonJS function and binds the compatibility SDK to the identity of that invocation.</li>
+          <li>The function uses the SDK to access the document database or configured disk storage. The optional Relay example routes database calls from local functions to remote MySQL. Ordinary Mini Program HTTPS traffic goes to the app endpoint.</li>
+      </ol>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-capabilities">
+      <div class="section-heading"><h2 id="app-capabilities">What vhttpd and Workbench provide</h2></div>
+      <div class="products">
+        <article class="feature"><h3>vhttpd Runtime</h3><p>HTTP routing, in-process vjsx execution, and database resource bindings. The app implements WeChat login, function loading, SDK compatibility, and optional disk-backed file storage. See the example documentation for API coverage.</p></article>
+        <article class="feature"><h3>vhttpd Workbench</h3><p>Import desktop-local/vhttpd.toml with desktop-local as the working directory. Use Workbench for the local vhttpd lifecycle, logs, and Admin UI. The example script starts PostgreSQL separately.</p></article>
+      </div>
+      <p class="section-description"><strong>Integration notes</strong> Production use requires real WeChat credentials, HTTPS, and an approved Mini Program domain. The local demo and validation against the real WeChat platform are separate steps.</p>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/en"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>Served by vhttpd Runtime</span>
+      <div><a href="/docs">Docs</a><a href="https://github.com/guweigang/vhttpd/issues">Feedback</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 const relay_picker_list_id = 'relay_picker_connections'
 const relay_picker_list_height = 246.0
@@ -11,13 +11,13 @@ fn relay_picker_scroll_scale() f64 {
 	return 1
 }
 
-fn (app &Workshop) relay_picker_list(frame ui2.Rect) ui2.SearchableListConfig {
-	items := app.catalog_items().filter(it.is_native()).map(ui2.ListItem{
+fn (app &Workshop) relay_picker_list(frame ui.Rect) ui.SearchableListConfig {
+	items := app.catalog_items().filter(it.is_native()).map(ui.ListItem{
 		id: it.id
 		title: it.name
 		description: it.relay_id + ' · ' + shared_relay_endpoint(it.url)
 	})
-	return ui2.SearchableListConfig{
+	return ui.SearchableListConfig{
 		id: relay_picker_list_id
 		frame: frame
 		query: app.relay_picker_query
@@ -27,63 +27,63 @@ fn (app &Workshop) relay_picker_list(frame ui2.Rect) ui2.SearchableListConfig {
 		empty_title: ui_text('没有匹配的连接')
 		empty_description: ui_text('试试其他名称、Relay ID 或主机。')
 		accessibility_label: ui_text('已保存的 Relay 连接')
-		offset: ui2.scroll_offset(ui2.searchable_list_scroll_id(relay_picker_list_id)) / relay_picker_scroll_scale()
+		offset: ui.scroll_offset(ui.searchable_list_scroll_id(relay_picker_list_id)) / relay_picker_scroll_scale()
 		theme: workbench_component_theme
 	}
 }
 
-fn relay_picker_results(config ui2.SearchableListConfig, y f64) !ui2.ListConfig {
-	results := ui2.searchable_list_list_config(config)!
-	mut items := []ui2.ListItem{}
+fn relay_picker_results(config ui.SearchableListConfig, y f64) !ui.ListConfig {
+	results := ui.searchable_list_list_config(config)!
+	mut items := []ui.ListItem{}
 	for section in results.sections { items << section.items }
 	height := if items.len == 0 { 96.0 } else { workbench_item_list_height(items, relay_picker_list_height) }
-	return ui2.ListConfig{
+	return ui.ListConfig{
 		...results
-		frame: ui2.rect(config.frame.x, y, config.frame.width, height)
+		frame: ui.rect(config.frame.x, y, config.frame.width, height)
 	}
 }
 
-fn relay_picker_search_field(config ui2.SearchableListConfig) !ui2.Element {
+fn relay_picker_search_field(config ui.SearchableListConfig) !ui.Element {
 	// Reuse the searchable list's input group and event IDs, while the page
 	// owns the placement of the search field and results as siblings.
-	pad := ui2.component_metrics(config.size).padding
-	composite := ui2.searchable_list(ui2.SearchableListConfig{
+	pad := ui.component_metrics(config.size).padding
+	composite := ui.searchable_list(ui.SearchableListConfig{
 		...config
-		frame: ui2.Rect{...config.frame, width: config.frame.width + 2 * pad}
-		items: []ui2.ListItem{}
+		frame: ui.Rect{...config.frame, width: config.frame.width + 2 * pad}
+		items: []ui.ListItem{}
 	})!
 	for child in composite.children {
 		if child.key == 'search' {
-			return ui2.Element{...child, frame: ui2.Rect{...child.frame, x: config.frame.x, y: config.frame.y}}
+			return ui.Element{...child, frame: ui.Rect{...child.frame, x: config.frame.x, y: config.frame.y}}
 		}
 	}
-	return error('ui2 searchable list has no search field')
+	return error('ui searchable list has no search field')
 }
 
-fn (app &Workshop) relay_picker_event_config() ui2.SearchableListConfig {
+fn (app &Workshop) relay_picker_event_config() ui.SearchableListConfig {
 	bounds := workbench_bounds()
 	width := if bounds.width > 760 { bounds.width } else { 760.0 }
-	return app.relay_picker_list(ui2.rect(0, 0, width - app.sidebar_width() - 58, relay_picker_list_height))
+	return app.relay_picker_list(ui.rect(0, 0, width - app.sidebar_width() - 58, relay_picker_list_height))
 }
 
-fn (mut app Workshop) apply_relay_picker_step(config ui2.SearchableListConfig, step ui2.SearchableListStep) {
+fn (mut app Workshop) apply_relay_picker_step(config ui.SearchableListConfig, step ui.SearchableListStep) {
 	query_changed := app.relay_picker_query != step.query
 	app.relay_picker_query = step.query
-	app.relay_picker_selection = if query_changed { ui2.ListState{...step.state, selected: []string{}} } else { step.state }
-	field := ui2.searchable_list_field_id(config.id)
+	app.relay_picker_selection = if query_changed { ui.ListState{...step.state, selected: []string{}} } else { step.state }
+	field := ui.searchable_list_field_id(config.id)
 	if step.sync_field {
-		ui2.set_text(field, step.query)
-		ui2.focus(field)
+		ui.set_text(field, step.query)
+		ui.focus(field)
 	}
 	if query_changed || step.reveal {
-		scroll := ui2.searchable_list_scroll_id(config.id)
-		next := relay_picker_results(ui2.SearchableListConfig{
+		scroll := ui.searchable_list_scroll_id(config.id)
+		next := relay_picker_results(ui.SearchableListConfig{
 			...config
 			query: step.query
 			state: app.relay_picker_selection
 		}, 0) or { return }
-		offset := ui2.list_reveal_offset(next, step.state.active) or { 0.0 }
-		ui2.scroll_to_offset(scroll, offset * relay_picker_scroll_scale())
+		offset := ui.list_reveal_offset(next, step.state.active) or { 0.0 }
+		ui.scroll_to_offset(scroll, offset * relay_picker_scroll_scale())
 	}
 }
 
@@ -92,19 +92,19 @@ fn (mut app Workshop) handle_relay_picker_event(event string) bool {
 		return false
 	}
 	config := app.relay_picker_event_config()
-	if step := ui2.searchable_list_update(config, event, ui2.text(ui2.searchable_list_field_id(config.id))) {
+	if step := ui.searchable_list_update(config, event, ui.text(ui.searchable_list_field_id(config.id))) {
 		app.apply_relay_picker_step(config, step)
 	}
 	return true
 }
 
-fn (mut app Workshop) handle_relay_picker_key(event ui2.KeyEvent) bool {
+fn (mut app Workshop) handle_relay_picker_key(event ui.KeyEvent) bool {
 	if !app.show_shared_relays || !app.shared_picker || app.relay_attach_busy
-		|| workbench_focused_id() != ui2.searchable_list_field_id(relay_picker_list_id) {
+		|| workbench_focused_id() != ui.searchable_list_field_id(relay_picker_list_id) {
 		return false
 	}
 	config := app.relay_picker_event_config()
-	step := ui2.searchable_list_key(config, event) or { return false }
+	step := ui.searchable_list_key(config, event) or { return false }
 	if step.cancelled {
 		app.handle_shared_relay_event('shared_close')
 	} else {
@@ -195,12 +195,12 @@ fn (mut app Workshop) poll_relay_attach() {
 	}
 }
 
-fn relay_picker_view(app &Workshop, width f64) []ui2.Element {
+fn relay_picker_view(app &Workshop, width f64) []ui.Element {
 	mut rows := [
 		label('relay_picker_title', '选择已保存的 Relay', 0, 26, width - 104, 20, workbench_colors.ink),
 		back_button('shared_close', '返回', width - 92, 26, 92, !app.relay_attach_busy),
-		ui2.label('relay_picker_target', ui_text('添加到运行环境 · ') + app.workspace_name(), ui2.rect(0, 72, width, 24), ui2.TextStyle{ size: 14, color: workbench_colors.ink }),
-		ui2.label('relay_picker_hint', '添加后会在此运行环境启动时自动连接。如果环境已运行，重启后生效。', ui2.rect(0, 104, width, 46), ui2.TextStyle{ size: 12, color: workbench_colors.muted, lines: 3 }),
+		ui.label('relay_picker_target', ui_text('添加到运行环境 · ') + app.workspace_name(), ui.rect(0, 72, width, 24), ui.TextStyle{ size: 14, color: workbench_colors.ink }),
+		ui.label('relay_picker_hint', '添加后会在此运行环境启动时自动连接。如果环境已运行，重启后生效。', ui.rect(0, 104, width, 46), ui.TextStyle{ size: 12, color: workbench_colors.muted, lines: 3 }),
 	]
 	mut y := 162.0
 	message := if app.relay_attach_busy {
@@ -215,14 +215,14 @@ fn relay_picker_view(app &Workshop, width f64) []ui2.Element {
 		''
 	}
 	if message != '' {
-		rows << ui2.label('relay_picker_status', message, ui2.rect(0, y, width, 48), ui2.TextStyle{ size: 12, color: workbench_colors.muted, lines: 3 })
+		rows << ui.label('relay_picker_status', message, ui.rect(0, y, width, 48), ui.TextStyle{ size: 12, color: workbench_colors.muted, lines: 3 })
 		y += 56
 	}
-	config := app.relay_picker_list(ui2.rect(0, y, width, relay_picker_list_height))
+	config := app.relay_picker_list(ui.rect(0, y, width, relay_picker_list_height))
 	if config.items.len > 0 && !app.relay_attach_busy {
 		if search := relay_picker_search_field(config) {
 			if results_config := relay_picker_results(config, search.frame.y + search.frame.height + 8) {
-				if results := ui2.list(results_config) {
+				if results := ui.list(results_config) {
 					rows << [search, results]
 					y = results.frame.y + results.frame.height + 12
 					selected := config.items.filter(it.id in config.state.selected)
@@ -233,9 +233,9 @@ fn relay_picker_view(app &Workshop, width f64) []ui2.Element {
 			}
 		}
 	} else if config.items.len == 0 && message == '' {
-		if empty := ui2.empty_state(ui2.EmptyStateConfig{
+		if empty := ui.empty_state(ui.EmptyStateConfig{
 			id: 'relay_picker_empty'
-			frame: ui2.rect(0, y, width, 72)
+			frame: ui.rect(0, y, width, 72)
 			title: ui_text('这里还没有可添加的原生 Relay。')
 			theme: workbench_component_theme
 		}) {

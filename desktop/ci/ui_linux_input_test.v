@@ -1,4 +1,4 @@
-module ui2
+module ui
 
 import gg
 import os
@@ -76,7 +76,7 @@ fn test_clipboard_selection_cut_paste_readonly_and_password() {
  handle_key_down(.v, ctrl)
  assert text('input') == 'keep selected text'
  original_path := os.getenv('PATH')
- os.setenv('PATH', '/ui2-fixture-no-clipboard-tools', true)
+ os.setenv('PATH', '/ui-fixture-no-clipboard-tools', true)
  defer { os.setenv('PATH', original_path, true) }
  handle_key_down(.x, ctrl)
  handle_key_down(.v, ctrl)

@@ -1,13 +1,13 @@
 module main
 
-import ui2
+import ui
 import os
 import crypto.sha256
 
 fn test_font_layout_uses_shared_faces_without_changing_geometry() {
-	root := ui2.screen(workbench_colors.paper, [
+	root := ui.screen(workbench_colors.paper, [
 		label('heading', '项目 Project 状态', 0, 0, 300, 24, workbench_colors.ink),
-		ui2.text_area('logs', 'HTTP latency 123 ms', ui2.rect(0, 80, 300, 100), ui2.BoxStyle{}, ui2.TextStyle{ font_family: 'Menlo', size: 11 }),
+		ui.text_area('logs', 'HTTP latency 123 ms', ui.rect(0, 80, 300, 100), ui.BoxStyle{}, ui.TextStyle{ font_family: 'Menlo', size: 11 }),
 	])
 	adapted := workbench_font_layout(root)
 	assert adapted.children[0].text_style.font_family == workbench_ui_font
@@ -20,7 +20,7 @@ fn test_font_layout_uses_shared_faces_without_changing_geometry() {
 
 fn test_mixed_logs_keep_the_same_monospace_family() {
 	for text in ['HTTP 200', '家庭同步 HTTP 200', '中文，ABC 012'] {
-		root := ui2.text_area('mixed', text, ui2.rect(0, 0, 300, 100), ui2.BoxStyle{}, ui2.TextStyle{ font_family: 'Menlo', size: 14 })
+		root := ui.text_area('mixed', text, ui.rect(0, 0, 300, 100), ui.BoxStyle{}, ui.TextStyle{ font_family: 'Menlo', size: 14 })
 		adapted := workbench_font_layout(root)
 		assert adapted.text_style.font_family == workbench_mono_font
 	}

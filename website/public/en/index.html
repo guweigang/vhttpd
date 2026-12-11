@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>vhttpd — Runtime for real-time apps</title>
+  <meta name="description" content="Run real-time apps over HTTP, WebSocket, SSE, and MCP with vhttpd. Manage local and remote environments with Workbench.">
+  <link rel="canonical" href="https://vhttpd.dev/en">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="vhttpd — Runtime for real-time apps">
+  <meta property="og:description" content="Run real-time apps over HTTP, WebSocket, SSE, and MCP with vhttpd. Manage local and remote environments with Workbench.">
+  <meta property="og:url" content="https://vhttpd.dev/en">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css?v=home-acme">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/en" aria-label="vhttpd home"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="Main navigation"><a href="/en" aria-current="page">Home</a><a href="/en/runtime">Runtime</a><a href="/en/workbench">Workbench</a><a href="/en/marketplace">Marketplace</a></nav>
+      <div class="header-actions"><a class="language-link" href="/" lang="zh-CN" hreflang="zh-CN">简体中文</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+
+    <section class="hero home-hero hub-home"><div class="wrap hero-grid">
+      <div>
+        <p class="kicker"><i></i> Runtime for real-time apps</p>
+        <h1>From HTTP<br>to <span>real-time apps</span></h1>
+        <p class="lede">Run PHP and TypeScript applications over WebSocket, SSE, and MCP. Manage local and remote runtimes from the desktop with Workbench.</p>
+        <div class="actions"><a class="button primary" href="/en/runtime#pipeline">Explore Pipeline <span aria-hidden="true">→</span></a><a class="button secondary" href="/en/workbench">Explore Workbench <span aria-hidden="true">→</span></a><a class="inline-link" href="/en/runtime#quickstart">Quickstart <span aria-hidden="true">→</span></a></div>
+      </div>
+      
+      <figure class="pipeline-hub">
+        <figcaption><span>vhttpd Pipeline topology</span><span>From protocols to applications and model services</span></figcaption>
+        <div class="hub-graph">
+          <div class="hub-side hub-inputs">
+            <strong class="hub-side-label">Clients & protocols</strong>
+            <ul role="list">
+            <li class="hub-node" data-link="web"><strong>Browser & web apps</strong><span>HTTP / SSE</span></li>
+            <li class="hub-node" data-link="ai"><strong>AI apps</strong><span>OpenAI-compatible /v1</span></li>
+            <li class="hub-node" data-link="mini"><strong>WeChat Mini Programs</strong><span>HTTPS / cloud functions</span></li>
+            <li class="hub-node" data-link="socket"><strong>Paseo client</strong><span>WebSocket</span></li>
+            <li class="hub-node" data-link="bot"><strong>Feishu</strong><span>Provider connection</span></li>
+            <li class="hub-node" data-link="mcp"><strong>MCP clients</strong><span>Streamable HTTP</span></li>
+            <li class="hub-node" data-link="relay"><strong>Relay Agent</strong><span>Remote calls</span></li>
+            </ul>
+          </div>
+          <div class="hub-wire hub-wire-in" aria-hidden="true"></div>
+          <div class="hub-core">
+            <img src="/assets/vhttpd-mark.png" alt="" width="50" height="50">
+            <strong>vhttpd</strong>
+            <span>One runtime, multiple pipelines</span>
+            <ul role="list">
+              <li>Ingress</li>
+              <li>Match</li>
+              <li>Policy / transform</li>
+              <li>Egress</li>
+            </ul>
+          </div>
+          <div class="hub-wire hub-wire-out" aria-hidden="true"></div>
+          <div class="hub-side hub-outputs">
+            <strong class="hub-side-label">Runtimes & upstreams</strong>
+            <ul role="list">
+            <li class="hub-node" data-link="web"><strong>vjsx / PHP Worker</strong><span>Application code / PHP CGI</span></li>
+            <li class="hub-node" data-link="ai"><strong>Ollama</strong><span>Local model service</span></li>
+            <li class="hub-node" data-link="ai"><strong>OpenAI API</strong><span>GPT models</span></li>
+            <li class="hub-node" data-link="ai"><strong>Alibaba Cloud Bailian</strong><span>DashScope Coding Plan</span></li>
+            <li class="hub-node" data-link="bot"><strong>Codex app-server</strong><span>Sessions & streamed events</span></li>
+            <li class="hub-node" data-link="mcp"><strong>MCP upstream</strong><span>Remote MCP service</span></li>
+            <li class="hub-node" data-link="relay"><strong>MySQL / PostgreSQL</strong><span>Database resources</span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="hub-caption"><i aria-hidden="true"></i><span>One /v1 endpoint routes by model to Ollama or the OpenAI API.</span></div>
+      </figure>
+    </div></section>
+    <div class="protocol-strip"><div class="wrap"><span>Protocols</span><b>HTTP</b><b>WebSocket</b><b>SSE</b><b>MCP Streamable HTTP</b></div></div>
+    <section class="wrap content-section">
+      <div class="section-heading"><p class="kicker">Runtime + Workbench</p><h2>Build, run, and manage</h2></div>
+      <div class="products"><a class="product" href="/en/runtime">
+      <div class="product-top"><span>RUNTIME</span><span aria-hidden="true">↗</span></div>
+      <h3>Choose the protocols and executors your app needs</h3><p>Configure listeners, routing, and execution in TOML for static sites and services with long-lived connections or streaming responses.</p><div class="product-detail">PHP Worker / vjsx / Relay</div>
+    </a><a class="product" href="/en/workbench">
+      <div class="product-top"><span>WORKBENCH</span><span aria-hidden="true">↗</span></div>
+      <h3>Manage runtimes from your desktop</h3><p>Run local apps, connect to remote hosts, install standalone components, and check logs and runtime status.</p><div class="product-detail">Local hosting / SSH / Admin UI</div>
+    </a></div>
+    </section>
+    <section class="wrap content-section">
+      <div class="section-heading"><p class="kicker">Marketplace</p><h2>Start with an existing app</h2></div>
+      <div class="app-grid home-app-grid"><article class="app-card" data-kind="component">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">⇄</span><span class="app-type">Workbench component</span></div>
+        <h3>Paseo Relay</h3><p>Connect Paseo clients to backends through a WebSocket relay. The vhttpd runtime manages connection state.</p>
+        <div class="app-detail">WebSocket · vjsx · component.toml</div>
+        <a class="inline-link" href="/en/marketplace/paseo-relay">Architecture and request flow <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="component">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">&gt;_</span><span class="app-type">Workbench component</span></div>
+        <h3>CodexBot</h3><p>Start and resume Codex tasks from Feishu, with streamed progress and results in chat.</p>
+        <div class="app-detail">Feishu · Codex · TypeScript</div>
+        <a class="inline-link" href="/en/marketplace/codexbot">Architecture and request flow <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="example">
+        <div class="app-top"><span class="app-icon example" aria-hidden="true">☁</span><span class="app-type">Integration example</span></div>
+        <h3>WeChat Cloud Functions</h3><p>Call functions hosted by vhttpd from a WeChat Mini Program. The example includes a client wrapper, a sample Mini Program, and a local development workflow.</p>
+        <div class="app-detail">WeChat Mini Program · vjsx · MySQL / PostgreSQL</div>
+        <a class="inline-link" href="/en/marketplace/wechat-cloud-functions">Architecture and request flow <span aria-hidden="true">→</span></a>
+      </article><article class="app-card" data-kind="builtin">
+        <div class="app-top"><span class="app-icon component" aria-hidden="true">↻</span><span class="app-type">Built-in app</span></div>
+        <h3>ACME</h3><p>Issue and renew TLS certificates with vhttpd scheduled jobs, then reload them on the live HTTPS listener.</p>
+        <div class="app-detail">Scheduled jobs · HTTP-01 · Live TLS reload</div>
+        <a class="inline-link" href="/en/marketplace/acme#architecture">See the certificate flow <span aria-hidden="true">→</span></a>
+      </article></div><div class="section-action"><a class="button secondary" href="/en/marketplace">Browse the marketplace <span aria-hidden="true">→</span></a></div>
+    </section>
+
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/en"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>Served by vhttpd Runtime</span>
+      <div><a href="/docs">Docs</a><a href="https://github.com/guweigang/vhttpd/issues">Feedback</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

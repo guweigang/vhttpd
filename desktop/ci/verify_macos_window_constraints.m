@@ -43,13 +43,13 @@ int main(void) {
         owned.delegate = probe;
         vhttpd_workbench_close_to_tray((void *)owned,1);
         [(id)owned.delegate windowDidResize:[NSNotification notificationWithName:NSWindowDidResizeNotification object:owned]];
-        NSCAssert(probe.resized, @"ui2 resize callback was not forwarded");
+        NSCAssert(probe.resized, @"ui resize callback was not forwarded");
         [owned performClose:nil];
         [owned close];
         NSCAssert(![NSApp.delegate applicationShouldTerminateAfterLastWindowClosed:NSApp], @"closing the window terminated the app");
         NSCAssert(owned.contentView != nil, @"closed window lost its content");
         NSCAssert(!owned.visible, @"closed window remained visible");
-        NSCAssert(owned.delegate == probe, @"ui2 window delegate was replaced");
+        NSCAssert(owned.delegate == probe, @"ui window delegate was replaced");
         vhttpd_workbench_close_to_tray((void *)owned,0);
         [owned close];
         NSCAssert([NSApp.delegate applicationShouldTerminateAfterLastWindowClosed:NSApp], @"explicit quit was intercepted");

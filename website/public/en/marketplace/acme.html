@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>ACME — vhttpd</title>
+  <meta name="description" content="See how built-in ACME uses vhttpd scheduled jobs, HTTP-01 validation, and live TLS reload to issue and renew certificates.">
+  <link rel="canonical" href="https://vhttpd.dev/en/marketplace/acme">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/marketplace/acme">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/marketplace/acme">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/marketplace/acme">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ACME — vhttpd">
+  <meta property="og:description" content="See how built-in ACME uses vhttpd scheduled jobs, HTTP-01 validation, and live TLS reload to issue and renew certificates.">
+  <meta property="og:url" content="https://vhttpd.dev/en/marketplace/acme">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/en" aria-label="vhttpd home"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="Main navigation"><a href="/en">Home</a><a href="/en/runtime">Runtime</a><a href="/en/workbench">Workbench</a><a href="/en/marketplace" aria-current="true">Marketplace</a></nav>
+      <div class="header-actions"><a class="language-link" href="/marketplace/acme" lang="zh-CN" hreflang="zh-CN">简体中文</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero app-hero">
+      <div class="wrap">
+        <a class="inline-link" href="/en/marketplace"><span aria-hidden="true">←</span> Back to marketplace</a>
+        <p class="kicker detail-kind">Built-in app</p>
+        <h1>ACME</h1>
+        <p class="lede">Issue and renew TLS certificates automatically. vhttpd checks your certificates on a schedule, ACME places orders with a certificate authority, and the existing HTTPS listener picks up each new certificate.</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/guweigang/vhttpd/blob/main/examples/config/acme-v2.toml">View the example configuration <span aria-hidden="true">↗</span></a>
+          <a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/src/builtin_vjsx/acme.mts">View the built-in app source <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="wrap content-section" id="architecture" aria-labelledby="architecture-heading">
+      <div class="section-heading"><h2 id="architecture-heading">From scheduled check to live certificate</h2></div>
+      <div class="app-diagrams">
+        <figure class="app-diagram">
+          <figcaption>Scheduled check and order</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>vhttpd scheduler</strong><span>Registers renew at startup and runs it at a set interval</span></div>
+              <span class="flow-edge">Runs renew <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Built-in ACME app</strong><span>Orders a certificate if one is missing or due for renewal</span></div>
+              <span class="flow-edge">ACME request <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Certificate authority (CA)</strong><span>Returns the order and domain validation requirements</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>HTTP-01 domain validation</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>Certificate authority (CA)</strong><span>Reaches the domain on public TCP port 80</span></div>
+              <span class="flow-edge">HTTP GET <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd HTTP pipeline</strong><span>Matches /.well-known/acme-challenge/* and routes to ACME</span></div>
+              <span class="flow-edge">Matches host and token <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>ACME challenge handler</strong><span>Returns the temporary key authorization to the CA in the HTTP response</span></div>
+            </li>
+          </ol>
+        </figure>
+        <figure class="app-diagram">
+          <figcaption>Certificate activation</figcaption>
+          <ol class="app-flow">
+            <li>
+              <div class="flow-node"><strong>Built-in ACME app</strong><span>Submits a CSR, then downloads and validates the certificate chain</span></div>
+              <span class="flow-edge">Atomic write <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>Local PEM file</strong><span>Stores the certificate chain and locally generated private key</span></div>
+              <span class="flow-edge">Activate or reload <span class="flow-arrow" aria-hidden="true"></span></span>
+            </li>
+            <li>
+              <div class="flow-node"><strong>vhttpd HTTPS listener</strong><span>Serves the new certificate for the hostname on subsequent TLS handshakes</span></div>
+            </li>
+          </ol>
+        </figure>
+      </div>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-steps">
+      <div class="section-heading"><h2 id="app-steps">Issuance, renewal, and retry</h2></div>
+      <ol class="app-flow-details">
+        <li>Each run checks that the local challenge route is ready, then checks each configured hostname. It requests a first certificate when none is usable and renews an existing certificate when it enters the renewal window.</li>
+        <li>ACME holds the challenge token temporarily in memory. Once the CA verifies control of the domain over public HTTP, ACME submits the certificate signing request. The private key is generated and stored locally.</li>
+        <li>The first certificate can bring the HTTPS listener online. Renewals reload the certificate while existing connections continue. If activation fails, ACME restores the previous certificate file and retries after a delay.</li>
+      </ol>
+    </section>
+    <section class="wrap content-section" aria-labelledby="app-capabilities">
+      <div class="section-heading"><h2 id="app-capabilities">What vhttpd and Workbench do</h2></div>
+      <div class="products">
+        <article class="feature"><h3>vhttpd Runtime</h3><p>The runtime runs the vjsx job, routes HTTP-01 challenges, sends requests to the CA, and loads HTTPS certificates. Configure a separate PEM per hostname to let SNI select the certificate at handshake time.</p></article>
+        <article class="feature"><h3>vhttpd Workbench</h3><p>Select the local or remote SSH environment that hosts the service in Workbench to manage runtime configuration, lifecycle, and logs. The configuration uses <code>builtin:acme</code>. The runtime manages issuance and renewal on the target host.</p></article>
+      </div>
+      <p class="section-description">Point the domain to an entry point that forwards public HTTP on port 80 to the challenge pipeline, and configure a private, persistent ACME state directory. The example uses Let’s Encrypt staging. Switch to a production ACME directory for trusted certificates.</p>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/en"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>Served by vhttpd Runtime</span>
+      <div><a href="/docs">Docs</a><a href="https://github.com/guweigang/vhttpd/issues">Feedback</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

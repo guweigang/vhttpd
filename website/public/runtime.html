@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121311">
+  <title>运行时 — vhttpd</title>
+  <meta name="description" content="了解 vhttpd 的 HTTP、WebSocket、SSE、MCP Pipeline、PHP Worker、vjsx 定时任务和 ACME 自动证书。">
+  <link rel="canonical" href="https://vhttpd.dev/runtime">
+  <link rel="alternate" hreflang="zh-CN" href="https://vhttpd.dev/runtime">
+  <link rel="alternate" hreflang="en" href="https://vhttpd.dev/en/runtime">
+  <link rel="alternate" hreflang="x-default" href="https://vhttpd.dev/runtime">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="运行时 — vhttpd">
+  <meta property="og:description" content="了解 vhttpd 的 HTTP、WebSocket、SSE、MCP Pipeline、PHP Worker、vjsx 定时任务和 ACME 自动证书。">
+  <meta property="og:url" content="https://vhttpd.dev/runtime">
+  <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
+  <link rel="stylesheet" href="/assets/site.css?v=runtime-admin-screenshot">
+  <script defer src="/assets/site.js?v=pipeline"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="vhttpd 首页"><img src="/assets/vhttpd-mark.png" alt="" width="30" height="30"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <nav aria-label="主导航"><a href="/">首页</a><a href="/runtime" aria-current="page">运行时</a><a href="/workbench">工作台</a><a href="/marketplace">应用市场</a></nav>
+      <div class="header-actions"><a class="language-link" href="/en/runtime" lang="en" hreflang="en">English</a>
+      <a class="header-source" href="https://github.com/guweigang/vhttpd">GitHub <span aria-hidden="true">↗</span></a></div>
+    </div>
+  </header>
+  <main id="main">
+<section class="hero subhero hub-runtime-hero"><div class="wrap hero-grid">
+      <div><p class="kicker">vhttpd 运行时</p><h1>为实时应用 保持<span>连接</span></h1><p class="lede">用 Pipeline 连接客户端、业务代码和上游服务，在一套运行时中处理 HTTP、WebSocket、SSE、MCP 和模型 API。</p><div class="actions"><a class="button primary" href="#pipeline">探索 Pipeline <span aria-hidden="true">→</span></a><a class="button secondary" href="#quickstart">快速开始 <span aria-hidden="true">→</span></a></div></div>
+    </div></section>
+    <section class="wrap content-section pipeline-section" id="pipeline" aria-labelledby="pipeline-heading">
+      <div class="section-heading"><p class="kicker">vhttpd Pipeline</p><h2 id="pipeline-heading">一个 vhttpd，连接多种应用和服务</h2></div>
+      <p class="section-description">用 Pipeline 将请求和事件送到本地应用、模型或远程服务。vhttpd 也能按间隔调度 vjsx 任务，例如在证书到期前运行 ACME 续期。</p>
+      <figure class="pipeline-hub">
+        <figcaption><span>vhttpd Pipeline 拓扑</span><span>请求与事件 · 定时触发</span></figcaption>
+        <div class="hub-graph hub-graph--scheduled">
+          <div class="hub-side hub-inputs">
+            <strong class="hub-side-label">接入应用、协议与触发器</strong>
+            <ul role="list">
+            <li class="hub-node" data-link="web"><strong>浏览器 / Web 应用</strong><span>HTTP / SSE</span></li>
+            <li class="hub-node" data-link="ai"><strong>AI 应用</strong><span>OpenAI 兼容 /v1</span></li>
+            <li class="hub-node" data-link="mini"><strong>微信小程序</strong><span>HTTPS / 云函数</span></li>
+            <li class="hub-node" data-link="socket"><strong>Paseo 客户端</strong><span>WebSocket</span></li>
+            <li class="hub-node" data-link="scheduled"><strong>定时触发</strong><span>按设定间隔执行</span></li>
+            <li class="hub-node" data-link="bot"><strong>飞书</strong><span>Provider 长连接</span></li>
+            <li class="hub-node" data-link="mcp"><strong>MCP 客户端</strong><span>Streamable HTTP</span></li>
+            <li class="hub-node" data-link="relay"><strong>Relay Agent</strong><span>远端调用</span></li>
+            </ul>
+          </div>
+          <div class="hub-wire hub-wire-in" aria-hidden="true"></div>
+          <div class="hub-core">
+            <div class="hub-core-heading">
+              <img src="/assets/vhttpd-mark.png" alt="" width="50" height="50">
+              <strong>vhttpd</strong>
+              <span>一个运行时，多条 Pipeline</span>
+            </div>
+            <span class="hub-scheduler">定时调度 · <code>renew</code></span>
+            <ul role="list">
+              <li>接入</li>
+              <li>匹配</li>
+              <li>策略 / 转换</li>
+              <li>投递</li>
+            </ul>
+          </div>
+          <div class="hub-wire hub-wire-out" aria-hidden="true"></div>
+          <div class="hub-side hub-outputs">
+            <strong class="hub-side-label">执行器与上游</strong>
+            <ul role="list">
+            <li class="hub-node" data-link="web"><strong>vjsx / PHP Worker</strong><span>业务执行 / PHP CGI</span></li>
+            <li class="hub-node" data-link="ai"><strong>Ollama</strong><span>本地模型服务</span></li>
+            <li class="hub-node" data-link="ai"><strong>OpenAI API</strong><span>GPT 模型</span></li>
+            <li class="hub-node" data-link="ai"><strong>阿里云百炼</strong><span>DashScope Coding Plan</span></li>
+            <li class="hub-node" data-link="scheduled"><a href="/marketplace/acme#architecture"><strong>ACME <span aria-hidden="true">↗</span></strong><span>申请与续期 TLS 证书</span></a></li>
+            <li class="hub-node" data-link="bot"><strong>Codex app-server</strong><span>会话与流式事件</span></li>
+            <li class="hub-node" data-link="mcp"><strong>MCP 上游</strong><span>远程 MCP 服务</span></li>
+            <li class="hub-node" data-link="relay"><strong>MySQL / PostgreSQL</strong><span>数据库资源</span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="hub-caption"><i aria-hidden="true"></i><span>AI 应用走同一个 /v1 入口，vhttpd 按 model 分流到 Ollama 或 OpenAI API。</span> <a href="https://github.com/guweigang/vhttpd/blob/main/examples/config/openai-gateway.toml">查看网关配置 <span aria-hidden="true">↗</span></a></div>
+      </figure>
+      <details class="pipeline-config hub-capabilities">
+        <summary>接入和投递能力</summary>
+        <dl>
+          <div><dt>协议接入</dt><dd>HTTP / HTTPS 监听、WebSocket 连接、MCP Streamable HTTP。HTTP 响应支持 SSE 和文本流。</dd></div>
+          <div><dt>事件入口</dt><dd>Provider 事件（飞书、Codex）、Relay 消息，以及上传完成等运行时内部事件。</dd></div>
+          <div><dt>本地投递</dt><dd>vjsx、PHP Worker 和 PHP CGI。也可通过适配器提供静态文件、接收上传或直接返回固定响应。</dd></div>
+          <div><dt>上游投递</dt><dd>模型后端的示例包括 Ollama、OpenAI API 和百炼 Coding Plan。其他管线可投递到 MCP 上游、vhttpd Relay 或 MySQL / PostgreSQL 资源。</dd></div>
+        </dl>
+      </details>
+      <div class="pipeline-explorer">
+        <h3>展开一条 Pipeline 看看</h3>
+        <p class="pipeline-intro">选择一个实例，跟随流量经过各个节点，并查看对应的 TOML 配置。</p>
+        <div class="pipeline-switch" role="group" aria-label="选择 Pipeline 实例" hidden>
+          <button type="button" data-pipeline="static" aria-pressed="true" aria-controls="pipeline-static">官网静态文件</button>
+          <button type="button" data-pipeline="websocket" aria-pressed="false" aria-controls="pipeline-websocket">Paseo WebSocket</button>
+          <button type="button" data-pipeline="rewrite" aria-pressed="false" aria-controls="pipeline-rewrite">WordPress REST</button>
+          <button type="button" data-pipeline="relay" aria-pressed="false" aria-controls="pipeline-relay">数据库 Relay</button>
+        </div>
+        <article class="pipeline-example" id="pipeline-static" data-pipeline-example="static" aria-label="官网静态文件">
+          <figure class="pipeline-figure">
+            <figcaption><strong>官网静态文件</strong><code>GET /assets/site.css</code></figcaption>
+            <ol class="pipeline-map" role="list">
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">接入 Ingress</span><strong>官网监听</strong><span>HTTP 请求</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">匹配 Match</span><strong>资源路径</strong><span>匹配 CSS、JS 等资源的精确路径</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">策略 / 转换</span><strong>直接投递</strong><span>这条管线没有配置策略或转换</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">投递 Egress</span><strong>静态文件适配器</strong><span>直接读取文件并生成响应</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">执行目标</span><strong>public/assets/site.css</strong><span>CSS 文件</span></div>
+              </li>
+            </ol>
+            <div class="pipeline-return"><span aria-hidden="true">↵</span><strong>回程</strong> <span>HTTP 响应返回浏览器</span></div>
+          </figure>
+          <p class="pipeline-summary">HTTP 请求进入官网监听。匹配资源路径后，静态适配器从 public 读取 CSS，直接返回给浏览器。</p>
+          <details class="pipeline-config">
+            <summary>查看这条 Pipeline 的 TOML</summary>
+            <pre><code>[[pipelines]]
+id = &quot;website.files&quot;
+ingress = &quot;listener:website&quot;
+match.paths = [&quot;/assets/site.css&quot;, &quot;/assets/site.js&quot;, &quot;/assets/vhttpd-mark.png&quot;, &quot;/robots.txt&quot;, &quot;/sitemap.xml&quot;]
+egress = &quot;adapter:files&quot;</code></pre>
+            <a class="inline-link" href="https://github.com/guweigang/vhttpd/blob/main/website/routes.toml">打开完整配置 <span aria-hidden="true">↗</span></a>
+          </details>
+        </article>
+        <article class="pipeline-example" id="pipeline-websocket" data-pipeline-example="websocket" aria-label="Paseo WebSocket">
+          <figure class="pipeline-figure">
+            <figcaption><strong>Paseo WebSocket</strong><code>WebSocket /ws</code></figcaption>
+            <ol class="pipeline-map" role="list">
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">接入 Ingress</span><strong>Paseo 监听</strong><span>WebSocket 连接</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">匹配 Match</span><strong>监听内的路径</strong><span>Pipeline 匹配任意路径，应用处理 /ws</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">策略 / 转换</span><strong>WebSocket actor</strong><span>并发策略按连接键串行处理事件</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">投递 Egress</span><strong>Paseo 处理器</strong><span>将事件交给 engine:paseo</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">执行目标</span><strong>Paseo Relay</strong><span>vjsx 内执行通道配对与帧转发</span></div>
+              </li>
+            </ol>
+            <div class="pipeline-return"><span aria-hidden="true">↵</span><strong>回程</strong> <span>应用经 WebSocket hub 双向转发数据帧</span></div>
+          </figure>
+          <p class="pipeline-summary">WebSocket 连接进入 Paseo 监听。vhttpd 按连接键串行派发事件，vjsx 中的 Paseo Relay 负责通道配对和帧转发。</p>
+          <details class="pipeline-config">
+            <summary>查看这条 Pipeline 的 TOML</summary>
+            <pre><code>[[pipelines]]
+id = &quot;paseo.relay&quot;
+group = &quot;paseo&quot;
+ingress = &quot;listener:paseo&quot;
+match.paths = [&quot;*&quot;]
+policies = [&quot;policy:concurrency/paseo_websocket&quot;]
+egress = &quot;adapter:paseo&quot;</code></pre>
+            <a class="inline-link" href="https://github.com/guweigang/vhttpd/blob/main/examples/paseo-relay/component.toml">打开完整配置 <span aria-hidden="true">↗</span></a>
+          </details>
+        </article>
+        <article class="pipeline-example" id="pipeline-rewrite" data-pipeline-example="rewrite" aria-label="WordPress REST">
+          <figure class="pipeline-figure">
+            <figcaption><strong>WordPress REST</strong><code>GET /wp-json/wp/v2/posts</code></figcaption>
+            <ol class="pipeline-map" role="list">
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">接入 Ingress</span><strong>Web 监听</strong><span>进入 HTTP 服务</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">匹配 Match</span><strong>REST 路径</strong><span>检查请求方法和 /wp-json 路径</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">策略 / 转换</span><strong>限制与改写</strong><span>限制请求体，重写 rest_route，添加响应头</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">投递 Egress</span><strong>PHP CGI 适配器</strong><span>用改写后的路径调用 PHP CGI</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">执行目标</span><strong>WordPress</strong><span>index.php 处理 REST 请求</span></div>
+              </li>
+            </ol>
+            <div class="pipeline-return"><span aria-hidden="true">↵</span><strong>回程</strong> <span>PHP 响应经 vhttpd 返回客户端</span></div>
+          </figure>
+          <p class="pipeline-summary">vhttpd 匹配 REST 路径与请求方法，应用请求体限制和响应头策略，并将路径改写成 WordPress 能识别的 PHP 请求。</p>
+          <details class="pipeline-config">
+            <summary>查看这条 Pipeline 的 TOML</summary>
+            <pre><code>[[pipelines]]
+id = &quot;rest.pretty-route&quot;
+group = &quot;wordpress.rest&quot;
+ingress = &quot;listener:web&quot;
+match.methods = [&quot;GET&quot;, &quot;HEAD&quot;, &quot;POST&quot;, &quot;PUT&quot;, &quot;PATCH&quot;, &quot;DELETE&quot;]
+match.paths = [&quot;/wp-json&quot;, &quot;/wp-json/*&quot;]
+transforms = [&quot;transform:wp-json-rewrite&quot;]
+policies = [
+    &quot;policy:limits/wordpress-request&quot;,
+    &quot;policy:response/nosniff&quot;
+]
+egress = &quot;adapter:wordpress-cgi&quot;</code></pre>
+            <a class="inline-link" href="https://github.com/guweigang/vhttpd/blob/main/examples/wordpress/vhttpd-v2.toml">打开完整配置 <span aria-hidden="true">↗</span></a>
+          </details>
+        </article>
+        <article class="pipeline-example" id="pipeline-relay" data-pipeline-example="relay" aria-label="数据库 Relay">
+          <figure class="pipeline-figure">
+            <figcaption><strong>数据库 Relay</strong><code>Relay · resource/database</code></figcaption>
+            <ol class="pipeline-map" role="list">
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">接入 Ingress</span><strong>数据库 Hub</strong><span>接收来自 Agent 的 Relay 调用</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">匹配 Match</span><strong>Relay 路由</strong><span>按 resource/database 找到管线</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">策略 / 转换</span><strong>直接投递</strong><span>访问范围由数据库适配器配置</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">投递 Egress</span><strong>数据库适配器</strong><span>绑定 db/wechat，示例默认只读</span></div>
+              </li>
+              <li>
+                <div class="pipeline-port" aria-hidden="true"><i></i></div>
+                <div class="pipeline-node"><span class="pipeline-field">执行目标</span><strong>远端 MySQL</strong><span>连接由远端 vhttpd 管理</span></div>
+              </li>
+            </ol>
+            <div class="pipeline-return"><span aria-hidden="true">↵</span><strong>回程</strong> <span>数据库结果沿 Relay 返回本机</span></div>
+          </figure>
+          <p class="pipeline-summary">微信云函数调试示例通过已认证的 Relay 把本机数据库调用送到远端 Hub。适配器将调用交给远端环境已有的 MySQL 资源。</p>
+          <details class="pipeline-config">
+            <summary>查看这条 Pipeline 的 TOML</summary>
+            <pre><code>[[pipelines]]
+id = &quot;resource/database&quot;
+ingress = &quot;relay:database&quot;
+egress = &quot;adapter:remote_database&quot;</code></pre>
+            <a class="inline-link" href="https://github.com/guweigang/vhttpd/blob/main/examples/wechat-cloud-functions/relay/mysql-hub.toml">打开完整配置 <span aria-hidden="true">↗</span></a>
+          </details>
+        </article>
+      </div>
+    </section>
+<section class="wrap content-section">
+      <div class="section-heading"><p class="kicker">运行时能力</p><h2>从接入请求到观测运行状态</h2></div>
+      <div class="feature-grid"><article class="feature"><span class="feature-icon" aria-hidden="true">⇄</span><h3>协议与路由</h3><p>按监听、主机名、路径和请求特征配置管线。提供静态文件、HTTP 服务、WebSocket、SSE、文本流和 MCP Streamable HTTP。</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">&gt;_</span><h3>PHP Worker 与 vjsx</h3><p>为 PHP 应用配置外部 Worker 池，或在 vhttpd 进程内运行 vjsx 的 JavaScript / TypeScript 处理器。</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">≋</span><h3>流式上游</h3><p>由运行时维护上游与下游的流式连接，可用于 AI 输出、事件转发和流式协议集成。</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">⋈</span><h3>Relay 与服务集成</h3><p>用 Hub 和 Agent 连接本地服务与远端入口，或接入飞书等长连接事件源。</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">◎</span><h3>运行观测</h3><p>从 Admin UI 或管理 API 查看监听、路由、Worker、近期请求和运行事件。</p></article><article class="feature"><span class="feature-icon" aria-hidden="true">◫</span><h3>静态站点与 TLS</h3><p>将官网这类静态站点交给静态文件适配器。公网入口可以配置 TLS 和 ACME 证书。</p></article></div>
+      <figure class="runtime-screenshot">
+        <a href="/assets/vhttpd_admin_screenshot.png?v=runtime-admin" aria-label="查看 vhttpd 管理后台原图">
+          <img src="/assets/vhttpd_admin_screenshot.png?v=runtime-admin" alt="vhttpd 管理后台运行总览，显示业务监听、配置状态、请求指标和执行器负载" width="1032" height="843" loading="lazy" decoding="async">
+        </a>
+      </figure>
+    </section>
+    <section class="wrap content-section" id="scheduled-jobs" aria-labelledby="scheduled-jobs-heading">
+      <div class="section-heading"><h2 id="scheduled-jobs-heading">在 vhttpd 里运行定时任务</h2></div>
+      <p class="section-description">vjsx 应用启动时可用 <code>runtime.schedule(name, intervalSeconds, handler)</code> 注册任务。vhttpd 按设定的秒数间隔主动调用 <code>jobs</code> 中对应的处理器，即使没有业务请求也会执行。同一任务的上一次运行尚未结束时，本次触发会跳过。</p>
+      <ol class="steps">
+        <li><h3>定期检查</h3><p>内置 ACME 应用注册 <code>renew</code> 任务，检查每个配置域名的证书。缺少可用证书时申请，进入续期窗口时更新。</p></li>
+        <li><h3>验证域名并签发</h3><p>证书颁发机构通过公网 HTTP 请求验证域名。vhttpd 的 Pipeline 将 HTTP-01 挑战交给 ACME 处理。</p></li>
+        <li><h3>让新证书生效</h3><p>ACME 保存签发的证书，vhttpd 激活 HTTPS 监听器或热更新证书。后续 TLS 握手使用新证书。</p></li>
+      </ol>
+      <div class="actions"><a class="button secondary" href="/marketplace/acme#architecture">查看 ACME 证书链路 <span aria-hidden="true">→</span></a></div>
+    </section>
+    <section class="wrap content-section" id="quickstart">
+      <div class="section-heading"><p class="kicker">Quickstart</p><h2>运行你的第一个 vhttpd 站点</h2></div>
+      
+<div class="quickstart">
+  <div><h3>先在本机跑起这个官网</h3><p>从 Releases 安装适用于你系统的 vhttpd，并确保命令在 PATH 内。以下流程已在 vhttpd 0.9.4 验证。克隆仓库后，用独立配置启动官网。</p>
+  <p>浏览器访问 <a href="http://127.0.0.1:8787/">http://127.0.0.1:8787/</a>。要部署到公网，使用官网的 HTTPS 配置。</p></div>
+  <div class="code-panel">
+    <div class="code-bar"><span>终端</span><button type="button" data-copy="start-command" hidden>复制命令</button></div>
+    <pre><code id="start-command">git clone https://github.com/guweigang/vhttpd.git
+cd vhttpd
+vhttpd --config website/vhttpd.toml</code></pre>
+    <p class="copy-status" role="status"></p>
+  </div>
+</div>
+<div class="actions"><a class="button primary" href="https://github.com/guweigang/vhttpd/releases/latest">获取运行时 <span aria-hidden="true">↗</span></a><a class="button secondary" href="https://github.com/guweigang/vhttpd/blob/main/website/vhttpd.production.toml">公网部署配置 <span aria-hidden="true">↗</span></a></div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="/"><img src="/assets/vhttpd-mark.png" alt="" width="26" height="26"><span>vhttpd<span class="brand-dot">.</span></span></a>
+      <span>本站由 vhttpd 运行时 提供服务</span>
+      <div><a href="/docs">文档</a><a href="https://github.com/guweigang/vhttpd/issues">反馈</a><a href="https://github.com/guweigang/vhttpd">GitHub ↗</a></div>
+    </div>
+  </footer>
+</body>
+</html>

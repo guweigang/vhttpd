@@ -1,7 +1,7 @@
 module main
 
 import host
-import ui2
+import ui
 
 fn (mut app Workshop) deployment_command(action host.ServerAction) {
 	if app.deployment_local < 0 || app.deployment_local >= app.projects.len { return }
@@ -80,7 +80,7 @@ fn (mut app Workshop) handle_deployment_event(event string) bool {
 	return true
 }
 
-fn application_deployment_view(app &Workshop, width f64) []ui2.Element {
+fn application_deployment_view(app &Workshop, width f64) []ui.Element {
 	mut rows := [
 		label('deploy_title', '部署工程到运行环境', 0, 30, width - 120, 24, workbench_colors.ink),
 		back_button('deploy_close', '返回运行环境', width - 110, 29, 110, !app.server_busy),
@@ -91,13 +91,13 @@ fn application_deployment_view(app &Workshop, width f64) []ui2.Element {
 	rows << label('deploy_source_title', '源工程 · 源码、静态资源与 include', 0, y, width, 14, workbench_colors.ink)
 	y += 34
 	if app.projects.len > 0 {
-		mut items := []ui2.ListItem{cap: app.projects.len}
+		mut items := []ui.ListItem{cap: app.projects.len}
 		for i, project in app.projects {
-			items << ui2.ListItem{id: 'deploy_local_${i}', title: project.name, enabled: enabled}
+			items << ui.ListItem{id: 'deploy_local_${i}', title: project.name, enabled: enabled}
 		}
 		height := workbench_item_list_height(items, 220)
 		if list := workbench_item_list('workbench_list_deploy_sources', ui_text('源工程 · 源码、静态资源与 include'),
-			ui2.rect(0, y, width, height), items, 'deploy_local_${app.deployment_local}') {
+			ui.rect(0, y, width, height), items, 'deploy_local_${app.deployment_local}') {
 			rows << list
 			y += height + 8
 		}
@@ -105,7 +105,7 @@ fn application_deployment_view(app &Workshop, width f64) []ui2.Element {
 	rows << label('deploy_target_title', '目标运行环境 · 共用 vhttpd 进程', 0, y + 8, width, 14, workbench_colors.ink)
 	y += 46
 	if app.remote_profiles.len > 0 {
-		items := app.remote_profiles.map(ui2.ListItem{
+		items := app.remote_profiles.map(ui.ListItem{
 			id: 'deploy_target_' + it.id
 			title: it.name
 			description: it.ssh_host
@@ -113,7 +113,7 @@ fn application_deployment_view(app &Workshop, width f64) []ui2.Element {
 		})
 		height := workbench_item_list_height(items, 220)
 		if list := workbench_item_list('workbench_list_deploy_targets', ui_text('目标运行环境 · 共用 vhttpd 进程'),
-			ui2.rect(0, y, width, height), items, 'deploy_target_' + app.deployment_remote) {
+			ui.rect(0, y, width, height), items, 'deploy_target_' + app.deployment_remote) {
 			rows << list
 			y += height + 8
 		}
@@ -121,21 +121,21 @@ fn application_deployment_view(app &Workshop, width f64) []ui2.Element {
 	targets := app.remote_profiles.filter(it.id == app.deployment_remote)
 	connected := targets.len == 1 && app.server_snapshot.connected && app.server_snapshot.server_id == targets[0].server_id
 	if !connected {
-		rows << state_notice('deploy_connection', '先连接目标服务器', '选择远端实例后，连接其服务器。密码只在本次会话使用。', ui2.rect(0, y + 8, width, 88), 'info')
+		rows << state_notice('deploy_connection', '先连接目标服务器', '选择远端实例后，连接其服务器。密码只在本次会话使用。', ui.rect(0, y + 8, width, 88), 'info')
 		y += 110
 		rows << button('deploy_connect', '连接目标实例', 0, y, 160, true, targets.len == 1 && enabled)
 		return rows
 	}
-	rows << state_notice('deploy_boundary', '保留远端运行环境', '保留监听地址、端口与认证；不覆盖 .env、日志、数据库、运行包和工作台状态。首版要求监听标识及协议一致；符号链接或目录外来源需先整理为项目内文件。', ui2.rect(0, y + 8, width, 110), 'info')
+	rows << state_notice('deploy_boundary', '保留远端运行环境', '保留监听地址、端口与认证；不覆盖 .env、日志、数据库、运行包和工作台状态。首版要求监听标识及协议一致；符号链接或目录外来源需先整理为项目内文件。', ui.rect(0, y + 8, width, 110), 'info')
 	y += 136
 	if app.server_busy || app.server_snapshot.busy {
-		rows << state_notice('deploy_busy', '正在处理部署操作', '正在准备预览或提交部署，请稍候；执行结果会同步到这里。', ui2.rect(0, y, width, 88), 'info')
+		rows << state_notice('deploy_busy', '正在处理部署操作', '正在准备预览或提交部署，请稍候；执行结果会同步到这里。', ui.rect(0, y, width, 88), 'info')
 		y += 106
 	}
 	rows << button('deploy_prepare', '预览并校验部署', 0, y, 175, true, enabled && app.projects.len > 0 && targets.len == 1)
 	y += 52
 	if app.server_snapshot.error {
-		rows << state_notice('deploy_error', '预检或操作未完成', app.server_snapshot.message, ui2.rect(0, y, width, 110), 'danger')
+		rows << state_notice('deploy_error', '预检或操作未完成', app.server_snapshot.message, ui.rect(0, y, width, 110), 'danger')
 		y += 128
 	}
 	preview := app.server_snapshot.deployment_preview
@@ -178,9 +178,9 @@ fn application_deployment_view(app &Workshop, width f64) []ui2.Element {
 					'远端执行部署与恢复，断开 SSH 后仍会继续。完成后按整个项目检查生效。'
 				} else {
 					host.application_deployment_hint(status.error)
-				}, ui2.rect(0, y, width, 110), tone)
+				}, ui.rect(0, y, width, 110), tone)
 				y += 128
-				rows << ui2.label('deployment_log', '远端日志：' + status.config_path.all_before_last('/') + '/.desktop-deployments/' + status.id + '/runtime.log', ui2.rect(0, y, width, 60), ui2.TextStyle{ size: 11, color: workbench_colors.muted, lines: 3 })
+				rows << ui.label('deployment_log', '远端日志：' + status.config_path.all_before_last('/') + '/.desktop-deployments/' + status.id + '/runtime.log', ui.rect(0, y, width, 60), ui.TextStyle{ size: 11, color: workbench_colors.muted, lines: 3 })
 				y += 72
 			}
 		}

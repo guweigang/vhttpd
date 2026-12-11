@@ -11,7 +11,7 @@ static int vhttpd_workbench_register_font_windows(const wchar_t *path) {
 
 
 static void vhttpd_workbench_prepare_windows_display(void) {
-    // Use one system-DPI coordinate space throughout the native ui2 tree.
+    // Use one system-DPI coordinate space throughout the native ui tree.
     SetProcessDPIAware();
 }
 static double vhttpd_workbench_windows_scale(void) {
@@ -22,7 +22,7 @@ static double vhttpd_workbench_windows_scale(void) {
     return scale > 0 ? scale : 1.0;
 }
 
-// Match ui2's 10.5pt (=14 logical px) body font and its native DPI rounding.
+// Match ui's 10.5pt (=14 logical px) body font and its native DPI rounding.
 static double vhttpd_workbench_field_line_height(void) {
     static double cached = 0;
     if (cached > 0) return cached;
@@ -117,7 +117,7 @@ static void vhttpd_workbench_configure_windows(void *window) {
 
 // Keep Win32's popup lifetime, keyboard navigation, accessibility strings and
 // monitor placement, but draw only this menu's rows with workbench typography.
-// No full-window transparent child is mounted over the ui2 sibling controls.
+// No full-window transparent child is mounted over the ui sibling controls.
 typedef struct {
     HFONT font;
     double scale;

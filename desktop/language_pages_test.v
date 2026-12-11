@@ -4,11 +4,11 @@ import app_bundle
 import host
 import json2 as json
 import os
-import ui2
+import ui
 
 struct LanguagePage {
 	name string
-	rows []ui2.Element
+	rows []ui.Element
 }
 
 struct LanguagePageIssue {
@@ -25,29 +25,29 @@ struct LanguagePageIssue {
 __global language_audit_index = 0
 __global language_audit_width = 708.0
 
-fn language_audit_window() ui2.Element {
+fn language_audit_window() ui.Element {
 	pages:=language_page_fixtures(language_audit_width)
 	page:=pages[language_audit_index]
-	content:=workbench_text_layout(localize_element(workbench_font_layout(ui2.screen(workbench_colors.paper,page.rows))))
-	return ui2.screen(workbench_colors.paper,[
-		ui2.dropdown('audit_page',page.name,pages.map(it.name),ui2.rect(16,12,300,36),ui2.BoxStyle{},ui2.TextStyle{size:14,font_family:workbench_ui_font}),
+	content:=workbench_text_layout(localize_element(workbench_font_layout(ui.screen(workbench_colors.paper,page.rows))))
+	return ui.screen(workbench_colors.paper,[
+		ui.dropdown('audit_page',page.name,pages.map(it.name),ui.rect(16,12,300,36),ui.BoxStyle{},ui.TextStyle{size:14,font_family:workbench_ui_font}),
 		button('audit_language',if workbench_language=='en' {'中文'} else {'English'},328,12,96,false,true),
 		button('audit_width',if language_audit_width==708 {'488 px'} else {'708 px'},436,12,96,false,true),
 		button('audit_next','Next →',544,12,140,true,true),
-		ui2.scroll('audit_content',ui2.rect(16,64,language_audit_width,ui2.bounds().height-80),workbench_colors.paper,content.children),
+		ui.scroll('audit_content',ui.rect(16,64,language_audit_width,ui.bounds().height-80),workbench_colors.paper,content.children),
 	])
 }
 
 fn language_audit_event(event string) {
 	match event {
-		'audit_page' {for i,page in language_page_fixtures(language_audit_width) {if page.name==ui2.text(event) {language_audit_index=i;break}}}
+		'audit_page' {for i,page in language_page_fixtures(language_audit_width) {if page.name==ui.text(event) {language_audit_index=i;break}}}
 		'audit_language' {workbench_language=if workbench_language=='en' {'zh-CN'} else {'en'}}
 		'audit_width' {language_audit_width=if language_audit_width==708 {488.0} else {708.0}}
 		'audit_next' {language_audit_index=(language_audit_index+1)%language_page_fixtures(language_audit_width).len}
 		else {return}
 	}
-	ui2.scroll_to_offset('audit_content',0)
-	ui2.refresh()
+	ui.scroll_to_offset('audit_content',0)
+	ui.refresh()
 }
 
 fn language_page_fixtures(width f64) []LanguagePage {
@@ -143,7 +143,7 @@ fn language_page_fixtures(width f64) []LanguagePage {
 	return pages
 }
 
-fn language_scan_page(e ui2.Element, page string, language string, width f64, mut issues []LanguagePageIssue) {
+fn language_scan_page(e ui.Element, page string, language string, width f64, mut issues []LanguagePageIssue) {
 	if e.hidden {return}
 	for text in [e.text,e.placeholder,e.accessibility_label] {
 		if language=='en' && text.runes().any(it>=0x4e00 && it<=0x9fff) {
@@ -155,7 +155,7 @@ fn language_scan_page(e ui2.Element, page string, language string, width f64, mu
 		if measured>e.frame.width-12+1 {issues << LanguagePageIssue{page:page,language:language,width:width,id:e.id,kind:'placeholder-width',text:e.placeholder,required:measured,available:e.frame.width-12}}
 	}
 	if e.kind==.label && e.text!='' && e.frame.width>0 {
-		measured:=ui2.measure_layout_text(e.text,ui2.TextStyle{...e.text_style,lines:10000},1000000) or {panic(err)}
+		measured:=ui.measure_layout_text(e.text,ui.TextStyle{...e.text_style,lines:10000},1000000) or {panic(err)}
 		if measured.width>e.frame.width-2+1 {
 			issues << LanguagePageIssue{page:page,language:language,width:width,id:e.id,kind:'width',text:e.text,required:measured.width,available:e.frame.width-2}
 		} else if e.text_style.lines>1 && measured.height>e.frame.height+2 {
@@ -174,7 +174,7 @@ fn test_page_language_and_text_bounds_audit() ! {
 	}
 	if os.getenv('VHTTPD_LANGUAGE_AUDIT_UI')=='1' {
 		workbench_language='en'
-		ui2.run_window('Language pages QA',740,880,language_audit_window,language_audit_event)
+		ui.run_window('Language pages QA',740,880,language_audit_window,language_audit_event)
 		return
 	}
 	mut issues:=[]LanguagePageIssue{}
@@ -183,7 +183,7 @@ fn test_page_language_and_text_bounds_audit() ! {
 		workbench_language=language
 		for width in [488.0,708.0] {
 			for page in language_page_fixtures(width) {
-				root:=workbench_text_layout(localize_element(workbench_font_layout(ui2.screen(workbench_colors.paper,page.rows))))
+				root:=workbench_text_layout(localize_element(workbench_font_layout(ui.screen(workbench_colors.paper,page.rows))))
 				language_scan_page(root,page.name,language,width,mut issues)
 				count++
 			}

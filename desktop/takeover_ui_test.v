@@ -5,7 +5,7 @@ import host
 import json2 as json
 import os
 import time
-import ui2
+import ui
 
 fn takeover_test_fixture() !(Workshop, string, []host.ApplicationBinding) {
 	root := os.join_path(os.real_path(os.temp_dir()), 'takeover-scope-${os.getpid()}-${time.sys_mono_now()}')
@@ -45,8 +45,8 @@ fn test_takeover_and_relay_logs_have_valid_trees_in_both_states() ! {
 	for active in [false, true] {
 		app := Workshop{ takeover_relay: 'edge', snapshot: host.Snapshot{ phase: .running, takeover_relay_id: 'edge', takeover_status: host.TakeoverStatus{ known: true, active: active } } }
 		for width in [488.0, 708.0] {
-			ui2.validate_element_tree(ui2.screen(workbench_colors.paper, takeover_view(&app, width)))!
-			ui2.validate_element_tree(ui2.screen(workbench_colors.paper, relay_monitor_view(&app, width)))!
+			ui.validate_element_tree(ui.screen(workbench_colors.paper, takeover_view(&app, width)))!
+			ui.validate_element_tree(ui.screen(workbench_colors.paper, relay_monitor_view(&app, width)))!
 		}
 	}
 }
@@ -56,8 +56,8 @@ fn test_takeover_entry_scopes_targets_to_selected_application_and_stays_availabl
 	mut app, root, bindings := takeover_test_fixture()!
 	defer { restore_takeover_fixture(root, previous) }
 	for width in [488.0, 708.0] {
-		tree := ui2.screen(workbench_colors.paper, runtime_workspace_view(mut app, width, 740))
-		ui2.validate_element_tree(tree)!
+		tree := ui.screen(workbench_colors.paper, runtime_workspace_view(mut app, width, 740))
+		ui.validate_element_tree(tree)!
 		assert menu_button_enabled(tree, 'takeover_open')
 	}
 	assert app.handle_takeover_event('takeover_open')
@@ -65,8 +65,8 @@ fn test_takeover_entry_scopes_targets_to_selected_application_and_stays_availabl
 	assert app.takeover_application_id == 'alpha'
 	assert app.takeover_targets().map(it.binding.installation_id) == bindings[..2].map(it.installation_id)
 	assert app.selected_takeover_target().binding.installation_id == ''
-	form := ui2.screen(workbench_colors.paper, takeover_view(&app, 488))
-	ui2.validate_element_tree(form)!
+	form := ui.screen(workbench_colors.paper, takeover_view(&app, 488))
+	ui.validate_element_tree(form)!
 	assert menu_button_enabled(form, 'takeover_runtime_start')
 	assert !menu_button_enabled(form, 'takeover_start')
 	assert !menu_button_enabled(form, 'takeover_status')
@@ -79,7 +79,7 @@ fn test_takeover_entry_scopes_targets_to_selected_application_and_stays_availabl
 	app.handle_takeover_event('takeover_open')
 	assert app.selected_takeover_target().key() == bindings[0].installation_id + '/alpha'
 	assert app.takeover_binding_id == app.selected_takeover_target().key()
-	single := ui2.screen(workbench_colors.paper, takeover_view(&app, 488))
+	single := ui.screen(workbench_colors.paper, takeover_view(&app, 488))
 	assert !takeover_test_text(single).contains('选择远端安装')
 	assert takeover_test_text(single).contains('multi-app / alpha')
 	assert takeover_test_text(single).contains('执行器：alpha')
@@ -100,7 +100,7 @@ fn test_active_takeover_cannot_be_switched_or_stopped_from_another_app() ! {
 	// An active foreign lease must not enable the End action for alpha.
 	app.notice = ''
 	app.snapshot = host.Snapshot{ ...app.snapshot, takeover_status: host.TakeoverStatus{ known: true, active: true, application_id: bindings[2].app_id, installation_id: bindings[2].installation_id } }
-	foreign := ui2.screen(workbench_colors.paper, takeover_view(&app, 488))
+	foreign := ui.screen(workbench_colors.paper, takeover_view(&app, 488))
 	assert !menu_button_enabled(foreign, 'takeover_stop')
 	assert takeover_test_text(foreign).contains('其他应用接管')
 	app.handle_takeover_event('takeover_stop')
@@ -110,7 +110,7 @@ fn test_active_takeover_cannot_be_switched_or_stopped_from_another_app() ! {
 	app.handle_takeover_event('takeover_open')
 	assert app.takeover_application_id == 'beta'
 	assert app.selected_takeover_target().binding.installation_id == bindings[2].installation_id
-	assert menu_button_enabled(ui2.screen(workbench_colors.paper, takeover_view(&app, 488)), 'takeover_stop')
+	assert menu_button_enabled(ui.screen(workbench_colors.paper, takeover_view(&app, 488)), 'takeover_stop')
 }
 
 fn test_stale_application_context_and_missing_binding_never_queue_takeover_mutations() ! {
@@ -128,13 +128,13 @@ fn test_stale_application_context_and_missing_binding_never_queue_takeover_mutat
 	assert app.sequence == 0 && app.notice.contains('身份已变化')
 }
 
-fn takeover_test_text(element ui2.Element) string {
+fn takeover_test_text(element ui.Element) string {
 	mut out := element.text
 	for child in element.children { out += '\n' + takeover_test_text(child) }
 	return out
 }
 
-fn takeover_test_has_id(element ui2.Element, id string) bool {
+fn takeover_test_has_id(element ui.Element, id string) bool {
 	if element.id == id { return true }
 	return element.children.any(takeover_test_has_id(it, id))
 }
@@ -148,8 +148,8 @@ fn test_auto_takeover_can_start_stopped_environment_without_manual_relay_input()
  app.handle_takeover_event('takeover_open')
  assert app.selected_takeover_target().open_app_id == 'fixture'
  app.takeover_account='fixture-account'
- tree := ui2.screen(workbench_colors.paper,takeover_view(&app,488))
- ui2.validate_element_tree(tree)!
+ tree := ui.screen(workbench_colors.paper,takeover_view(&app,488))
+ ui.validate_element_tree(tree)!
  assert menu_button_enabled(tree,'takeover_start')
  assert !takeover_test_text(tree).contains('配置接收入口…')
  assert !takeover_test_has_id(tree,'takeover_app_id')
@@ -157,7 +157,7 @@ fn test_auto_takeover_can_start_stopped_environment_without_manual_relay_input()
  app.takeover_auto_sequence=1
  app.sequence=1
  app.takeover_progress='正在准备自动接管…'
- busy := ui2.screen(workbench_colors.paper,takeover_view(&app,488))
+ busy := ui.screen(workbench_colors.paper,takeover_view(&app,488))
  assert !menu_button_enabled(busy,'takeover_start')
  assert !menu_button_enabled(busy,'takeover_close')
  assert takeover_test_text(busy).contains('正在准备自动接管')
@@ -169,19 +169,19 @@ fn test_database_relay_has_direct_entry_and_can_be_managed_without_a_takeover_ac
 	defer { restore_takeover_fixture(root, previous) }
 	os.write_file(root + '/data/application-bindings.json', json.encode([bindings[0]]))!
 	for width in [488.0, 708.0] {
-		overview := ui2.screen(workbench_colors.paper, relay_overview_view(&app, width, false))
-		ui2.validate_element_tree(overview)!
+		overview := ui.screen(workbench_colors.paper, relay_overview_view(&app, width, false))
+		ui.validate_element_tree(overview)!
 		assert menu_button_enabled(overview, 'takeover_database_open')
 	}
 	assert app.handle_takeover_event('takeover_database_open')
 	assert app.show_takeover && app.show_database_relay
 	assert app.takeover_account == ''
-	page := ui2.screen(workbench_colors.paper, takeover_view(&app, 488))
-	ui2.validate_element_tree(page)!
+	page := ui.screen(workbench_colors.paper, takeover_view(&app, 488))
+	ui.validate_element_tree(page)!
 	assert menu_button_enabled(page, 'takeover_database_start')
 	assert !takeover_test_has_id(page, 'takeover_account')
 	app.snapshot = host.Snapshot{ ...app.snapshot, phase: .running, database_relay_installation: bindings[0].installation_id }
-	active := ui2.screen(workbench_colors.paper, takeover_view(&app, 488))
-	ui2.validate_element_tree(active)!
+	active := ui.screen(workbench_colors.paper, takeover_view(&app, 488))
+	ui.validate_element_tree(active)!
 	assert menu_button_enabled(active, 'takeover_database_stop')
 }
