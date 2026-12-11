@@ -10,7 +10,26 @@ status: draft
 ---
 # Desktop MCP 应用开发与远端运维设计
 
-Agent 负责理解需求、编辑应用和根据运行证据迭代。Desktop 掌管工作区授权、主机连接、配置校验和运行时操作。第一阶段的交付标准是，用户在 Desktop 选定应用后，受信任的 Agent 客户端能完成一次 vhttpd 应用修改、业务验证和失败恢复，并能通过公网 Relay 调用同一个 Desktop MCP。本项目按用户选择使用 DSH、WorkBuddy 实际验收；ChatGPT 网页可作为支持相应接入与认证方式时的另一个客户端，不是当前交付的单独阻塞项。
+Agent 负责理解需求、编辑应用和根据运行证据迭代。Desktop 掌管工作区授权、主机连接、配置校验和运行时操作。第一阶段的交付标准是，受信任的 Agent 客户端连接一次 Desktop MCP，查询并显式指定目标，然后完成一次 vhttpd 应用修改、业务验证和失败恢复，并能通过公网 Relay 调用同一个 Desktop MCP。本项目按用户选择使用 DSH、WorkBuddy 实际验收；ChatGPT 网页可作为支持相应接入与认证方式时的另一个客户端，不是当前交付的单独阻塞项。
+
+## 全局 Desktop MCP（2026-12-11）
+
+在 Desktop 选择「管理 → 模型开发 · MCP… → 开启全局 MCP」。Agent 配置一次本机 Streamable HTTP URL 和 Bearer 后，通过同一连接操作登记的目标。Desktop 当前页面和侧栏选择只影响界面显示。主机信任以及需要人工确认的发布、配置或运维操作沿用 Desktop 审批。
+
+| 目标 | 发现入口 | 调用参数 |
+| --- | --- | --- |
+| 本机运行环境 | `context_get({})` | `environment_id` |
+| 本机应用 | `context_get({})` 返回每个环境的应用列表 | `environment_id`、`application_id` |
+| 原位源码 | 在 Desktop 授权目录后调用 `context_get({})` | `workspace_id`，绑定与编辑使用该工作区的 `binding_revision` |
+| 远端主机 | `targets_list` | `host_id` |
+| 远端环境、安装 | `targets_list`、`target_status`、`target_applications_list` | `target_id` 或工具支持的 `environment_id`、工具要求的安装或应用 ID |
+| 从本地发布、接管远端流量 | 分别发现本地应用和远端环境 | 远端 `target_id`，本地 `local_environment_id`、`local_application_id` |
+
+本机应用、环境及源码工作区使用各自的上下文版本。主机和仅远端目标操作使用无参 `context_get` 返回的全局版本。预检后以相同目标和计划 ID 继续，缺少目标或跨目标引用的计划均被拒绝。一个环境内的启停仍影响该环境的全部应用。
+
+DSH 使用实际 Desktop 界面签发的 Bearer，在同一次会话中用两个环境下同名的 `hello` 应用执行 `files_list`。调用顺序是 Alpha → Beta → Alpha，返回各自的标记文件。两个环境的 `runtime_status` 均返回正确环境名及 `stopped`。同一会话还分别调用了两台隔离登记主机的 `host_inventory_get`，以及两个远端环境的 `target_status`。该会话共完成 11 次工具调用。测试主机保持断开，仅验证发现和路由。
+
+自动回归覆盖跨环境计划拒绝、共享监听端口上的本机与 Relay 凭据隔离、切换界面目标时授权固定，以及撤销后旧 Bearer 失效。局域回环的 vhttpd Hub 和 WebSocket Agent 集成回归也已运行。公网域名和远端写操作本轮未重复验收。
 
 ## vhttpd 与 Desktop 的能力覆盖设计
 
@@ -123,7 +142,7 @@ DSH 客户端验收通过安装包内的 `dsh-mcp-client`，在隔离工作区�
 
 ## 现有实现
 
-Desktop 的开发 MCP 默认关闭，开启后在本机提供带 Bearer 凭据的 Streamable HTTP。应用绑定模式由 Desktop 选定本地运行环境和应用，再从配置推导应用源码目录。MCP 和 GUI 共用 Worker，应用切换会递增选择代次并清空预览。源码修改已有基于 revision 的预览、配置校验、停机应用及会话内恢复；`schema_get` 在运行时使用 Admin 查询并返回 `source: live_admin`。停止时通过所选运行包的 `vhttpd --schema` 读取同一份目录，返回 `source: runtime_package` 和运行包版本。旧运行包缺少该命令时返回 `runtime_schema_unavailable`。配置校验和业务验证是两个独立步骤。 [Desktop MCP 开发服务](../desktop/MCP.md) · [应用上下文实现](../desktop/host/development_application.v) · [Worker 开发入口](../desktop/host/development.v)
+Desktop 的开发 MCP 默认关闭，开启后在本机提供带 Bearer 凭据的 Streamable HTTP。Desktop 提供一个全局本机端点。Agent 在每次调用中显式传入主机、运行环境、应用或已授权的源码工作区 ID。Desktop 根据该目标定位源码和运行实例。MCP 和 GUI 共用 Worker，调用目标由参数独立解析，同一环境中的应用共享运行实例，各目标的变更计划分开保存。源码修改已有基于 revision 的预览、配置校验、停机应用及会话内恢复；`schema_get` 在运行时使用 Admin 查询并返回 `source: live_admin`。停止时通过所选运行包的 `vhttpd --schema` 读取同一份目录，返回 `source: runtime_package` 和运行包版本。旧运行包缺少该命令时返回 `runtime_schema_unavailable`。配置校验和业务验证是两个独立步骤。 [Desktop MCP 开发服务](../desktop/MCP.md) · [应用上下文实现](../desktop/host/development_application.v) · [Worker 开发入口](../desktop/host/development.v)
 
 本文规划的是 Desktop 的开发与运维工具。应用自身通过 vhttpd 提供的业务 MCP 属于另一条接口。 [vhttpd MCP](./MCP.md)
 
@@ -139,7 +158,7 @@ Desktop 的开发 MCP 默认关闭，开启后在本机提供带 Bearer 凭据�
 
 Desktop 提供两种入口。已有应用从环境与应用选择器进入，按应用归属绑定源码。未安装源码使用「打开源码目录（无需安装）…」，先停止当前受管实例，再选择并授权已有目录。目录可以为空，也可以已有仓库；Desktop 不复制源码、不生成安装记录。MCP 可在这个不可扩大的授权根内，用 `source_workspace_prepare` 预览、`source_workspace_bind` 绑定相对目录及可选 TOML 入口。完全空目录可选择模板初始化；已有文件或 `.git` 时省略模板，直接接入并通过 revision 变更补齐文件。缺少或无效配置不阻止绑定，启动前仍须补齐本机认证 Control、校验配置并验证业务。解绑保留文件，源码登记仅在当前会话内有效。
 
-每个服务实例只有一个当前绑定。已有应用由 Desktop 切换；源码模式允许本机 MCP 在 Desktop 已授权根内预检并切换，公网 Relay 不提供这四个绑定工具。Worker 串行执行，切换更新代次、清空预览并使旧 Relay 授权失效。源码模式的所有绑定相关调用均要求 `binding_revision`，过期调用返回 `binding_changed`，客户端须重读上下文。切换或解绑前必须停止自有运行时，并恢复已应用变更，或在确认保留后显式 `changes_discard`；不会丢弃待恢复记录。
+每个 Desktop 实例只开启一个全局 MCP。已登记的本机应用按 `environment_id` 和 `application_id` 定位；已授权源码目录按 `workspace_id` 定位，并可在授权根内预检和绑定。Worker 串行执行。Agent 切换本机应用不改变其他应用的代次或预览；源码工作区重新绑定会更新该工作区的代次并使旧 Relay 绑定失效。公网 Relay 只暴露发布时获准应用或工作区的能力。源码模式的所有绑定相关调用均要求 `binding_revision`，过期调用返回 `binding_changed`，客户端须重读上下文。切换或解绑前必须停止自有运行时，并恢复已应用变更，或在确认保留后显式 `changes_discard`；不会丢弃待恢复记录。
 
 每次文件操作仍经边界检查。只接受绑定目录内支持的相对文本文件路径，拒绝穿越、符号链接及私有或不支持的文件类型。已安装应用模式继续隔离其他应用和共享环境配置；源码模式覆盖当前整个源码项目，允许编辑其配置及内部 include，不能借 include 读取绑定目录外文件。`AGENTS.md` 可经项目指引和 revision 工具维护。预览记录项目、目录身份与文件 revision，提交时复查；关闭服务后撤销访问。源码授权与恢复记录均不跨 Desktop 会话保留。
 
@@ -147,7 +166,7 @@ Desktop 提供两种入口。已有应用从环境与应用选择器进入，按
 
 首期支持三种入口。桌面客户端直连本机 MCP。ChatGPT 可经 Secure MCP Tunnel 接入，也可在工作区支持相应认证方式时走公网入口。其他 Web Agent 可直接配置 Relay 提供的 HTTPS Streamable HTTP URL 和客户端凭据。Desktop 到远端运行目标的主机连接独立于这三种入口。 [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) · [Desktop 主机管理](../desktop/host/remote_servers.v)
 
-公网 MCP 经过两段连接。Web Agent 使用 HTTPS Streamable HTTP 访问远端 vhttpd Hub 的 MCP 入口，bodytest 单端口部署使用 `/mcp`。Relay 两端都运行 vhttpd。本机 Desktop 管理的 vhttpd Relay Agent 主动连接远端 Hub 的 `/vhttpd/relay/desktop-mcp`，建立全双工 WebSocket 长连接。Hub 沿这条已建立的连接把请求交给本机 Agent，由 `mcp-upstream` 转到 loopback 上的 Desktop MCP `/mcp`，响应沿同一连接返回。远端向本机发送请求时复用这条长连接。用户在 Desktop 选定应用后，选择可信 Relay 并开启「通过 Relay 发布」，为当前绑定发布有期限的路由。界面提供 URL、客户端认证配置、到期时间及撤销入口。 [Relay Hub 示例](../examples/config/mcp-relay-public-v2.toml) · [Relay Agent 与 MCP 上游示例](../examples/config/mcp-relay-local-upstream-v2.toml)
+公网 MCP 经过两段连接。Web Agent 使用 HTTPS Streamable HTTP 访问远端 vhttpd Hub 的 MCP 入口，bodytest 单端口部署使用 `/mcp`。Relay 两端都运行 vhttpd。本机 Desktop 管理的 vhttpd Relay Agent 主动连接远端 Hub 的 `/vhttpd/relay/desktop-mcp`，建立全双工 WebSocket 长连接。Hub 沿这条已建立的连接把请求交给本机 Agent，由 `mcp-upstream` 转到 loopback 上的 Desktop MCP `/mcp`，响应沿同一连接返回。远端向本机发送请求时复用这条长连接。发布时通过 Desktop 界面或 MCP 预检指定应用、可信 Relay 和公网 HTTPS 地址。Relay Agent 将 MCP 请求交给同一 Desktop 监听端口的授权入口；独立的限权 Bearer 固定应用或源码工作区。界面提供公网 URL、客户端认证配置、到期时间及撤销入口。 [Relay Hub 示例](../examples/config/mcp-relay-public-v2.toml) · [Relay Agent 与 MCP 上游示例](../examples/config/mcp-relay-local-upstream-v2.toml)
 
 - **身份与范围**。Hub 对客户端认证并执行路由级限流。Relay 连接凭据、Web Agent 凭据和本机 MCP 凭据分别管理。首期支持 HTTPS 下的短期、可撤销 Bearer 凭据，按路由和权限签发，默认只读。开启编辑时在 Desktop 明确授权源码写入、启动和停止的范围。Desktop 在 Worker 执行前再次检查路由授权、工具权限和绑定代次。客户端凭据、Relay Token 和本机 MCP Token 不写入工具结果或日志。只接受 OAuth 的客户端需另行适配。
 - **转发与会话**。只开放登记的 MCP 路径，目的地固定为该 Desktop 实例的 loopback MCP。转发初始化、POST 和会话终止所需的头、状态与响应；按 Desktop 宣告的能力处理 SSE，若未提供 GET 事件流则保留正确的 HTTP 语义。路由、客户端身份与 MCP 会话关联。断线时返回可识别的不可用状态，重新连接后允许重新初始化，变更调用由客户端先查状态再决定是否重试。

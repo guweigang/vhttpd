@@ -1,6 +1,6 @@
 # Debug a vhttpd application
 
-Call `context_get` to confirm the bound application and capture its `binding_revision`. For remote work, use the local management connection and call `targets_list` then `target_status` for the environment. Keep local source, local runtime and remote installation identities distinct in your notes.
+Call `context_get` to discover local targets. Use `environment_id` for runtime-wide diagnostics, `environment_id` and `application_id` for local application probes, or `workspace_id` for authorized source. Use the target revision from `context_get` when a tool asks for one. For remote work, use the global revision with `targets_list`, then call `target_status` and diagnostics using the returned remote environment ID. Keep local source, runtime and remote installation identities distinct.
 
 ## Reproduce and identify the failing layer
 

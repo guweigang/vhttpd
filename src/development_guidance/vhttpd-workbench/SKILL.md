@@ -4,7 +4,7 @@ description: Develop, deploy, and troubleshoot vhttpd applications and environme
 ---
 # vhttpd Workbench
 
-Start with `context_get` to confirm the project binding, target runtime and `binding_revision`. Use `capabilities_list` to check the tools this session exposes. Reread context after a binding change before using old revisions or plans.
+Connect once to Desktop MCP. Call `context_get` with no arguments for local environment, application and workspace IDs. Call `targets_list` for saved remote hosts and environments, using the global `binding_revision`. Pass the intended IDs on each operation. Use `context_get` with those same local IDs for a target revision. A public Relay grant already pins its application or workspace, so call `context_get` with no arguments and use its returned revision. Use `capabilities_list` to check available tools.
 
 Read only the reference for the current job:
 
