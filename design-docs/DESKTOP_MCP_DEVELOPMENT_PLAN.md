@@ -31,6 +31,12 @@ DSH 使用实际 Desktop 界面签发的 Bearer，在同一次会话中用两个
 
 自动回归覆盖跨环境计划拒绝、共享监听端口上的本机与 Relay 凭据隔离、切换界面目标时授权固定，以及撤销后旧 Bearer 失效。局域回环的 vhttpd Hub 和 WebSocket Agent 集成回归也已运行。公网域名和远端写操作本轮未重复验收。
 
+### 运行环境页 MCP 快捷入口（2026-12-12）
+
+本机和远端运行环境页都提供「MCP」按钮。全局 MCP 关闭时，点击按钮打开全局设置，由用户开启。开启后，按钮直接复制当前环境的目标 JSON。本机复制 `name` 和 `environment_id`，远端复制 `name`、`target_id` 和已登记的 `host_id`。复制内容只包含环境名称及目标标识。Agent 将所需 ID 传给现有全局 MCP 的工具，调用目标仍由参数决定。
+
+隔离 Desktop 界面实测了全局设置跳转，以及本机和远端的目标复制。DSH 在同一次本机 Streamable HTTP 对话中使用复制的 `environment_id` 调用 `runtime_status`，得到 `mcp-global-alpha` 和 `stopped`。接着用复制的 `target_id` 调用 `target_status`，得到 `QA Remote 1`，返回的 `host_id` 与复制内容一致。远端主机维持未连接状态，验证范围为登记目标查询。
+
 ### 安装版本机授权验收（2026-12-11）
 
 新版 Desktop 已安装到 `/Applications/vhttpd-workbench.app`，安装二进制与通过发布校验的构建一致，代码签名检查通过。验收从该安装路径启动隔离数据目录，原有 Desktop 会话继续管理原业务进程。
