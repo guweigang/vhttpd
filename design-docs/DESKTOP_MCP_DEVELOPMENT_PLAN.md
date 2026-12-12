@@ -37,6 +37,14 @@ DSH 使用实际 Desktop 界面签发的 Bearer，在同一次会话中用两个
 
 隔离 Desktop 界面实测了全局设置跳转，以及本机和远端的目标复制。DSH 在同一次本机 Streamable HTTP 对话中使用复制的 `environment_id` 调用 `runtime_status`，得到 `mcp-global-alpha` 和 `stopped`。接着用复制的 `target_id` 调用 `target_status`，得到 `QA Remote 1`，返回的 `host_id` 与复制内容一致。远端主机维持未连接状态，验证范围为登记目标查询。
 
+### 默认本机 Relay（2026-12-12）
+
+Desktop 提供一条「本机 Relay」。首次绑定选择已登记的远端环境和连接库中对应的带认证 WebSocket Relay。绑定持久化，Desktop 启动后由随包 vhttpd 主动连接远端 Hub，断线后自动重连。当前安装绑定到既有的 `bodytest` 实例，沿用端口 `58595` 和 WebSocket 路径 `/vhttpd/relay/desktop-mcp`。公网客户端的入口为 HTTPS `/mcp`，采用 Streamable HTTP。
+
+应用接管租约与公网 MCP 授权共用载体。应用接管按安装、账号和期限授权，释放只结束该租约。公网 MCP 签发自己的限权 Bearer，撤销后关闭该访问入口。数据库 Relay 沿用独立的自动创建流程。
+
+当前安装已实测自动注册和重连。无 MCP 授权和无接管租约的本机转发请求分别得到 HTTP 401 和 403。远端业务切换和公网 MCP 发布、撤销的端到端验收另行记录。
+
 ### 安装版本机授权验收（2026-12-11）
 
 新版 Desktop 已安装到 `/Applications/vhttpd-workbench.app`，安装二进制与通过发布校验的构建一致，代码签名检查通过。验收从该安装路径启动隔离数据目录，原有 Desktop 会话继续管理原业务进程。
