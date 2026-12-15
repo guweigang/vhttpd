@@ -27,6 +27,7 @@ public static class WorkbenchLogDrag {
     [DllImport("user32.dll")] public static extern bool GetScrollBarInfo(IntPtr hwnd, int objectId, ref Bar bar);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr region, uint flags);
@@ -59,6 +60,15 @@ function Save-LogFrame($Rect, [string]$Name) {
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     try {
         $graphics.CopyFromScreen($Rect.Left, $Rect.Top, 0, 0, $bitmap.Size)
+        $background = $bitmap.GetPixel($bitmap.Width - 1, $bitmap.Height - 1)
+        $ink = 0
+        for ($y = 0; $y -lt $bitmap.Height; $y += 4) {
+            for ($x = 0; $x -lt $bitmap.Width; $x += 4) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                if ([Math]::Abs([int]$pixel.R - [int]$background.R) -gt 45) { $ink++ }
+            }
+        }
+        if ($ink -lt 30) { throw "$Name did not contain visible log text" }
         $bitmap.Save((Join-Path $OutputDirectory "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
     } finally {
         $graphics.Dispose()
@@ -66,6 +76,7 @@ function Save-LogFrame($Rect, [string]$Name) {
     }
 }
 
+[WorkbenchLogDrag]::SetThreadDpiAwarenessContext([IntPtr](-4)) | Out-Null
 $process = Get-Process -Id $ProcessId
 $window = $process.MainWindowHandle
 [WorkbenchLogDrag]::SetForegroundWindow($window) | Out-Null

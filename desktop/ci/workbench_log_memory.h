@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-typedef struct {
+typedef struct workbench_log_resources {
     uint64_t bytes;
     uint32_t handles, gdi, user;
 } workbench_log_resources;
@@ -13,8 +13,10 @@ static int workbench_log_sample(workbench_log_resources *sample) {
     HANDLE process = GetCurrentProcess();
     PROCESS_MEMORY_COUNTERS_EX memory = {0};
     memory.cb = sizeof(memory);
+    DWORD handles = 0;
     if (!GetProcessMemoryInfo(process, (PROCESS_MEMORY_COUNTERS *)&memory, sizeof(memory)) ||
-        !GetProcessHandleCount(process, (DWORD *)&sample->handles)) return 0;
+        !GetProcessHandleCount(process, &handles)) return 0;
+    sample->handles = handles;
     sample->bytes = memory.PrivateUsage;
     sample->gdi = GetGuiResources(process, GR_GDIOBJECTS);
     sample->user = GetGuiResources(process, GR_USEROBJECTS);
@@ -31,7 +33,7 @@ static int workbench_log_sample(workbench_log_resources *sample) {
     sample->bytes = memory.phys_footprint;
     struct proc_fdinfo descriptors[2048];
     int used = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, descriptors, sizeof(descriptors));
-    if (used <= 0 || used >= sizeof(descriptors)) return 0;
+    if (used <= 0 || (size_t)used >= sizeof(descriptors)) return 0;
     sample->handles = used / sizeof(descriptors);
     return 1;
 }
