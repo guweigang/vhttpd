@@ -19,6 +19,7 @@ public static class WorkbenchChrome {
         var item = new ItemInfo { Size = (uint)Marshal.SizeOf<ItemInfo>(), Mask = 0x100 };
         return GetMenuItemInfo(menu, 0, true, ref item) && (item.Type & 0x100) != 0;
     }
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out int value, uint size);
     [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr menu, int position);
     [DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr menu, int position);
@@ -64,6 +65,8 @@ function Choose-Theme($theme) {
     }
 }
 
+# DWM caption color overrides are available on Windows 11 and newer.
+$canOverrideCaption = [Environment]::OSVersion.Version.Build -ge 22000
 function Assert-Chrome($name, $theme, [bool]$dark) {
     $deadline = (Get-Date).AddSeconds(10)
     do {
@@ -91,12 +94,24 @@ function Assert-Chrome($name, $theme, [bool]$dark) {
             $checked = $selection -ge 0 -and
                 (([WorkbenchChrome]::GetMenuState($appearance, $selection, 0x400) -band 8) -ne 0)
             $ownerDrawn = [WorkbenchChrome]::IsOwnerDrawn($bar)
+            $captionMatches = ($caption.GetBrightness() -lt 0.4) -eq $dark
+            $dwmDark = 0
+            $dwmResult = [WorkbenchChrome]::DwmGetWindowAttribute($window, 20, [ref]$dwmDark, 4)
+            if (!$canOverrideCaption) {
+                # Older DWM versions let the OS decide the frame color. Check
+                # the native opt-in and continue to verify the menu pixels.
+                $captionMatches = $dwmResult -eq 0 -and ($dwmDark -ne 0) -eq $dark
+            }
             $image.Save("$OutputDirectory/chrome-$name.png", [Drawing.Imaging.ImageFormat]::Png)
             if ($checked -and $ownerDrawn -eq $dark -and
-                ($caption.GetBrightness() -lt 0.4) -eq $dark -and
+                $captionMatches -and
                 ($menu.GetBrightness() -lt 0.4) -eq $dark -and
                 ($tail.GetBrightness() -lt 0.4) -eq $dark) {
-                Write-Host "PASS: $name title bar, menu item and menu strip use the selected appearance."
+                if (!$canOverrideCaption) {
+                    Write-Host "PASS: $name DWM frame preference, menu item and menu strip."
+                } else {
+                    Write-Host "PASS: $name title bar, menu item and menu strip use the selected appearance."
+                }
                 return
             }
         } finally {
@@ -104,7 +119,7 @@ function Assert-Chrome($name, $theme, [bool]$dark) {
             $image.Dispose()
         }
     } while ((Get-Date) -lt $deadline)
-    throw "$name chrome did not match appearance: selected=$checked ownerDrawn=$ownerDrawn caption=$caption menu=$menu tail=$tail"
+    throw "$name chrome did not match appearance: selected=$checked ownerDrawn=$ownerDrawn caption=$caption DWM result=$dwmResult opt-in=$dwmDark menu=$menu tail=$tail"
 }
 
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
