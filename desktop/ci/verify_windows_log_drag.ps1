@@ -24,13 +24,22 @@ public static class WorkbenchLogDrag {
     private static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int size);
     [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, IntPtr wparam,
         IntPtr lparam, uint flags, uint timeout, out IntPtr result);
-    [DllImport("user32.dll")] public static extern bool GetScrollBarInfo(IntPtr hwnd, int objectId, ref Bar bar);
+    [DllImport("user32.dll")] private static extern bool GetScrollBarInfo(IntPtr hwnd, int objectId, ref Bar bar);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr region, uint flags);
+
+    [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+
+    public static Bar VerticalBar(IntPtr hwnd) {
+        var bar = new Bar { Size = (uint)Marshal.SizeOf(typeof(Bar)) };
+        if (!GetScrollBarInfo(hwnd, -5, ref bar) || bar.ThumbBottom <= bar.ThumbTop)
+            throw new Exception("Log EDIT has no draggable vertical scrollbar");
+        return bar;
+    }
 
     public static int Query(IntPtr hwnd, uint message) {
         IntPtr value;
@@ -56,6 +65,7 @@ public static class WorkbenchLogDrag {
 '@
 
 function Save-LogFrame($Rect, [string]$Name) {
+    [WorkbenchLogDrag]::DwmFlush() | Out-Null
     $bitmap = [Drawing.Bitmap]::new($Rect.Right - $Rect.Left, $Rect.Bottom - $Rect.Top)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     try {
@@ -82,11 +92,7 @@ $window = $process.MainWindowHandle
 [WorkbenchLogDrag]::SetForegroundWindow($window) | Out-Null
 $edit = [WorkbenchLogDrag]::Find($window)
 if ($edit -eq [IntPtr]::Zero) { throw 'The native multiline log control did not mount' }
-$bar = New-Object WorkbenchLogDrag+Bar
-$bar.Size = [Runtime.InteropServices.Marshal]::SizeOf([type][WorkbenchLogDrag+Bar])
-if (![WorkbenchLogDrag]::GetScrollBarInfo($edit, -5, [ref]$bar) -or $bar.ThumbBottom -le $bar.ThumbTop) {
-    throw 'Log EDIT has no draggable vertical scrollbar'
-}
+$bar = [WorkbenchLogDrag]::VerticalBar($edit)
 $rect = New-Object WorkbenchLogDrag+Rect
 if (![WorkbenchLogDrag]::GetWindowRect($edit, [ref]$rect)) { throw 'Log display bounds unavailable' }
 $rect.Left += 8
@@ -100,26 +106,36 @@ $top = $bar.Bounds.Top + $bar.Button
 $bottom = $bar.Bounds.Bottom - $bar.Button
 $before = [WorkbenchLogDrag]::Query($edit, 0xCE) # EM_GETFIRSTVISIBLELINE
 [WorkbenchLogDrag]::SetCursorPos($x, $bar.Bounds.Top + [int](($bar.ThumbTop + $bar.ThumbBottom) / 2)) | Out-Null
+$samples = [Collections.Generic.List[double]]::new()
+$line = $before
 [WorkbenchLogDrag]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
 try {
     foreach ($fraction in @(0.02, 0.97, 0.04, 0.84, 0.13, 0.72, 0.20, 0.91, 0.36)) {
+        $movement = [Diagnostics.Stopwatch]::StartNew()
         [WorkbenchLogDrag]::SetCursorPos($x, [int]($top + ($bottom - $top) * $fraction)) | Out-Null
-        Start-Sleep -Milliseconds 18
+        do {
+            Start-Sleep -Milliseconds 4
+            $current = [WorkbenchLogDrag]::Query($edit, 0xCE)
+        } until ($current -ne $line -or $movement.ElapsedMilliseconds -ge 500)
+        if ($current -eq $line) { throw "The native thumb stopped responding at line $line" }
+        $line = $current
+        $samples.Add($movement.Elapsed.TotalMilliseconds)
+        Start-Sleep -Milliseconds 10
     }
     Start-Sleep -Milliseconds 90
+    $draggedLine = [WorkbenchLogDrag]::Query($edit, 0xCE)
     Save-LogFrame $rect 'log-during-drag'
 } finally {
     [WorkbenchLogDrag]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 
-$clock = [Diagnostics.Stopwatch]::StartNew()
-do {
-    $after = [WorkbenchLogDrag]::Query($edit, 0xCE)
-    if ([Math]::Abs($after - $before) -ge 20) { break }
-    Start-Sleep -Milliseconds 20
-} while ($clock.ElapsedMilliseconds -lt 750)
-if ([Math]::Abs($after - $before) -lt 20) { throw "The rapid drag left the log at line $after (started at $before)" }
-$latency = $clock.ElapsedMilliseconds
+$after = [WorkbenchLogDrag]::Query($edit, 0xCE)
+if ($after -ne $draggedLine -or [Math]::Abs($after - $before) -lt 20) {
+    throw "Drag position changed on release ($draggedLine to $after, started at $before)"
+}
+$sorted = @($samples | Sort-Object)
+$p95 = [Math]::Round($sorted[[int][Math]::Ceiling($sorted.Count * 0.95) - 1], 1)
+if ($p95 -gt 250) { throw "Native thumb motion P95 was ${p95}ms" }
 Save-LogFrame $rect 'log-after-drag'
 [WorkbenchLogDrag]::RedrawWindow($edit, [IntPtr]::Zero, [IntPtr]::Zero, 0x105) | Out-Null
 Save-LogFrame $rect 'log-repaint-reference'
@@ -128,6 +144,6 @@ foreach ($frame in @('log-during-drag', 'log-after-drag')) {
     $actual = (Get-FileHash (Join-Path $OutputDirectory "$frame.png")).Hash
     if ($actual -ne $reference) { throw "$frame differs from a clean repaint at the same scrollbar position" }
 }
-@{first_line_before=$before; first_line_after=$after; release_response_ms=$latency} |
+@{first_line_before=$before; first_line_after=$after; thumb_position_p95_ms=$p95; movement_ms=$samples} |
     ConvertTo-Json | Set-Content (Join-Path $OutputDirectory 'log-drag.json')
 New-Item -ItemType File (Join-Path $OutputDirectory 'drag-passed') | Out-Null

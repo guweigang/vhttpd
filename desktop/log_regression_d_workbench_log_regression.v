@@ -46,7 +46,9 @@ fn workbench_log_fixture(project int) host.RuntimeWorkspace {
 
 fn workbench_log_regression_tick(mut app Workshop) {
 	out := os.getenv('VHTTPD_WORKBENCH_LOG_REGRESSION')
-	if out == '' || app.projects.len != 2 || app.snapshot.sequence < app.sequence { return }
+	if out == '' || isnil(ui.native_window_handle()) || app.projects.len != 2 || app.snapshot.sequence < app.sequence {
+		return
+	}
 	now := time.ticks()
 	mut test := &workbench_log_regression
 	if now < test.due { return }
@@ -60,8 +62,15 @@ fn workbench_log_regression_tick(mut app Workshop) {
 			println('log idle cycle=${test.cycle} bytes=${sample.bytes} handles=${sample.handles} gdi=${sample.gdi} user=${sample.user}')
 			if test.cycle == 8 {
 				baseline := test.samples[3]
+				mut lowest_tail_bytes := test.samples[6].bytes
 				for settled in test.samples[6..] {
-					require_log_regression(settled.bytes <= baseline.bytes + 48 * 1024 * 1024, 'Idle memory did not settle after repeated log cycles')
+					require_log_regression(settled.bytes <= baseline.bytes + 48 * 1024 * 1024,
+						'Idle memory exceeded the post-warmup budget')
+					if settled.bytes < lowest_tail_bytes {
+						lowest_tail_bytes = settled.bytes
+					}
+					require_log_regression(settled.bytes <= lowest_tail_bytes + 12 * 1024 * 1024,
+						'Idle memory continued growing in the final cycles')
 					require_log_regression(settled.handles <= baseline.handles + 12, 'Idle handle or descriptor count kept growing')
 					require_log_regression(settled.gdi <= baseline.gdi + 8, 'Idle GDI object count kept growing')
 					require_log_regression(settled.user <= baseline.user + 8, 'Idle USER object count kept growing')

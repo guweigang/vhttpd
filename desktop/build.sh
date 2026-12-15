@@ -72,6 +72,7 @@ if [[ -n "${VHTTPD_LOG_REGRESSION_OUTPUT:-}" ]]; then
   DYLD_LIBRARY_PATH="$VHTTPD_GC_PROBE_LIBRARY_PATH" \
     python3 "$root/desktop/ci/verify_log_resources.py" "$app/Contents/MacOS/vhttpd-workbench" "$VHTTPD_LOG_REGRESSION_OUTPUT"
 fi
+unset VHTTPD_GC_PROBE_LIBRARY_PATH
 # Replace the directory entry atomically; never truncate the executable that
 # a running workbench has mapped into memory.
 mv -f "$build_dir/vhttpd-workbench" "$app/Contents/MacOS/vhttpd-workbench"

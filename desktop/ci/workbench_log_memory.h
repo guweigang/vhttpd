@@ -34,8 +34,8 @@ static int workbench_log_sample(workbench_log_resources *sample) {
     struct proc_fdinfo descriptors[2048];
     int used = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, descriptors, sizeof(descriptors));
     if (used <= 0 || (size_t)used >= sizeof(descriptors)) return 0;
-    sample->handles = used / sizeof(descriptors);
-    return 1;
+    sample->handles = (uint32_t)((size_t)used / sizeof(descriptors[0]));
+    return sample->handles != 0;
 }
 #else
 static int workbench_log_sample(workbench_log_resources *sample) { return 0; }
