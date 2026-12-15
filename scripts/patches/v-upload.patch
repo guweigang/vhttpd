@@ -1,0 +1,438 @@
+--- a/fasthttp/fasthttp.v
++++ b/fasthttp/fasthttp.v
+@@ -34,6 +34,7 @@
+ // TODO make fields immutable
+ pub struct HttpRequest {
+ pub mut:
++	streamed bool
+ 	buffer             []u8 // A V slice of the read buffer for convenience
+ 	method             Slice
+ 	path               Slice
+@@ -232,8 +233,11 @@
+ }
+ 
+ // ServerConfig bundles the parameters needed to start a fasthttp server.
++pub type StreamCheck = fn (voidptr, []u8) bool
++
+ pub struct ServerConfig {
+ pub:
++	stream_check StreamCheck = unsafe { nil }
+ 	family net.AddrFamily = .ip6
+ 	// host is the interface address the listening socket binds to. Empty (the
+ 	// default) keeps the historical wildcard bind — 0.0.0.0 for .ip and the
+--- a/fasthttp/fasthttp_bsd.c.v
++++ b/fasthttp/fasthttp_bsd.c.v
+@@ -222,6 +222,7 @@
+ 	family                  net.AddrFamily = .ip6
+ 	host                    string
+ 	port                    int
++	stream_check StreamCheck = unsafe { nil }
+ 	max_request_buffer_size int = 8192
+ 	max_request_body_size   int = default_max_request_body_size
+ 	timeout_in_seconds      int = 30
+@@ -260,6 +261,7 @@
+ 		family:                  config.family
+ 		host:                    config.host
+ 		port:                    config.port
++		stream_check: config.stream_check
+ 		max_request_buffer_size: config.max_request_buffer_size
+ 		max_request_body_size:   config.max_request_body_size
+ 		timeout_in_seconds:      config.timeout_in_seconds
+@@ -417,7 +419,7 @@
+ 
+ // process_request handles a complete HTTP request: decodes, calls the handler,
+ // sends the response (or handles takeover/sendfile).
+-fn process_request(server &Server, kq int, c_ptr voidptr, frame_total int, mut clients map[int]voidptr) {
++fn process_request(server &Server, kq int, c_ptr voidptr, frame_total int, streamed bool, mut clients map[int]voidptr) {
+ 	mut c := unsafe { &Conn(c_ptr) }
+ 	// A connection owns at most one response. Disable further reads until this
+ 	// response has drained; already-buffered pipelined bytes are handled serially.
+@@ -444,6 +446,7 @@
+ 	}
+ 	server.begin_request()
+ 	c.request_active = true
++	decoded.streamed = streamed
+ 	decoded.client_conn_fd = c.fd
+ 	decoded.client_conn_handle = uint(c.fd)
+ 	decoded.user_data = server.user_data
+@@ -628,7 +631,10 @@
+ 		return
+ 	}
+ 	full_data := c.get_full_request_data()
+-	frame_total := frame_request_length_lim_idx(full_data, server.max_request_buffer_size, server.max_request_body_size)
++	streamed := server.stream_upload(full_data)
++	frame_total := if streamed { full_data.len } else {
++		frame_request_length_lim_idx(full_data, server.max_request_buffer_size, server.max_request_body_size)
++	}
+ 	if frame_total == -1 {
+ 		if c.read_eof {
+ 			send_terminal_response(server, kq, c_ptr, tiny_bad_request_response, mut clients)
+@@ -648,7 +654,7 @@
+ 		send_terminal_response(server, kq, c_ptr, response_for_frame_error(frame_total), mut clients)
+ 		return
+ 	}
+-	process_request(server, kq, c_ptr, frame_total, mut clients)
++	process_request(server, kq, c_ptr, frame_total, streamed, mut clients)
+ }
+ 
+ fn handle_read(server &Server, kq int, c_ptr voidptr, mut clients map[int]voidptr) {
+@@ -693,6 +699,11 @@
+ 				break
+ 			}
+ 			c.read_extra << tmp[..int(n)]
++		}
++		if previous_total < server.max_request_buffer_size
++			&& c.total_read_len() >= server.max_request_buffer_size
++			&& server.stream_upload(c.get_full_request_data()) {
++			break
+ 		}
+ 	}
+ 
+--- a/fasthttp/fasthttp_linux.v
++++ b/fasthttp/fasthttp_linux.v
+@@ -38,6 +38,7 @@
+ 	family                  net.AddrFamily = .ip6
+ 	host                    string
+ 	port                    int = 3000
++	stream_check StreamCheck = unsafe { nil }
+ 	max_request_buffer_size int = 8192
+ 	max_request_body_size   int = default_max_request_body_size
+ 	timeout_in_seconds      int = 30
+@@ -75,6 +76,7 @@
+ 		family:                  config.family
+ 		host:                    config.host
+ 		port:                    config.port
++		stream_check: config.stream_check
+ 		max_request_buffer_size: config.max_request_buffer_size
+ 		max_request_body_size:   config.max_request_body_size
+ 		timeout_in_seconds:      config.timeout_in_seconds
+@@ -608,7 +610,9 @@
+ 	max_header := w.server.max_request_buffer_size
+ 	max_body := w.server.max_request_body_size
+ 	for pos < cs.read_buf.len {
+-		total := frame_request_length_lim_idx(buf_view(cs.read_buf, pos, cs.read_buf.len - pos), max_header, max_body)
++		pending := buf_view(cs.read_buf, pos, cs.read_buf.len - pos)
++		streamed := w.server.stream_upload(pending)
++		total := if streamed { pending.len } else { frame_request_length_lim_idx(pending, max_header, max_body) }
+ 		if total == -1 {
+ 			break // incomplete — wait for more bytes
+ 		}
+@@ -625,7 +629,7 @@
+ 		// byte order) before this next response can be appended: flush now. Gate on
+ 		// file_fd (not file_remaining) so a zero-length deferred file is drained and
+ 		// its fd closed here instead of being orphaned by the next open_deferred_file.
+-		if cs.file_fd != -1 {
++		if cs.file_fd != -1 || (streamed && cs.write_buf.len > cs.write_off) {
+ 			compact_read_buf(mut cs, pos)
+ 			mark_active(mut w, mut cs)
+ 			match flush_batch(mut w, fd, mut cs) {
+@@ -657,6 +661,7 @@
+ 				mark_active(mut w, mut cs)
+ 				return flush_batch(mut w, fd, mut cs) != .closed
+ 			}
++			decoded.streamed = streamed
+ 			decoded.client_conn_fd = fd
+ 			decoded.client_conn_handle = uint(fd)
+ 			decoded.user_data = w.server.user_data
+@@ -727,6 +732,7 @@
+ 				mark_active(mut w, mut cs)
+ 				return flush_batch(mut w, fd, mut cs) != .closed
+ 			}
++			decoded.streamed = streamed
+ 			decoded.client_conn_fd = fd
+ 			decoded.client_conn_handle = uint(fd)
+ 			decoded.user_data = w.server.user_data
+--- a/fasthttp/fasthttp_windows.v
++++ b/fasthttp/fasthttp_windows.v
+@@ -66,6 +66,7 @@
+ 	family                  net.AddrFamily = .ip6
+ 	host                    string
+ 	port                    int = 3000
++	stream_check StreamCheck = unsafe { nil }
+ 	max_request_buffer_size int = 8192
+ 	max_request_body_size   int = default_max_request_body_size
+ 	timeout_in_seconds      int = 30
+@@ -104,6 +105,7 @@
+ 		family:                  config.family
+ 		host:                    config.host
+ 		port:                    config.port
++		stream_check: config.stream_check
+ 		max_request_buffer_size: config.max_request_buffer_size
+ 		max_request_body_size:   config.max_request_body_size
+ 		timeout_in_seconds:      config.timeout_in_seconds
+--- a/fasthttp/request_parser.v
++++ b/fasthttp/request_parser.v
+@@ -186,7 +186,7 @@
+ struct RequestHead {
+ 	head_len          int = -1
+ 	header_fields_end int
+-	content_length    int = -1
++	content_length    i64 = -1
+ 	chunked           bool
+ }
+ 
+@@ -242,7 +242,7 @@
+ 		if head.content_length > max_int - head.head_len {
+ 			return frame_err_malformed
+ 		}
+-		total := head.head_len + head.content_length
++		total := head.head_len + int(head.content_length)
+ 		return if buf.len >= total { total } else { -1 }
+ 	}
+ 	return head.head_len
+@@ -272,7 +272,7 @@
+ 	}
+ 	mut pos := rl + 1
+ 	mut header_fields_end := pos
+-	mut content_length := -1
++	mut content_length := i64(-1)
+ 	mut transfer := TransferEncodingState{}
+ 	for {
+ 		if pos >= buf.len {
+@@ -376,7 +376,7 @@
+ 		|| head.content_length > max_int - head.head_len {
+ 		return -1
+ 	}
+-	return head.head_len + head.content_length
++	return head.head_len + int(head.content_length)
+ }
+ 
+ // frame_head_len returns the byte offset where the body begins — the length of
+@@ -451,18 +451,18 @@
+ }
+ 
+ // parse_content_length parses the decimal digits of a Content-Length value Slice.
+-fn parse_content_length(buf []u8, s Slice) !int {
++fn parse_content_length(buf []u8, s Slice) !i64 {
+ 	if s.len == 0 {
+ 		return error('empty Content-Length')
+ 	}
+-	mut n := 0
++	mut n := i64(0)
+ 	for i in s.start .. s.start + s.len {
+ 		c := buf[i]
+ 		if c < `0` || c > `9` {
+ 			return error('non-digit in Content-Length')
+ 		}
+ 		digit := int(c - `0`)
+-		if n > (max_int - digit) / 10 {
++		if n > (max_i64 - digit) / 10 {
+ 			return error('Content-Length overflow')
+ 		}
+ 		n = n * 10 + digit
+@@ -707,3 +707,12 @@
+ 	}
+ 	return -1
+ }
++
++fn (s &Server) stream_upload(buf []u8) bool {
++	if s.stream_check == unsafe { nil } || buf.len < 4 || buf[0] != `P` {
++		return false
++	}
++	head := scan_request_head(buf, s.max_request_buffer_size)
++	return head.head_len > 0 && (head.chunked || head.content_length > 0)
++		&& s.stream_check(s.user_data, buf[..head.head_len])
++}
+--- a/veb/veb_fasthttp.v
++++ b/veb/veb_fasthttp.v
+@@ -146,6 +146,7 @@
+ 		family:                  params.family
+ 		host:                    params.host
+ 		port:                    params.port
++		stream_check:            check_upload[A]
+ 		append_handler:          parallel_append_handler[A, X]
+ 		make_state:              make_response_writer_state[A]
+ 		max_request_buffer_size: params.max_request_buffer_size
+@@ -259,11 +260,14 @@
+ 		ctl.should_close = true
+ 		return .close
+ 	}
+-	if req.body.len > 0 {
++	if req.streamed {
++		req2.stream_body = true
++		req2.stream_prefix = req.buffer[head_end..].clone()
++	} else if req.body.len > 0 {
+ 		req2.data = req.buffer[req.body.start..req.body.start + req.body.len].bytestr()
+ 	}
+ 	// If the request uses chunked transfer encoding, decode the chunked body.
+-	if transfer_encoding_is_chunked(req2.header) {
++	if !req.streamed && transfer_encoding_is_chunked(req2.header) {
+ 		req2.data = decode_chunked_body(req2.data) or {
+ 			va_scope_leave(arena)
+ 			out << http_400_response
+@@ -373,7 +377,7 @@
+ 			req:                   req
+ 			page_gen_start:        page_gen_start
+ 			client_fd:             _client_fd
+-			client_wants_to_close: request_has_connection_close(req)
++			client_wants_to_close: req.stream_body || request_has_connection_close(req)
+ 			query:                 query
+ 			form:                  form
+ 			files:                 files
+@@ -385,7 +389,7 @@
+ 				req:                   req
+ 				page_gen_start:        page_gen_start
+ 				client_fd:             _client_fd
+-				client_wants_to_close: request_has_connection_close(req)
++				client_wants_to_close: req.stream_body || request_has_connection_close(req)
+ 				query:                 query
+ 				form:                  form
+ 				files:                 files
+@@ -475,3 +479,17 @@
+ 	}
+ 	return sb.str()
+ }
++
++interface StreamUploadApp {
++	wants_stream_upload(req http.Request) bool
++}
++
++fn check_upload[A](ptr voidptr, head []u8) bool {
++	$if A is StreamUploadApp {
++		params := unsafe { &RequestParams(ptr) }
++		app := unsafe { &A(params.global_app) }
++		req := http.parse_request_head_str(head.bytestr()) or { return false }
++		return app.wants_stream_upload(req)
++	}
++	return false
++}
+--- a/veb/veb.v
++++ b/veb/veb.v
+@@ -433,7 +433,7 @@
+ 		files:          files
+ 		tls_takeover:   takeover
+ 	}
+-	ctx.client_wants_to_close = request_has_connection_close(req)
++	ctx.client_wants_to_close = req.stream_body || request_has_connection_close(req)
+ 	mut user_context := X{
+ 		Context: ctx
+ 	}
+--- a/veb/parse.v
++++ b/veb/parse.v
+@@ -103,6 +103,9 @@
+ 
+ // TODO: fix windows files? (CLRF) issues, maybe it is in the `net` module
+ fn parse_form_from_request(request http.Request) !(map[string]string, map[string][]http.FileData) {
++	if request.stream_body {
++		return map[string]string{}, map[string][]http.FileData{}
++	}
+ 	if request.method !in [http.Method.post, .put, .patch] {
+ 		return map[string]string{}, map[string][]http.FileData{}
+ 	}
+--- a/veb/ssl.v
++++ b/veb/ssl.v
+@@ -118,8 +118,7 @@
+ 		}
+ 	}
+ 	for {
+-		req := read_request_from_buffered_reader_with_timeout(mut reader, params.max_request_body_size,
+-			mut ssl_conn, params.read_header_timeout) or {
++		req := read_upload_request[A](mut reader, params, mut ssl_conn) or {
+ 			if err !is io.Eof {
+ 				write_ssl_response(mut ssl_conn, request_read_error_response(err)) or {}
+ 			}
+@@ -190,3 +189,15 @@
+ fn write_ssl_response(mut ssl_conn ssl.SSLConn, resp http.Response) ! {
+ 	ssl_conn.write(resp.bytes())!
+ }
++
++fn read_upload_request[A](mut reader io.BufferedReader, params &SslRequestParams, mut conn ssl.SSLConn) !http.Request {
++	mut req := http.parse_request_head_with_timeout(mut reader, mut conn, params.read_header_timeout)!
++	$if A is StreamUploadApp {
++		app := unsafe { &A(params.global_app) }
++		if app.wants_stream_upload(req) {
++			req.stream_body = true
++			return req
++		}
++	}
++	return read_request_body_from_buffered_reader(mut reader, mut req, params.max_request_body_size)
++}
+--- a/veb/context.v
++++ b/veb/context.v
+@@ -852,3 +852,25 @@
+ 	}
+ 	return time.ticks() - ctx.page_gen_start
+ }
++
++// Borrow the transport only within the synchronous request handler.
++pub fn (mut ctx Context) read_upload(mut buf []u8) !int {
++	if t := ctx.tls_takeover {
++		mut tls := TlsConn{ conn: t.conn, reader: t.reader }
++		return tls.read_with_timeout(mut buf, 30 * time.second)
++	}
++	mut tcp := net.TcpConn{ sock: net.tcp_socket_from_handle_raw(ctx.client_fd), handle: ctx.client_fd, is_blocking: false }
++	tcp.read_timeout = 30 * time.second
++	return tcp.read(mut buf)
++}
++
++pub fn (mut ctx Context) upload_continue() ! {
++	msg := 'HTTP/1.1 100 Continue\r\n\r\n'
++	if t := ctx.tls_takeover {
++		mut tls := TlsConn{ conn: t.conn, reader: t.reader }
++		tls.write(msg.bytes())!
++		return
++	}
++	mut tcp := net.TcpConn{ sock: net.tcp_socket_from_handle_raw(ctx.client_fd), handle: ctx.client_fd, is_blocking: false }
++	tcp.write_string(msg)!
++}
+--- a/net/http/request.v
++++ b/net/http/request.v
+@@ -59,12 +59,21 @@
+ 
+ // Request holds information about an HTTP request (either received by
+ // a server or to be sent by a client)
++pub interface UploadBody {
++mut:
++	send_upload(mut writer io.Writer) !
++}
++
+ pub struct Request {
+ mut:
+ 	cookies map[string]string
+ 	// ReverseProxy preserves the upstream representation and its encoding headers.
+ 	raw_response_body bool
+ pub mut:
++	stream_body   bool
++	stream_prefix []u8
++	upload        ?UploadBody
++	upload_length i64
+ 	version    Version = .v1_1
+ 	method     Method  = .get
+ 	header     Header
+@@ -547,7 +556,13 @@
+ 		sb.write_string(ua)
+ 		sb.write_string('\r\n')
+ 	}
+-	if method != .trace && !header.contains(.content_length) {
++	if req.upload != none {
++		if req.upload_length < 0 {
++			sb.write_string('Transfer-Encoding: chunked\r\n')
++		} else {
++			sb.write_string('Content-Length: ${req.upload_length}\r\n')
++		}
++	} else if method != .trace && !header.contains(.content_length) {
+ 		// Write Content-Length: 0 even if there's no content, since some APIs
+ 		// stop working without this header.
+ 		sb.write_string('Content-Length: ')
+@@ -607,6 +622,9 @@
+ 	client.set_write_timeout(req.write_timeout)
+ 	// TODO: this really needs to be exposed somehow
+ 	client.write(s.bytes())!
++	if mut upload := req.upload {
++		upload.send_upload(mut client)!
++	}
+ 	$if trace_http_request ? {
+ 		eprint('> ')
+ 		eprint(s)
+--- a/net/http/backend.c.v
++++ b/net/http/backend.c.v
+@@ -127,6 +127,9 @@
+ 		ssl_conn.shutdown() or {}
+ 	}
+ 	ssl_conn.write_string(req_headers) or { return err }
++	if mut upload := req.upload {
++		upload.send_upload(mut ssl_conn)!
++	}
+ 	mut content := strings.new_builder(4096)
+ 	response_info := req.receive_all_data_from_cb_in_builder(mut content, voidptr(ssl_conn),
+ 		read_from_ssl_connection_cb)!

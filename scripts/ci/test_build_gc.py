@@ -57,6 +57,8 @@ class BuildGCTest(unittest.TestCase):
     def build(self, target, *settings):
         return subprocess.run(
             ["make", "--no-print-directory", "-C", str(ROOT), *([target] if target else []),
+             # The fake compiler has no HTTP modules to patch.
+             f"V_UPLOAD_OVERLAY={self.work / 'bin' / 'vlib'}",
              f"SRC_DIR={self.source}", f"BUILD_STAGE_ROOT={self.stage}",
              f"VJS_QUICKJS_PATH={self.work}", f"VHTTPD_BIN={self.work / 'vhttpd'}",
              *settings], env=self.env, text=True, capture_output=True,

@@ -26,7 +26,13 @@ V_OPENSSL_FLAGS := -d vhttpd_openssl_context
 V_OPENSSL_MODULE_PREFIX := $(V_OPENSSL_OVERLAY)|
 endif
 endif
-V_MODULE_FLAGS = $(V_OPENSSL_FLAGS) -path "$(V_OPENSSL_MODULE_PREFIX)$(V_MODULE_PATH)"
+ifndef V_UPLOAD_OVERLAY
+V_UPLOAD_OVERLAY := $(shell python3 "$(ROOT)/scripts/prepare-v-upload.py")
+endif
+ifeq ($(V_UPLOAD_OVERLAY),)
+$(error Failed to stage V upload support)
+endif
+V_MODULE_FLAGS = -d vhttpd_upload $(V_OPENSSL_FLAGS) -path "$(V_UPLOAD_OVERLAY)|$(V_OPENSSL_MODULE_PREFIX)$(V_MODULE_PATH)"
 V_FLAGS ?= $(V_TLS_FLAGS) -enable-globals
 V_PROD_FLAGS ?= -prod
 V_NOCACHE_FLAGS ?= -nocache
