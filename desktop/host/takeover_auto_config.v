@@ -54,15 +54,19 @@ fn takeover_publish(m &RemoteManager, workspace SharedConfigWorkspace, changes [
 	removal_publish(m, workspace.config_path, guarded, id)!
 }
 
-fn takeover_hub_config(workspace SharedConfigWorkspace, id string, port int, token string) !TakeoverHubConfig {
+fn takeover_hub_config(workspace SharedConfigWorkspace, id string, port int, token string, preferred ...string) !TakeoverHubConfig {
 	plan := ordinary_runtime_plan(workspace)!
-	if pipeline := plan.pipeline('debug/control') {
+	control_route := if preferred.len == 1 { desktop_takeover_control_route } else { 'debug/control' }
+	if pipeline := plan.pipeline(control_route) {
 		if pipeline.ingress.domain != .relay || pipeline.egress.domain != .adapter {
 			return error('远端 debug/control 已被其他用途占用，未覆盖现有配置。')
 		}
 		adapter := plan.adapters[pipeline.egress.id] or { return error('远端接管控制出口缺失。') }
 		if adapter.kind != 'debug-control' || adapter.options.strings['route'] != 'debug/http' {
 			return error('远端 debug/control 与本地接管协议不匹配，未覆盖现有配置。')
+		}
+		if preferred.len == 1 && pipeline.ingress.id != preferred[0] {
+			return error('现有 debug/control 未绑定到本机 Relay，需先审阅远端配置。')
 		}
 		return takeover_hub_descriptor(plan, pipeline.ingress.id)
 	}
@@ -76,6 +80,10 @@ fn takeover_hub_config(workspace SharedConfigWorkspace, id string, port int, tok
 		}
 	}
 	hubs.sort()
+	if preferred.len == 1 {
+		if preferred[0] !in hubs { return error('所选远端 Hub 与本机 Relay 不匹配。') }
+		hubs = [preferred[0]]
+	}
 	mut fragment := ''
 	mut hub := TakeoverHubConfig{}
 	if hubs.len > 0 {
@@ -91,11 +99,11 @@ fn takeover_hub_config(workspace SharedConfigWorkspace, id string, port int, tok
 		hub = TakeoverHubConfig{ relay_id: id, token: token, port: port, path: '/desktop-takeover' }
 		fragment = '\n[listeners.${listener}]\nprotocol="websocket"\ntransport="tcp"\nhost="127.0.0.1"\nport=${port}\n\n[relays.${id}]\nmode="hub"\ncarrier="websocket"\nlistener="listener:${listener}"\npath="/desktop-takeover"\nnode_id="${id}-hub"\ntoken=${json.encode(token)}\n'
 	}
-	adapter := id + '_control'
+	adapter := id + if preferred.len == 1 { '_desktop_control' } else { '_control' }
 	if adapter in plan.adapters {
 		return error('自动接管出口名称已被占用，未覆盖现有配置。')
 	}
-	fragment += '\n[adapters.${adapter}]\nkind="debug-control"\noptions.route="debug/http"\n\n[[pipelines]]\nid="debug/control"\ningress="relay:${hub.relay_id}"\negress="adapter:${adapter}"\n'
+	fragment += '\n[adapters.${adapter}]\nkind="debug-control"\noptions.route="debug/http"\n\n[[pipelines]]\nid="${control_route}"\ningress="relay:${hub.relay_id}"\negress="adapter:${adapter}"\n'
 	roots := workspace.files.filter(it.source.path == workspace.config_path)
 	if roots.len != 1 { return error('无法确认远端主配置来源。') }
 	value := roots[0].value + fragment

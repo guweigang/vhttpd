@@ -50,7 +50,7 @@ fn (s &Service) queue_lifecycle(call RelayCall, inventory ManagementTargets, app
 		}
 		s.check_management_binding(call)!
 		select {
-			inventory.worker.commands <- host.ServerCommand{ action: .mcp_lifecycle, mcp_lifecycle: host.McpLifecycleRequest{ tool: call.tool, server: server, generation: a.binding_revision, deadline: call.deadline, access: s.access, reply: call.reply } } {
+			inventory.worker.commands <- host.ServerCommand{ action: .mcp_lifecycle, mcp_lifecycle: host.McpLifecycleRequest{ tool: call.tool, server: server, generation: a.binding_revision, deadline: call.deadline, access: s.management_access(call), reply: call.reply } } {
 			}
 			else {
 				return error('Workbench server worker busy')
@@ -113,7 +113,7 @@ fn (s &Service) queue_lifecycle(call RelayCall, inventory ManagementTargets, app
 	}
 	s.check_management_binding(call)!
 	select {
-		inventory.worker.commands <- host.ServerCommand{ action: .mcp_lifecycle, mcp_lifecycle: host.McpLifecycleRequest{ tool: call.tool, server: servers[0], target_id: a.target_id, plan_id: a.plan_id, name: a.name, template: a.template, runtime_id: a.runtime_id, web_port: a.web_port, admin_port: a.admin_port, generation: a.binding_revision, deadline: call.deadline, access: s.access, reply: call.reply } } {
+		inventory.worker.commands <- host.ServerCommand{ action: .mcp_lifecycle, mcp_lifecycle: host.McpLifecycleRequest{ tool: call.tool, server: servers[0], target_id: a.target_id, plan_id: a.plan_id, name: a.name, template: a.template, runtime_id: a.runtime_id, web_port: a.web_port, admin_port: a.admin_port, generation: a.binding_revision, deadline: call.deadline, access: s.management_access(call), reply: call.reply } } {
 		}
 		else {
 			return error('Workbench server worker busy')

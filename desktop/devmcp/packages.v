@@ -28,7 +28,13 @@ fn (s &Service) queue_package(call RelayCall, local host.Worker, inventory Manag
 	if call.tool == 'runtime_package_operation_get' {
 		for state in inventory.server_states() {
 			for operation in state.mcp_package_operations {
-				if operation.operation_id == a.operation_id && operation.binding_revision == a.binding_revision {
+				if operation.operation_id != a.operation_id { continue }
+				matches := if !isnil(s.global) && operation.action == 'package_select' {
+					operation.environment_id != '' && operation.environment_id == a.local_environment_id
+				} else {
+					operation.binding_revision == a.binding_revision
+				}
+				if matches {
 					call.reply <- host.DevelopmentReply{value: json.encode(operation)}
 					return
 				}
@@ -59,7 +65,7 @@ fn (s &Service) queue_package(call RelayCall, local host.Worker, inventory Manag
 	}
 	s.check_management_binding(call)!
 	select {
-		inventory.worker.commands <- host.ServerCommand{ action: .mcp_package, mcp_package: host.McpPackageRequest{ tool: call.tool, host_id: a.host_id, tag: a.tag, platform: a.platform, download_id: a.download_id, package_id: a.package_id, plan_id: a.plan_id, generation: a.binding_revision, deadline: call.deadline, access: s.access, local: local, reply: call.reply } } {
+		inventory.worker.commands <- host.ServerCommand{ action: .mcp_package, mcp_package: host.McpPackageRequest{ tool: call.tool, host_id: a.host_id, tag: a.tag, platform: a.platform, download_id: a.download_id, package_id: a.package_id, plan_id: a.plan_id, generation: a.binding_revision, deadline: call.deadline, access: s.management_access(call), local: local, reply: call.reply } } {
 		}
 		else {
 			return error('Workbench server worker busy')

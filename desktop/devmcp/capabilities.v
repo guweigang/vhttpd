@@ -112,6 +112,9 @@ fn capability_domain(name string) string {
 }
 
 fn development_tool_unavailable(spec ToolSpec, bound_application bool, scope RelayScope) string {
+	if !isnil(scope.global) {
+		return if spec.name in ['project_create', 'project_select'] { 'use_authorized_source_workspace' } else { '' }
+	}
 	if spec.name.starts_with('source_workspace_') && (!scope.source_workspace || !isnil(scope.grant)) {
 		return 'local_source_workspace_session_required'
 	}

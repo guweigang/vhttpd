@@ -24,6 +24,8 @@ pub:
 	relay_live RelayLiveStatus
 	takeover_relay_id string
 	database_relay_installation string
+	database_relay_resources []string
+	database_relay_ready bool
 	database_relay_takeover bool
 	takeover_status TakeoverStatus
 	mcp_takeover_preview McpTakeoverPreview
@@ -63,6 +65,7 @@ mut:
 	relay_next_probe i64
 	takeover_status TakeoverStatus
 	mcp_takeover_plan McpTakeoverPlan
+	default_takeover_relay &DefaultRelay = unsafe { nil }
 	takeover_selection TakeoverSelection
 	takeover_next_probe i64
 	database_relay ManagedDatabaseRelay
@@ -125,6 +128,7 @@ pub fn (mut m Manager) select_project(project Project) ! {
 	m.relay_next_probe = 0
 	m.takeover_status = TakeoverStatus{}
 	m.takeover_selection = TakeoverSelection{}
+	m.clear_default_takeover_receiver()
 	m.project = project
 	m.configured_workspace = configured_workspace(project.config_path)
 	m.configured_next_probe = 0
@@ -146,6 +150,7 @@ pub fn (mut m Manager) start(project Project, binary string) ! {
 	m.relay_next_probe = 0
 	m.takeover_status = TakeoverStatus{}
 	m.takeover_selection = TakeoverSelection{}
+	m.clear_default_takeover_receiver()
 	m.project = project
 	m.workspace = RuntimeWorkspace{}
 	m.workspace_next_probe = 0
@@ -216,6 +221,7 @@ fn (mut m Manager) prepare_start(project Project, binary string) ! {
 }
 
 pub fn (mut m Manager) stop() {
+	m.clear_default_takeover_receiver()
 	if isnil(m.process) || m.phase == .stopping {
 		return
 	}
@@ -354,6 +360,7 @@ fn application_listening(url string) bool {
 }
 
 fn (mut m Manager) finish(expected bool) {
+	m.clear_default_takeover_receiver()
 	m.read_output()
 	m.process.wait()
 	code := m.process.code
@@ -386,6 +393,8 @@ pub fn (m &Manager) snapshot() Snapshot {
 		takeover_status: if m.phase == .running {m.takeover_status} else {TakeoverStatus{}}
 		takeover_relay_id: m.takeover_selection.relay_id
 		database_relay_installation: m.database_relay.target.binding.installation_id
+		database_relay_resources: m.database_relay.resources.clone()
+		database_relay_ready: m.database_relay.ready
 		database_relay_takeover: m.database_relay.with_takeover
 		mcp_takeover_preview: m.mcp_takeover_plan.preview
 		recovery_history: m.recovery_history_views()

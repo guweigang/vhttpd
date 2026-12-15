@@ -8,6 +8,7 @@ import mcp
 import net
 import net.http
 import os
+import sync
 import time
 
 @[heap]
@@ -18,12 +19,16 @@ pub:
 	token string
 mut:
 	relay_calls          chan RelayCall
+	global               &GlobalTargets = unsafe { nil }
+	gateway              &Gateway = unsafe { nil }
 	relay_plan           RelayPlan
 	remote_hub           host.McpHubTarget
 	remote_hub_id        string
 	remote_hub_ports     host.McpHubPorts
 	server               &http.Server = unsafe { nil }
 	relay                &Service     = unsafe { nil }
+	default_relay        &host.DefaultRelay = unsafe { nil }
+	shared_publication   bool
 	relay_agent          &os.Process  = unsafe { nil }
 	relay_agent_dir      string
 	relay_public_url     string
@@ -31,36 +36,66 @@ mut:
 	relay_target_id      string
 	relay_mode           string
 	relay_expires        i64
+	relay_generation     u64
 	grant                &host.DevelopmentAccess = unsafe { nil }
 	access               &host.DevelopmentAccess = &host.DevelopmentAccess{}
 }
 
+@[heap]
 struct Gateway {
-	token    string
-	grant    &host.DevelopmentAccess = unsafe { nil }
+	token string
+	grant &host.DevelopmentAccess = unsafe { nil }
 	protocol &mcp.Server
+mut:
+	mu &sync.Mutex = sync.new_mutex()
+	published &Gateway = unsafe { nil }
+}
+
+fn (mut h Gateway) set_publication(publication &Gateway) {
+	h.mu.@lock()
+	defer { h.mu.unlock() }
+	h.published = publication
+}
+
+fn (h &Gateway) authenticate(bearer string, relay bool) ?&Gateway {
+	if !relay && subtle.constant_time_compare(bearer.bytes(), ('Bearer ' + h.token).bytes()) == 1 {
+		return h
+	}
+	h.mu.@lock()
+	defer { h.mu.unlock() }
+	if relay && !isnil(h.published) && subtle.constant_time_compare(bearer.bytes(), ('Bearer ' + h.published.token).bytes()) == 1 {
+		return h.published
+	}
+	return none
 }
 
 fn (mut h Gateway) handle(request http.Request) http.Response {
-	if !isnil(h.grant) && h.grant.is_revoked() {
-		return http.Response{ status_code: 410, body: 'MCP grant expired or revoked' }
-	}
 	if request.url.all_before('?') != '/mcp' {
 		return http.Response{ status_code: 404, body: 'Not found' }
 	}
-	if subtle.constant_time_compare((request.header.get(.authorization) or { '' }).bytes(), ('Bearer ' + h.token).bytes()) != 1 {
+	gateway := h.authenticate(request.header.get(.authorization) or { '' }, request.url == '/mcp?scope=relay') or {
 		return http.Response{ status_code: 401, body: 'Unauthorized' }
 	}
-	// Workbench has no browser-based MCP client. Never accept website origins,
-	// including `null`; command-line/native MCP clients omit Origin.
+	if !isnil(gateway.grant) && gateway.grant.is_revoked() {
+		return http.Response{ status_code: 410, body: 'MCP grant expired or revoked' }
+	}
+	// Native MCP clients omit Origin. Do not accept a website origin.
 	if request.header.get_custom('Origin') or { '' } != '' {
 		return http.Response{ status_code: 403, body: 'Origin forbidden' }
 	}
 	if request.data.len > 8 * 1024 * 1024 {
 		return http.Response{ status_code: 413, body: 'Request too large' }
 	}
-	response := h.protocol.handle_http_request(request)
-	return h.complete_tool_catalog(request, response)
+	response := gateway.protocol.handle_http_request(request)
+	return gateway.complete_tool_catalog(request, response)
+}
+
+pub fn start_global(worker host.Worker, projects []host.Project, binary string, version string) !&Service {
+	parent := &host.DevelopmentAccess{}
+	revision := initial_revision()
+	access := host.new_scoped_development_access(parent, host.Project{}, host.DevelopmentApplication{}, binary, revision)
+	global := &GlobalTargets{ access: access, binary: binary, revision: revision, projects: projects.filter(!it.source_workspace) }
+	return start_service(worker, os.home_dir(), binary, version, access, RelayScope{ global: global, calls: chan RelayCall{cap: 4} })!
 }
 
 pub fn start(worker host.Worker, root string, binary string, version string) !&Service {
@@ -122,6 +157,7 @@ fn start_application_service(worker host.Worker, project host.Project, applicati
 }
 
 struct RelayScope {
+	global &GlobalTargets = unsafe { nil }
 	source_workspace bool
 	calls            chan RelayCall
 	grant            &host.DevelopmentAccess = unsafe { nil }
@@ -137,16 +173,19 @@ fn start_service(worker host.Worker, root string, binary string, version string,
 	mut protocol := mcp.new_server(
 		name:         'vhttpd-desktop'
 		version:      version
-		instructions: 'Local vhttpd development. Call context_get, templates_list, then files_read. Keep secret placeholders unchanged. Prepare and validate changes before stopping the shared runtime and applying. Start and verify business requests; restore on failure. All tools operate within the Workbench-selected workspace.'
+		instructions: if !isnil(scope.global) {
+			'One vhttpd Desktop connection. Discover local environments and workspaces via context_get, and remote hosts and environments via targets_list. Pass explicit target IDs on every operation. An environment shares one runtime across its applications.'
+		} else { 'Local vhttpd development. Call context_get, templates_list, then files_read. Keep secret placeholders unchanged. Prepare and validate changes before stopping the shared runtime and applying. Start and verify business requests; restore on failure. All tools operate within the authorized workspace.' }
 	)
 	register_tools(mut protocol, worker, canonical, binary, access, scope, version)!
 	if management_tools_available(scope) {
-		register_relay_tools(mut protocol, scope.calls)!
+		register_relay_tools(mut protocol, scope.calls, scope.global)!
 	}
 	listener := net.listen_tcp(.ip, '127.0.0.1:0')!
 	address := listener.addr()!.str()
-	mut server := &http.Server{ addr: address, listener: listener, handler: Gateway{ token: token, protocol: &protocol, grant: scope.grant }, show_startup_message: false, accept_timeout: 100 * time.millisecond, write_timeout: 120 * time.second, worker_num: 4 }
-	service := &Service{ url: 'http://${address}/mcp', root: canonical, token: token, relay_calls: scope.calls, server: server, access: access, grant: scope.grant }
+	gateway := &Gateway{ token: token, protocol: &protocol, grant: scope.grant }
+	mut server := &http.Server{ addr: address, listener: listener, handler: gateway, show_startup_message: false, accept_timeout: 100 * time.millisecond, write_timeout: 120 * time.second, worker_num: 4 }
+	service := &Service{ url: 'http://${address}/mcp', root: canonical, token: token, relay_calls: scope.calls, server: server, access: access, grant: scope.grant, global: scope.global, gateway: gateway }
 	spawn server.listen_and_serve()
 	server.wait_till_running() or {
 		server.close()
@@ -156,6 +195,14 @@ fn start_service(worker host.Worker, root string, binary string, version string,
 }
 
 pub fn (mut s Service) select_application(worker host.Worker, project host.Project, application string, binary string, directory ...string) ! {
+	if !isnil(s.global) {
+		access := s.global.resolve(LocalTargetArgs{ environment_id: environment_id(project), application_id: application }, true)!
+		if directory.len > 0 && directory[0] != '' && directory[0] != access.selection().application.root {
+			return error('workspace_directory_mismatch')
+		}
+		s.access = access
+		return
+	}
 	if s.access.selection().application.id == '' {
 		return error('close_workspace_session_before_binding')
 	}
@@ -178,11 +225,14 @@ pub fn (mut s Service) select_application(worker host.Worker, project host.Proje
 	s.revoke_relay()
 }
 
-// The relay upstream must target this dedicated loopback listener, with the
-// client bearer forwarded by the relay. The primary Workbench token stays local.
+// A Relay grant has its own protocol catalog and sessions.
 pub fn (mut s Service) issue_relay(worker host.Worker, version string, writable bool) !&Service {
-	selection := s.access.selection()
-	if s.access.is_revoked() || selection.application.id == '' {
+	return s.issue_relay_for(worker, version, s.access, writable)!
+}
+
+fn (mut s Service) issue_relay_for(worker host.Worker, version string, access &host.DevelopmentAccess, writable bool) !&Service {
+	selection := access.selection()
+	if access.is_revoked() || selection.application.id == '' {
 		return error('bind a local application before issuing a Relay grant')
 	}
 	s.revoke_relay()
@@ -193,15 +243,28 @@ pub fn (mut s Service) issue_relay(worker host.Worker, version string, writable 
 		writable:         writable
 		source_workspace: selection.source_workspace
 	}
-	s.relay = start_service(worker, selection.project.workdir, selection.binary, version, s.access, scope)!
+	if !isnil(s.global) {
+		token := rand.bytes(32)!.hex()
+		mut protocol := mcp.new_server(name: 'vhttpd-desktop', version: version,
+			instructions: 'Call context_get to read the application and binding_revision authorized by this Relay grant.')
+		register_tools(mut protocol, worker, selection.project.workdir, selection.binary, access, scope, version)!
+		s.gateway.set_publication(&Gateway{ token: token, protocol: &protocol, grant: scope.grant })
+		s.relay = &Service{ url: s.url + '?scope=relay', root: selection.project.workdir, token: token, access: access, grant: scope.grant }
+	} else {
+		s.relay = start_service(worker, selection.project.workdir, selection.binary, version, access, scope)!
+	}
+	s.relay_generation = selection.generation
 	s.relay_expires = expires
 	return s.relay
 }
 
 pub fn (mut s Service) revoke_relay() {
 	s.relay_plan = RelayPlan{}
+	if s.shared_publication && !isnil(s.default_relay) { s.default_relay.set_mcp('') }
+	s.shared_publication = false
 	if !isnil(s.relay) {
 		s.relay.close()
+		if !isnil(s.global) { s.gateway.set_publication(unsafe { nil }) }
 		s.relay = unsafe { nil }
 	}
 	if !isnil(s.relay_agent) {
@@ -218,6 +281,7 @@ pub fn (mut s Service) revoke_relay() {
 	s.relay_publication_id = ''
 	s.relay_target_id = ''
 	s.relay_mode = ''
+	s.relay_generation = 0
 	s.relay_expires = 0
 	s.reclaim_remote_hub()
 }
@@ -241,12 +305,14 @@ pub fn (s &Service) selection() host.DevelopmentSelection { return s.access.sele
 
 pub fn (mut s Service) close() {
 	s.revoke_relay()
+	if !isnil(s.grant) {
+		s.grant.revoke()
+	} else if !isnil(s.global) {
+		s.global.access.revoke()
+	} else {
+		s.access.revoke()
+	}
 	if !isnil(s.server) {
-		if isnil(s.grant) {
-			s.access.revoke()
-		} else {
-			s.grant.revoke()
-		}
 		s.server.close()
 		s.server = unsafe { nil }
 	}
@@ -329,11 +395,17 @@ fn register_tools(mut server mcp.Server, worker host.Worker, root string, binary
 		if !development_tool_available(spec, bound_application, scope) { continue }
 		name := spec.name
 		mut properties := json.decode[map[string]json.Any](spec.properties)!
-		if name != 'context_get' {
+		if name != 'context_get' || !isnil(scope.global) {
 			properties['binding_revision'] = json.Any({
 				'type':    json.Any('integer')
 				'minimum': json.Any(1)
 			})
+		}
+		global := scope.global
+		if !isnil(global) {
+			for key in ['host_id', 'environment_id', 'application_id', 'workspace_id'] {
+				properties[key] = json.Any({ 'type': json.Any('string') })
+			}
 		}
 		mut required := json.decode[[]string](spec.required)!
 		if (!isnil(scope.grant) || scope.source_workspace) && name != 'context_get' {
@@ -341,20 +413,27 @@ fn register_tools(mut server mcp.Server, worker host.Worker, root string, binary
 		}
 		property_schema := json.encode(properties)
 		required_schema := json.encode(required)
-		server.add_tool(mcp.Tool{ name: name, description: spec.description, input_schema: '{"type":"object","additionalProperties":false,"properties":${property_schema},"required":${required_schema}}', annotations: mcp.ToolAnnotations{ read_only_hint: spec.read_only, destructive_hint: !spec.read_only, open_world_hint: false } }, fn [worker, root, binary, name, access, scope, bound_application, version, property_schema] (ctx mcp.Context, arguments string) !mcp.ToolResult {
+		description := if !isnil(global) && name == 'context_get' {
+			'List the local environment, application and workspace IDs when called without arguments. Pass environment_id and optional application_id, or workspace_id, to get that target context and its binding_revision. Do not pass a revision when discovering a context.'
+		} else if !isnil(global) {
+			spec.description + ' Pass explicit target IDs as listed by context_get. Use each target’s own binding_revision if supplied.'
+		} else {
+			spec.description
+		}
+		server.add_tool(mcp.Tool{ name: name, description: description, input_schema: '{"type":"object","additionalProperties":false,"properties":${property_schema},"required":${required_schema}}', annotations: mcp.ToolAnnotations{ read_only_hint: spec.read_only, destructive_hint: !spec.read_only, open_world_hint: false } }, fn [worker, root, binary, name, access, scope, bound_application, version, property_schema, global] (ctx mcp.Context, arguments string) !mcp.ToolResult {
 			if ctx.is_cancelled() {
 				return mcp.ToolResult{ is_error: true, content: '[${mcp.text_content('cancelled')}]' }
 			}
 			if access.is_revoked() || (!isnil(scope.grant) && scope.grant.is_revoked()) {
 				return error('MCP service disabled')
 			}
-			if name.starts_with('source_workspace_') {
+			if !isnil(global) || name.starts_with('source_workspace_') || !isnil(scope.grant) {
 				expected := json.decode[map[string]json.Any](property_schema)!
 				for key, _ in json.decode[map[string]json.Any](arguments)! {
-					if key !in expected { return error('unexpected_source_workspace_argument') }
+					if key !in expected { return error('unexpected_tool_argument') }
 				}
 			}
-			if name == 'application_protocol_probe' {
+			if isnil(global) && name == 'application_protocol_probe' {
 				for key, _ in json.decode[map[string]json.Any](arguments)! {
 					if key !in ['binding_revision', 'protocol', 'listener', 'path', 'message',
 						'timeout_ms', 'max_items', 'auth_ref', 'tls_trust', 'tls_server_name'] {
@@ -362,7 +441,23 @@ fn register_tools(mut server mcp.Server, worker host.Worker, root string, binary
 					}
 				}
 			}
-			selection := access.selection()
+			mut selected_access := access
+			if !isnil(global) {
+				if access.is_revoked() { return error('MCP service disabled') }
+				target := json.decode[LocalTargetArgs](arguments)!
+				if name == 'context_get' && target.environment_id == '' && target.workspace_id == '' && target.application_id == '' {
+					if target.host_id !in ['', local_host_id] { return error('use targets_list and host_inventory_get for remote hosts') }
+					return mcp.ToolResult{ content: '[${mcp.text_content(global.overview()!)}]' }
+				}
+				no_target := target.environment_id == '' && target.workspace_id == '' && target.application_id == '' && target.host_id in ['', local_host_id]
+				catalog_only := name == 'capabilities_list' && !json.decode[CapabilityArgs](arguments)!.include_runtime
+				if !catalog_only && !(no_target && global_without_target(name, target.topic)) {
+					if name.starts_with('source_workspace_') && target.workspace_id == '' { return error('workspace_id_required') }
+					if name.starts_with('application_install_') && (target.workspace_id != '' || target.application_id != '') { return error('environment_id_without_application_required') }
+					selected_access = global.resolve(target, needs_local_application(name, target.topic))!
+				}
+			}
+			selection := selected_access.selection()
 			// Tool registration is fixed for the lifetime of this endpoint.
 			if name == 'capabilities_list' {
 				args := json.decode[CapabilityArgs](arguments)!
@@ -377,17 +472,17 @@ fn register_tools(mut server mcp.Server, worker host.Worker, root string, binary
 				} else {
 					arguments
 				}
-				root:            if selection.application.id != '' {
+				root:            if selection.project.workdir != '' {
 					selection.project.workdir
 				} else {
 					root
 				}
-				binary:          if selection.application.id != '' {
+				binary:          if !isnil(global) || selection.application.id != '' {
 					selection.binary
 				} else {
 					binary
 				}
-				access:          access
+				access:          selected_access
 				grant:           scope.grant
 				desktop_version: version
 				generation:      if isnil(scope.grant) {

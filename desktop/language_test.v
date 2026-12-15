@@ -1,6 +1,7 @@
 module main
 
 import application_logs
+import devmcp
 import host
 import l10n
 import os
@@ -137,8 +138,8 @@ fn test_about_text_uses_selected_language_and_desktop_release_metadata() {
 fn test_empty_application_picker_keeps_a_localized_disabled_placeholder() ! {
 	previous:=workbench_language
 	defer {workbench_language=previous}
-	app:=Workshop{}
-	for language,expected in {'en':'Select an app','zh-CN':'请选择应用'} {
+	app:=Workshop{ development_service: &devmcp.Service{} }
+	for language,expected in {'en':'Select an app to publish','zh-CN':'选择 Relay 发布应用'} {
 		workbench_language=language
 		rows:=development_mcp_view(app,708)
 		picker:=language_test_element(rows, 'mcp_application')!

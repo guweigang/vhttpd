@@ -15,24 +15,35 @@ struct ManagedDatabaseRelay {
 	id              string
 	bundle          SharedRelayChangeset
 	binary          string
+	resources       []string
+	ready           bool
 	with_takeover   bool
 	remote_released bool
 }
 
-fn takeover_database_resources(root string, engine_id string) ![]string {
+pub fn takeover_database_resources(root string, engine_id string, selected ...string) ![]string {
 	plan := config.load_runtime_plan_file(root)!
 	engine := plan.engines[engine_id] or { return error('所选本地执行器已变化。') }
 	mut resources := []string{}
+	strict := selected.len == 0 || selected[0] != ''
 	for reference in engine.resources {
+		if selected.len == 1 && selected[0] != '' && reference.id != selected[0] { continue }
 		resource := plan.resources[reference.id] or { continue }
 		if resource.category != 'db' || resource.kind != 'mysql' { continue }
 		if resource.options.strings['relay'] != '' {
+			if !strict { continue }
 			return error('应用已绑定独立的数据库 Relay，请先恢复直连配置：' + reference.id)
 		}
+		mut shared := false
 		for id, other in plan.engines {
 			if id != engine_id && other.resources.any(it == reference) {
-				return error('数据库资源由多个本地执行器共享，未切换绑定：' + reference.id)
+				shared = true
+				break
 			}
+		}
+		if shared {
+			if !strict { continue }
+			return error('数据库资源由多个本地执行器共享，未切换绑定：' + reference.id)
 		}
 		if reference.id !in resources { resources << reference.id }
 	}
@@ -132,13 +143,14 @@ fn (mut m Manager) start_managed_database(command Command, resources []string, w
 	target := command.auto_takeover
 	reply := target.request_with_resources('database_prepare', '', resources)!
 	m.database_cleanup_attempted = false
-	m.database_relay = ManagedDatabaseRelay{ target: target, id: reply.id, binary: command.binary, with_takeover: with_takeover }
+	m.database_relay = ManagedDatabaseRelay{ target: target, id: reply.id, binary: command.binary, resources: resources.clone(), with_takeover: with_takeover }
 	m.install_managed_database(reply.relay, resources) or {
 		reason := err.msg()
 		m.close_managed_database(true) or { return error(reason + '；' + err.msg()) }
 		return error(reason + '；已回收本次数据库 Relay。')
 	}
-	m.message = '数据库 Relay 已连接，所选应用可读写远端 MySQL。'
+	m.database_relay = ManagedDatabaseRelay{ ...m.database_relay, ready: true }
+	m.message = '数据库已连接，查询 SELECT 1 返回 1。'
 }
 
 fn (mut m Manager) install_managed_database(relay SharedRelay, resources []string) ! {
@@ -146,23 +158,32 @@ fn (mut m Manager) install_managed_database(relay SharedRelay, resources []strin
 	component_write(takeover_database_journal(bundle.config_path), json.encode(bundle).bytes(), 0o600)!
 	m.database_relay = ManagedDatabaseRelay{ ...m.database_relay, bundle: bundle }
 	m.apply_takeover_local(bundle, m.database_relay.binary)!
+	m.probe_managed_database(resources)!
+}
+
+fn (m &Manager) probe_managed_database(resources []string) ! {
 	mut admin := &RemoteManager{ profile: RemoteProfile{ token: m.token }, proxy: &RemoteProxy{ target: m.info.admin_url.all_before('/admin/ui/') } }
 	for resource in resources {
 		deadline := time.ticks() + 12000
-		mut ready := false
+		mut result := relaydb.ProbeResult{ stage: 'carrier' }
 		for time.ticks() < deadline {
 			raw := shared_config_request(admin, .post, '/admin/runtime/relay/database/probe', json.encode({
 				'resource_id': resource
 			}))!
-			result := json.decode[relaydb.ProbeResult](raw)!
-			if result.ok {
-				ready = true
-				break
-			}
+			result = json.decode[relaydb.ProbeResult](raw)!
+			if result.ok { break }
 			if result.stage != 'carrier' { break }
 			time.sleep(250 * time.millisecond)
 		}
-		if !ready { return error('数据库 Relay 探测失败：' + resource) }
+		if !result.ok {
+			stage := match result.stage {
+				'carrier', 'transport' { '连接通道' }
+				'database' { '远端数据库查询' }
+				'response' { '校验查询结果' }
+				else { '检查数据库配置' }
+			}
+			return error('数据库 Relay 失败（' + stage + '）：' + resource)
+		}
 	}
 }
 
@@ -194,6 +215,7 @@ fn restore_takeover_database(bundle SharedRelayChangeset) !bool {
 fn (mut m Manager) close_managed_database(restart_local bool) ! {
 	session := m.database_relay
 	if session.id == '' { return }
+	m.database_relay = ManagedDatabaseRelay{ ...session, ready: false }
 	mut local_error := ''
 	mut restore_local := true
 	has_local_overlay := session.bundle.files.len > 0 && os.exists(takeover_database_journal(m.project.config_path))
@@ -211,7 +233,7 @@ fn (mut m Manager) close_managed_database(restart_local bool) ! {
 	mut remote_error := ''
 	if !session.remote_released {
 		if _ := session.target.request('database_release', session.id) {
-			m.database_relay = ManagedDatabaseRelay{ ...session, remote_released: true }
+			m.database_relay = ManagedDatabaseRelay{ ...session, ready: false, remote_released: true }
 		} else {
 			remote_error = err.msg()
 		}

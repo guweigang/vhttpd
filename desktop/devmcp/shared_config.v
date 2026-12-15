@@ -35,7 +35,7 @@ fn (s &Service) queue_shared_config(call RelayCall, inventory ManagementTargets,
 			paths: args.paths
 			generation: args.binding_revision
 			deadline: call.deadline
-			access: s.access
+			access: s.management_access(call)
 			reply: call.reply
 		}} {}
 		else { return error('Workbench server worker busy') }

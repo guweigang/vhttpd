@@ -22,7 +22,11 @@ fn (mut m Manager) auto_takeover_start(command Command, progress chan string) ! 
 	if selection.open_app_id == '' || selection.accounts.len != 1 || selection.accounts[0] == '' || selection.accounts[0].len > 128 {
 		return error('绑定应用须配置 open_app_id，并指定一个接管账号。')
 	}
-	t := command.auto_takeover
+	mut t := command.auto_takeover
+	if !isnil(command.default_relay) {
+		m.select_default_relay_for_takeover(command.default_relay, t.binding)!
+		t = AutoTakeoverTarget{ ...t, default_connection: command.default_relay.connection }
+	}
 	if t.binding.application_identity_mismatch(selection) {
 		return error('远端安装目标已变化。')
 	}
@@ -32,23 +36,27 @@ fn (mut m Manager) auto_takeover_start(command Command, progress chan string) ! 
 		m.start(m.project, command.binary)!
 		m.installation_ready()!
 	}
+	if !isnil(command.default_relay) { m.require_desktop_takeover_receiver()! }
 	m.refresh_config_status()
 	if m.config_status.state != .effective {
 		return error('本地存在未生效配置，请先发布并检查生效，再开启接管。')
 	}
 	m.auto_takeover_progress(progress, '正在检查远端 Relay；缺少时自动校验、发布并重启远端运行环境…')
 	link := t.request('prepare', '')!
-	m.auto_takeover_progress(progress, 'SSH Relay 已准备，正在校验并应用本地接收配置…')
-	m.auto_takeover_local(link.relay, selection.local_engine_id, command.binary) or {
-		reason := err.msg()
-		t.request('restore', link.id) or { return error(reason + '；远端恢复未完成，请重连检查 Admin UI 变更记录：' + link.id) }
-		return error(reason + '；本次远端配置已恢复。')
+	if isnil(command.default_relay) {
+		m.auto_takeover_progress(progress, 'SSH Relay 已准备，正在校验并应用本地接收配置…')
+		m.auto_takeover_local(link.relay, selection.local_engine_id, command.binary) or {
+			reason := err.msg()
+			t.request('restore', link.id) or { return error(reason + '；远端恢复未完成，请重连检查 Admin UI 变更记录：' + link.id) }
+			return error(reason + '；本次远端配置已恢复。')
+		}
 	}
 	t.request('commit', link.id) or { return error('两端配置已生效，但服务器连接已断开。请重连后重试；未开启接管。') }
 	if resources.len > 0 {
 		m.auto_takeover_progress(progress, '正在建立 MySQL Relay 并检查远端数据库连接…')
 		m.start_managed_database(command, resources, true)!
 	}
+	if !isnil(command.default_relay) { m.default_takeover_relay = command.default_relay }
 	prepared := TakeoverSelection{ ...selection, relay_id: link.relay.relay_id }
 	m.takeover_selection = prepared
 	m.auto_takeover_progress(progress, '两端配置已生效，正在确认 Relay 连接和指定账号接管…')
@@ -66,7 +74,7 @@ fn (mut m Manager) auto_takeover_start(command Command, progress chan string) ! 
 	}
 	if !connected {
 		m.close_managed_database(true)!
-		return error('接管 Relay 连接尚未确认，请检查 SSH 连接后重试。')
+		return error('接管 Relay 连接尚未确认，请检查本机 Relay 和远端接管路由后重试。')
 	}
 	if m.takeover_status.active {
 		m.close_managed_database(true)!
@@ -183,11 +191,23 @@ fn (mut m Manager) database_relay_start(command Command, progress chan string) !
 		return error('所选应用或远端安装已变化。')
 	}
 	validate_takeover_application_selection(m.project.config_path, selection)!
-	if m.database_relay.id != '' || m.takeover_status.active || m.takeover_status.local_in_flight > 0 || m.phase in [.starting, .stopping] {
+	if m.database_relay.id != '' {
+		session := m.database_relay
+		if !session.ready || session.with_takeover || session.target.binding != command.auto_takeover.binding
+			|| command.database_resource_id !in session.resources {
+			return error('请先关闭当前数据库连接。')
+		}
+		m.auto_takeover_progress(progress, '正在验证现有数据库连接…')
+		m.probe_managed_database([command.database_resource_id])!
+		m.message = '已复用现有数据库连接，查询 SELECT 1 返回 1。'
+		return
+	}
+	if m.takeover_status.active || m.takeover_status.local_in_flight > 0 || m.phase in [.starting, .stopping] {
 		return error('请先结束当前 Relay 操作。')
 	}
-	resources := takeover_database_resources(m.project.config_path, selection.local_engine_id)!
-	if resources.len == 0 { return error('所选应用未声明可转发的 MySQL 资源。') }
+	if command.database_resource_id == '' { return error('请先选择数据库。') }
+	resources := takeover_database_resources(m.project.config_path, selection.local_engine_id, command.database_resource_id)!
+	if resources.len != 1 { return error('所选数据库未声明为当前执行器的 MySQL 资源。') }
 	m.auto_takeover_progress(progress, '正在建立数据库 Relay，远端和本地环境将重启…')
 	if isnil(m.process) {
 		m.start(m.project, command.binary)!

@@ -32,6 +32,7 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 				return true
 			}
 			if changed {
+				app.takeover_database_id = ''
 				app.takeover_binding_id = ''
 				app.takeover_account = ''
 				app.takeover_relay = if app.snapshot.takeover_status.active {
@@ -62,6 +63,7 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 			}
 			app.show_takeover = true
 			app.show_database_relay = event == 'takeover_database_open'
+			if app.show_database_relay { app.load_takeover_database_choices() }
 			app.notice = ''
 		}
 		'takeover_close' {
@@ -77,6 +79,7 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 			}
 		}
 		'takeover_account' { app.takeover_account = ui.text(event) }
+		'takeover_database_resource' { app.takeover_database_id = ui.text(event) }
 		'takeover_binding' {
 			if app.snapshot.takeover_status.active || app.snapshot.takeover_status.local_in_flight > 0 {
 				return true
@@ -90,6 +93,7 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 					app.takeover_binding_id = target.key()
 				}
 			}
+			if app.show_database_relay { app.load_takeover_database_choices() }
 		}
 		'takeover_start', 'takeover_stop', 'takeover_status', 'takeover_prepare', 'takeover_database_start', 'takeover_database_stop' {
 			action := match event {
@@ -114,15 +118,23 @@ fn (mut app Workshop) handle_takeover_event(event string) bool {
 				return true
 			}
             servers := app.remote_servers.filter(it.id == target.binding.server_id)
-            if event in ['takeover_start', 'takeover_database_start'] && (servers.len != 1 || !app.server_snapshot.connected || app.server_snapshot.server_id != target.binding.server_id) {
+			session := app.server_sessions[target.binding.server_id] or { app.server_snapshot }
+            if event in ['takeover_start', 'takeover_database_start'] && (servers.len != 1 || !session.connected || session.server_id != target.binding.server_id) {
                 app.notice = '请先在「连接与服务器」连接目标主机。'
                 return true
             }
 			open_app_id := target.open_app_id
             automatic := if servers.len == 1 { host.AutoTakeoverTarget{worker:app.server_worker,server:servers[0],binding:target.binding,open_app_id:if event == 'takeover_database_start' { '' } else { open_app_id }} } else {host.AutoTakeoverTarget{}}
+			if event == 'takeover_start' && app.default_relay_binding.target_id == target.binding.environment_id
+				&& (isnil(app.default_relay) || app.default_relay_state != 'registered') {
+				app.notice = '本机 Relay 尚未连接。'
+				return true
+			}
+			default_relay := if event == 'takeover_start' && !isnil(app.default_relay)
+				&& app.default_relay_binding.target_id == target.binding.environment_id { app.default_relay } else { unsafe { nil } }
 			next := app.sequence + 1
 			select {
-			app.worker.commands <- host.Command{ action: action, sequence: next, project: app.projects[app.selected], binary: app.binary, auto_takeover: automatic, takeover: host.TakeoverSelection{ application_id: target.binding.app_id, installation_id: target.binding.installation_id, component: target.binding.component, local_engine_id: target.local_engine, relay_id: app.takeover_relay.trim_space(), open_app_id: open_app_id, accounts: [app.takeover_account.trim_space()] } } {
+			app.worker.commands <- host.Command{ action: action, sequence: next, project: app.projects[app.selected], binary: app.binary, default_relay: default_relay, auto_takeover: automatic, database_resource_id: if event == 'takeover_database_start' { app.selected_takeover_database(target) } else { '' }, takeover: host.TakeoverSelection{ application_id: target.binding.app_id, installation_id: target.binding.installation_id, component: target.binding.component, local_engine_id: target.local_engine, relay_id: app.takeover_relay.trim_space(), open_app_id: open_app_id, accounts: [app.takeover_account.trim_space()] } } {
 					app.sequence = next
                     app.notice = ''
                     if event in ['takeover_start', 'takeover_stop', 'takeover_database_start', 'takeover_database_stop'] {
@@ -192,7 +204,7 @@ fn takeover_view(app &Workshop, width f64) []ui.Element {
 			'info'
 		}),
 		label('takeover_relay_label', 'Relay 连接 · 自动管理', 0, 270, width, 12, workbench_colors.ink),
-		label('takeover_relay_auto', if app.takeover_relay == '' { '优先复用现有连接，缺少时自动创建。' } else { app.takeover_relay + ui_text(' · SSH 加密转发') }, 0, 300, width - 156, 12, workbench_colors.muted),
+		label('takeover_relay_auto', if app.default_relay_binding.target_id != '' && app.default_relay_binding.target_id == target.binding.environment_id { app.default_relay_caption() } else if app.takeover_relay == '' { '优先复用现有连接，缺少时自动创建。' } else { app.takeover_relay + ui_text(' · SSH 加密转发') }, 0, 300, width - 156, 12, workbench_colors.muted),
 		button('takeover_status', '检查连接', width - 140, 294, 140, false, ready && !busy && app.takeover_relay != ''),
 		label('takeover_account_label', '账号标识', 0, 438, width, 12, workbench_colors.ink),
 		input('takeover_account', app.takeover_account, '远端认证确认的用户标识', 0, 462, width, !status.active && !busy),
@@ -318,23 +330,48 @@ fn takeover_matches_target(status host.TakeoverStatus, target host.TakeoverAppli
 	return target.binding.installation_id != '' && status.application_id == target.binding.app_id && status.installation_id == target.binding.installation_id
 }
 
+fn (mut app Workshop) load_takeover_database_choices() {
+	target := app.selected_takeover_target()
+	app.takeover_database_options = if target.local_engine == '' { []string{} } else {
+		host.takeover_database_resources(app.takeover_config_path, target.local_engine, '') or { []string{} }
+	}
+}
+
+fn (app &Workshop) takeover_database_choices(target host.TakeoverApplicationTarget) []string {
+	if target.local_engine == '' { return [] }
+	if app.snapshot.database_relay_installation == target.binding.installation_id && target.binding.installation_id != '' {
+		return app.snapshot.database_relay_resources
+	}
+	return app.takeover_database_options
+}
+
+fn (app &Workshop) selected_takeover_database(target host.TakeoverApplicationTarget) string {
+	choices := app.takeover_database_choices(target)
+	if app.takeover_database_id in choices { return app.takeover_database_id }
+	return if choices.len == 1 { choices[0] } else { '' }
+}
+
 fn database_relay_elements(app &Workshop, target host.TakeoverApplicationTarget, status host.TakeoverStatus, valid bool, busy bool, width f64) []ui.Element {
 	installation := app.snapshot.database_relay_installation
 	opened := installation != ''
 	owned := opened && installation == target.binding.installation_id
 	temporary := app.snapshot.database_relay_takeover
-	return [
-		label('database_relay_title', '数据库 Relay', 0, 26, width - 120, 24, workbench_colors.ink),
+	choices := app.takeover_database_choices(target)
+	selected := app.selected_takeover_database(target)
+	mut rows := [
+		label('database_relay_title', '连接远端数据库', 0, 26, width - 120, 24, workbench_colors.ink),
 		back_button('takeover_close', '返回', width - 100, 26, 100, !busy),
-		ui.label('database_relay_intro', '通过 SSH，把当前应用的 MySQL 绑定到所选远端安装。开启期间可读写远端数据，启停会短暂重启两端运行环境。', ui.rect(0, 82, width, 54), ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 3}),
+		ui.label('database_relay_intro', '连接后，当前应用可以读写所选远端 MySQL。连接和断开会短暂重启两端运行环境。', ui.rect(0, 82, width, 54), ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 3}),
 		state_notice('database_relay_state', if busy { '正在处理' } else if owned && temporary {
 			'由本地接管管理'
+		} else if owned && app.snapshot.database_relay_ready {
+			'数据库已连接'
 		} else if owned {
-			'数据库 Relay 已创建'
+			'数据库连接待回收'
 		} else if opened {
 			'其他应用已创建数据库 Relay'
 		} else {
-			'数据库 Relay 未开启'
+			'数据库未连接'
 		}, if busy { app.takeover_progress } else if app.notice != '' { app.notice } else if owned && temporary {
 			'结束本地接管即可关闭数据库 Relay。'
 		} else if opened && !owned {
@@ -342,12 +379,22 @@ fn database_relay_elements(app &Workshop, target host.TakeoverApplicationTarget,
 		} else {
 			'关闭时恢复原本的本地数据库绑定。'
 		}, ui.rect(0, 148, width, 100), 'info'),
-		button(if opened { 'takeover_database_stop' } else { 'takeover_database_start' },
-			if opened { '关闭数据库 Relay' } else { '开启数据库 Relay' }, 0, 264, 184, true,
-			valid && !busy && target.binding.installation_id != '' && if opened {
-				owned && (!temporary || !status.active)
-			} else {
-				!status.active && app.snapshot.phase !in [.starting, .stopping]
-			}),
 	]
+	if choices.len > 0 {
+		title := if selected == '' { ui_text('请选择数据库') } else { selected }
+		mut options := if selected == '' { [title] } else { []string{} }
+		options << choices
+		rows << label('database_relay_resource_label', 'MySQL 数据库', 0, 256, width, 12, workbench_colors.muted)
+		rows << form_select('takeover_database_resource', title, options, ui.rect(0, 276, width, 36), !opened && !busy)
+	} else {
+		rows << label('database_relay_resource_empty', '当前应用没有可连接的 MySQL 数据库。', 0, 266, width, 12, workbench_colors.muted)
+	}
+	rows << button('takeover_database_start', '连接数据库', 0, 328, 144, true,
+		valid && !busy && selected != '' && !status.active && app.snapshot.phase !in [.starting, .stopping]
+		&& (!opened || (owned && !temporary && app.snapshot.database_relay_ready)))
+	if opened {
+		rows << button('takeover_database_stop', '断开数据库', 156, 328, 144, false,
+			valid && !busy && owned && (!temporary || !status.active))
+	}
+	return rows
 }

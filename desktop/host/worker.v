@@ -38,6 +38,7 @@ pub struct Command {
 pub:
 	deployment_variables map[string]string
 	attach_reply chan SharedRelayAttachResult = chan SharedRelayAttachResult{cap:1}
+ default_relay &DefaultRelay = unsafe { nil }
  auto_takeover AutoTakeoverTarget
  registry string
 	component_id string
@@ -54,6 +55,7 @@ pub:
 	binary   string
 	shared_relay SharedRelay
 	relay_database RelayDatabaseSelection
+	database_resource_id string
 	takeover TakeoverSelection
 }
 
@@ -87,21 +89,53 @@ fn shutdown_local_manager(mut manager Manager) {
 	manager.close_managed_database(false) or { eprintln(err.msg()) }
 }
 
+struct ScopedDevelopment {
+	access &DevelopmentAccess
+	grant &DevelopmentAccess = unsafe { nil }
+mut:
+	state DevelopmentState
+	manager &Manager = unsafe { nil }
+}
+
+fn scoped_manager(mut managers map[string]&Manager, project Project) !&Manager {
+	if project.config_path == '' { return error('environment_id_required') }
+	mut selected := managers[project.config_path] or { new_persistent_manager() }
+	if selected.project != project {
+		if !isnil(selected.process) { return error('environment_changed_while_running') }
+		selected.select_project(project)!
+	}
+	managers[project.config_path] = selected
+	return selected
+}
+
 fn supervise(w Worker) {
 	mut manager := new_persistent_manager()
 	mut managers := map[string]&Manager{}
 	mut development := DevelopmentState{}
+	mut scopes := map[u64]&ScopedDevelopment{}
 	mut notice := ''
 	mut sequence := u64(0)
 	mut component_result := OperationResult{}
 	for {
 		select {
 			req := <-w.ordinary_relay {
-				value := manager.ordinary_local(req) or { req.reply <- OrdinaryLocalReply{error: true}; continue }
+				mut selected := if isnil(req.owner.access.parent) { manager } else {
+					scoped_manager(mut managers, req.owner.access.selection().project) or {
+						req.reply <- OrdinaryLocalReply{error: true}
+						continue
+					}
+				}
+				value := selected.ordinary_local(req) or { req.reply <- OrdinaryLocalReply{error: true}; continue }
 				req.reply <- value
 			}
 			req := <-w.mcp_takeover {
-				value := manager.mcp_takeover(req) or {
+				mut selected := if isnil(req.access.parent) { manager } else {
+					scoped_manager(mut managers, req.access.selection().project) or {
+						req.reply <- DevelopmentReply{error: true, value: err.msg()}
+						continue
+					}
+				}
+				value := selected.mcp_takeover(req) or {
 					req.reply <- DevelopmentReply{error: true, value: err.msg()}
 					continue
 				}
@@ -110,6 +144,59 @@ fn supervise(w Worker) {
 			call := <-w.development {
 				if call.tool == '_runtime_package_select' && local_processes(managers).len > 0 {
 					call.reply <- DevelopmentReply{error: true, value: 'stop_local_runtime_before_package_selection'}
+					continue
+				}
+				if !isnil(call.access.parent) {
+					for key, scope in scopes {
+						if scope.access.is_revoked() || (!isnil(scope.grant) && scope.grant.is_revoked()) {
+							if !isnil(scope.manager) && !isnil(scope.manager.process) { continue }
+							if !isnil(scope.manager) { managers.delete(scope.manager.project.config_path) }
+							scopes.delete(key)
+						}
+					}
+					if call.access.is_revoked() {
+						call.reply <- DevelopmentReply{error: true, value: 'MCP service disabled'}
+						continue
+					}
+					key := u64(if isnil(call.grant) { uint(call.access) } else { uint(call.grant) })
+					mut scope := scopes[key] or { &ScopedDevelopment{ access: call.access, grant: call.grant } }
+					scopes[key] = scope
+					project := call.access.selection().project
+					source := project.source_workspace || call.access.selection().source_workspace
+					mut selected := if source && !isnil(call.grant) {
+						scoped_manager(mut managers, project) or {
+							call.reply <- DevelopmentReply{error: true, value: err.msg()}
+							continue
+						}
+					} else if source {
+						if isnil(scope.manager) { scope.manager = new_persistent_manager() }
+						scope.manager
+					} else if project.config_path == '' {
+						// Global guidance and templates have no runtime owner.
+						new_persistent_manager()
+					} else {
+						scoped_manager(mut managers, project) or {
+							call.reply <- DevelopmentReply{error: true, value: err.msg()}
+							continue
+						}
+					}
+					previous := selected.project.config_path
+					// Source binding can change the configuration path. Reserve it
+					// against the other managers before writing a template.
+					if source {
+						scope.state.source_manager_paths = managers.keys().filter(it != previous)
+					}
+					result := if call.tool == '_takeover_snapshot' {
+						DevelopmentReply{value: json_encode_takeover_snapshot(selected.snapshot())}
+					} else {
+						scope.state.execute(mut selected, call)
+					}
+					if source {
+						current := selected.project.config_path
+						if previous != current && previous != '' { managers.delete(previous) }
+						if current != '' { managers[current] = selected }
+					}
+					call.reply <- result
 					continue
 				}
 				previous := manager.project.config_path

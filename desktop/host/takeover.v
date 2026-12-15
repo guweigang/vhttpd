@@ -54,13 +54,14 @@ pub fn (mut m Manager) control_takeover(action string, selection TakeoverSelecti
 		return error('请先检查接管状态，再结束当前接管。')
 	}
 	body := json.encode({
+		'desktop_receiver': json.Any(!isnil(m.default_takeover_relay))
 		'application_id':json.Any(selection.application_id)
         'installation_id':json.Any(selection.installation_id)
         'component':json.Any(selection.component)
         'local_engine_id':json.Any(selection.local_engine_id)
         'action':   json.Any(action)
 		'relay_id': json.Any(selection.relay_id)
-		'route':    json.Any('debug/control')
+		'route':    json.Any(if isnil(m.default_takeover_relay) { 'debug/control' } else { desktop_takeover_control_route })
 		// The runtime Relay protocol calls this field app_id. It carries
 		// the authenticated external namespace, not the installation UUID.
 		'app_id':   json.Any(selection.open_app_id)
@@ -68,27 +69,31 @@ pub fn (mut m Manager) control_takeover(action string, selection TakeoverSelecti
 		'lease_id': json.Any(m.takeover_status.lease_id)
 		'ttl_ms':   json.Any(900000)
 	})
-	mut request := http.Request{
-		url:                      m.info.admin_url.replace('/admin/ui/', '/admin/runtime/takeover')
-		method:                   .post
-		data:                     body
-		read_timeout:             7 * time.second
-		write_timeout:            time.second
-		max_retries:              1
-		allow_redirect:           false
-		disable_connection_reuse: true
+	status := if !isnil(m.default_takeover_relay) {
+		m.default_takeover_control(m.default_takeover_relay, action, selection, body)!
+	} else {
+		mut request := http.Request{
+			url:                      m.info.admin_url.replace('/admin/ui/', '/admin/runtime/takeover')
+			method:                   .post
+			data:                     body
+			read_timeout:             7 * time.second
+			write_timeout:            time.second
+			max_retries:              1
+			allow_redirect:           false
+			disable_connection_reuse: true
+		}
+		request.add_custom_header('x-vhttpd-admin-token', m.token)!
+		request.add_custom_header('content-type', 'application/json')!
+		response := request.do() or {
+			m.takeover_status = TakeoverStatus{}
+			return error('接管状态未确认，请检查本地实例和 Relay 连接后重新检查。')
+		}
+		if response.status_code != 200 {
+			m.takeover_status = TakeoverStatus{}
+			return error('接管操作失败；请确认远端 debug/control 导出、本地接收入口及 Relay 已就绪，再检查状态。')
+		}
+		json.decode[TakeoverStatus](response.body)!
 	}
-	request.add_custom_header('x-vhttpd-admin-token', m.token)!
-	request.add_custom_header('content-type', 'application/json')!
-	response := request.do() or {
-		m.takeover_status = TakeoverStatus{}
-		return error('接管状态未确认，请检查本地实例和 Relay 连接后重新检查。')
-	}
-	if response.status_code != 200 {
-		m.takeover_status = TakeoverStatus{}
-		return error('接管操作失败；请确认远端 debug/control 导出、本地接收入口及 Relay 已就绪，再检查状态。')
-	}
-	status := json.decode[TakeoverStatus](response.body)!
 	m.takeover_status = TakeoverStatus{ ...status, known: true, checked_at: time.now().hhmmss() }
 	m.takeover_selection = selection
 	m.takeover_next_probe = time.ticks() + 5000

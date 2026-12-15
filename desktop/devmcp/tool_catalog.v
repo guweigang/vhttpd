@@ -7,7 +7,7 @@ import net.http
 // endpoint's complete, bounded authorized catalog in that response. Each page
 // still comes from the official MCP handler, preserving registration and scopes.
 // Explicit cursors retain the library's ordinary pagination semantics.
-fn (mut h Gateway) complete_tool_catalog(request http.Request, first http.Response) http.Response {
+fn (h &Gateway) complete_tool_catalog(request http.Request, first http.Response) http.Response {
 	if request.method != .post || first.status_code != 200 { return first }
 	mut rpc := json.decode[map[string]json.Any](request.data) or { return first }
 	if (rpc['method'] or { json.Any('') }).str() != 'tools/list' { return first }

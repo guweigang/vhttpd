@@ -2,68 +2,46 @@ module main
 
 import devmcp
 import host
+import json2 as json
 import os
 import ui
 
 struct DevelopmentConnectionResult {
 	service     &devmcp.Service = unsafe { nil }
-	project     host.Project
-	application string
 	error       string
 }
 
-fn development_connect(worker host.Worker, existing &devmcp.Service, project host.Project, application string, directory string, binary string, results chan DevelopmentConnectionResult) {
+fn development_connect(worker host.Worker, existing &devmcp.Service, projects []host.Project, directory string, binary string, results chan DevelopmentConnectionResult) {
 	mut service := existing
 	if isnil(service) {
-		service = if application == '' {
-			devmcp.start_workspace(worker, project, binary, desktop_version) or {
-				results <- DevelopmentConnectionResult{ error: err.msg() }
-				return
-			}
-		} else {
-			devmcp.start_managed_application(worker, project, application, binary, desktop_version, directory) or {
-				results <- DevelopmentConnectionResult{ error: err.msg() }
-				return
-			}
-		}
-	} else {
-		service.select_application(worker, project, application, binary, directory) or {
+		service = devmcp.start_global(worker, projects, binary, desktop_version) or {
 			results <- DevelopmentConnectionResult{ error: err.msg() }
 			return
 		}
 	}
-	results <- DevelopmentConnectionResult{ service: service, project: project, application: application }
-}
-
-fn development_source_connect(worker host.Worker, directory string, binary string, results chan DevelopmentConnectionResult) {
-	service := devmcp.start_source_workspace(worker, directory, binary, desktop_version) or {
-		results <- DevelopmentConnectionResult{ error: err.msg() }
-		return
+	if directory != '' {
+		service.add_source_workspace(worker, directory, desktop_version) or {
+			if isnil(existing) { service.close() }
+			results <- DevelopmentConnectionResult{ error: err.msg() }
+			return
+		}
 	}
-	selection := service.selection()
-	results <- DevelopmentConnectionResult{ service: service, project: selection.project, application: selection.application.id }
+	results <- DevelopmentConnectionResult{ service: service }
 }
 
 fn (mut app Workshop) poll_development() {
+	if !app.development_pending && !isnil(app.development_service) {
+		app.development_service.use_default_relay(app.default_relay)
+	}
 	if !app.development_pending && !isnil(app.development_service) && app.development_service.poll_relay() {
 		app.development_message = 'Relay 授权已过期或 Agent 已退出，发布已关闭。'
 		ui.refresh()
 	}
 	if !app.development_pending && !isnil(app.development_service) {
-		selection := app.development_service.selection()
-		if selection.generation != app.development_runtime_generation {
-			app.development_runtime_generation = selection.generation
-			if selection.source_workspace {
-				app.development_service.revoke_relay()
-				app.development_project = selection.project
-				app.development_application = selection.application.id
-				app.development_message = '源码工作区直接使用原目录；无需安装。绑定切换后请重新读取 context_get。'
-			}
-			if selection.binary != '' && selection.binary != app.binary && !app.runtime_busy {
-				app.development_service.revoke_relay()
-				app.inspect_binary(selection.binary, false)
-			}
+		if binary := app.development_service.requested_runtime(app.binary) {
+			if !app.runtime_busy { app.inspect_binary(binary, false) }
 		}
+		app.development_service.update_targets(app.projects, app.binary, app.runtime_info.version)
 		targets := app.development_relay_choices.filter(it.id == app.development_relay_id)
 		target := if targets.len == 1 { targets[0] } else { host.SharedRelay{} }
 		if app.development_service.poll_relay_calls(app.worker, desktop_version, target, app.development_relay_url.trim_space(), fn (message string) bool {
@@ -80,15 +58,7 @@ fn (mut app Workshop) poll_development() {
 				return
 			}
 			app.development_service = result.service
-			app.development_project = result.project
-			app.development_application = result.application
-			app.development_message = if result.service.selection().source_workspace {
-				'源码工作区已授权；可用 MCP 初始化空目录或绑定已有项目，无需安装。'
-			} else if result.application == '' {
-				'本机工作区 MCP 已开启。安装后关闭此会话，再绑定应用。'
-			} else {
-				'应用开发上下文已就绪；切换应用会使旧预览失效，连接配置保持不变。'
-			}
+			app.development_message = '全局 MCP 已开启。调用 context_get 或 targets_list 查找目标。'
 		}
 		else {
 		}
@@ -99,11 +69,8 @@ fn (mut app Workshop) refresh_development_apps() {
 	app.development_apps = []host.DevelopmentApplication{}
 	app.development_message = ''
 	app.development_catalog_project = host.Project{}
-	if isnil(app.development_service) { app.development_application = '' }
-	if app.environment_id != '' {
-		app.development_message = 'MCP 仅支持本机应用开发，暂不支持远端运行环境。'
-		return
-	}
+	app.development_application = ''
+	if app.environment_id != '' { return }
 	if app.selected < 0 || app.selected >= app.projects.len { return }
 	project := app.projects[app.selected]
 	// Keep the displayed application inventory paired with the project it came from.
@@ -116,15 +83,13 @@ fn (mut app Workshop) refresh_development_apps() {
 		app.development_message = err.msg()
 		return
 	}
-	if isnil(app.development_service) {
-		app.development_project = project
-		app.development_application = if app.development_apps.any(it.id == app.workspace_application) {
-			app.workspace_application
-		} else if app.development_apps.len > 0 {
-			app.development_apps[0].id
-		} else {
-			''
-		}
+	app.development_project = project
+	app.development_application = if app.development_apps.any(it.id == app.workspace_application) {
+		app.workspace_application
+	} else if app.development_apps.len > 0 {
+		app.development_apps[0].id
+	} else {
+		''
 	}
 }
 
@@ -139,28 +104,56 @@ fn (mut app Workshop) sync_development_apps() {
 	}
 }
 
-fn (mut app Workshop) connect_development(application string) {
-	if app.development_pending || app.environment_id != '' || app.selected < 0 || app.selected >= app.projects.len {
-		return
-	}
-	if app.development_catalog_project != app.projects[app.selected] {
-		app.refresh_development_apps()
-		app.development_message = '运行环境已变化，请重新选择应用。'
-		return
-	}
-	if !isnil(app.development_service) && app.development_service.selection().application.id == '' {
-		app.development_message = '请先关闭工作区 MCP，再绑定应用。'
-		return
-	}
-	selected := app.development_apps.filter(it.id == application)
-	if selected.len != 1 { return }
+fn (mut app Workshop) start_development(directory string) {
+	if app.development_pending || (directory == '' && !isnil(app.development_service)) { return }
+	if isnil(app.development_service) && !ui_confirm('开启全局 MCP', '允许持有本机凭据的受信任客户端访问 Desktop 已登记的目标，编辑应用并操作运行环境？') { return }
 	app.development_pending = true
-	app.development_message = '等待当前操作完成，正在切换应用…'
-	spawn development_connect(app.worker, app.development_service, app.development_catalog_project, application, selected[0].root, app.binary, app.development_results)
+	app.development_message = '正在准备全局 MCP…'
+	spawn development_connect(app.worker, app.development_service, app.projects.clone(), directory, app.binary, app.development_results)
+}
+
+fn (app &Workshop) workspace_mcp_target() ?map[string]string {
+	if app.environment_id == '' {
+		if app.selected < 0 || app.selected >= app.projects.len { return none }
+		project := app.projects[app.selected]
+		if project.config_path == '' || project.source_workspace { return none }
+		return {
+			'name': project.name
+			'environment_id': devmcp.environment_id(project)
+		}
+	}
+	for profile in app.remote_profiles {
+		if profile.id != '' && profile.id == app.remote_id && profile_environment(profile) == app.environment_id {
+			mut target := {
+				'name': profile.name
+				'target_id': profile.id
+			}
+			if profile.server_id != '' { target['host_id'] = profile.server_id }
+			return target
+		}
+	}
+	return none
+}
+
+fn (app &Workshop) workspace_mcp_button(width f64, y f64) ui.Element {
+	return button('workspace_mcp', 'MCP', width - 78, y, 78, false, !app.development_pending)
 }
 
 fn (mut app Workshop) handle_development_event(event string) bool {
 	match event {
+		'mcp_bind_default_relay' { app.bind_default_relay() }
+		'workspace_mcp' {
+			if app.development_pending { return true }
+			target := app.workspace_mcp_target() or { return true }
+			if isnil(app.development_service) {
+				return app.handle_development_event('mcp_settings')
+			}
+			app.workspace_mcp_message = if ui.set_clipboard_text(json.encode(target, prettify: true)) {
+				'已复制 MCP 目标信息。'
+			} else {
+				'无法复制 MCP 目标信息。'
+			}
+		}
 		'mcp_settings', 'mcp_refresh' {
 			app.show_development = true
 			app.refresh_development_apps()
@@ -169,17 +162,13 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 			value := ui.text(event)
 			for item in app.development_apps {
 				if development_app_title(item) == value {
-					if !isnil(app.development_service) {
-						app.connect_development(item.id)
-					} else {
-						app.development_application = item.id
-					}
+					app.development_application = item.id
 					break
 				}
 			}
 		}
 		'mcp_source_open' {
-			if !app.development_pending && isnil(app.development_service) && app.environment_id == '' {
+			if !app.development_pending {
 				dirs := ui.open_folder_dialog(
 					title:     ui_text('选择源码工作区（无需安装）')
 					directory: if app.development_project.workdir != '' {
@@ -189,22 +178,11 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 					}
 				)
 				if dirs.len > 0 && ui_confirm('授权源码工作区 MCP', '允许受信任的客户端在此目录内绑定项目、编辑源码和运行 vhttpd？不会安装或复制现有项目。\n' + os.real_path(dirs[0])) {
-					app.development_pending = true
-					spawn development_source_connect(app.worker, dirs[0], app.binary, app.development_results)
+					app.start_development(dirs[0])
 				}
 			}
 		}
-		'mcp_workspace_start' {
-			if !app.development_pending && isnil(app.development_service) && app.environment_id == ''
-				&& app.selected >= 0 && app.selected < app.projects.len {
-				project := app.projects[app.selected]
-				if ui_confirm('开启本机工作区 MCP', '允许受信任的 MCP 客户端读写此运行环境目录并安装应用？\n' + project.workdir) {
-					app.development_pending = true
-					spawn development_connect(app.worker, app.development_service, project, '', '', app.binary, app.development_results)
-				}
-			}
-		}
-		'mcp_start', 'mcp_bind' { app.connect_development(app.development_application) }
+		'mcp_start' { app.start_development('') }
 		'mcp_remote_hub_target' {
 			projects := app.server_snapshot.projects.filter(it.id == app.remote_id)
 			if !app.server_snapshot.connected || app.server_snapshot.server_id != app.environment_id
@@ -242,16 +220,35 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 		'mcp_relay_url' { app.development_relay_url = ui.text(event) }
 		'mcp_relay_read', 'mcp_relay_edit' {
 			if app.development_pending || isnil(app.development_service) { return true }
-			targets := app.development_relay_choices.filter(it.id == app.development_relay_id)
+			targets := if !isnil(app.default_relay) { [app.default_relay.connection] } else { app.development_relay_choices.filter(it.id == app.development_relay_id) }
+			if app.default_relay_binding.target_id != '' && app.default_relay_state != 'registered' {
+				app.development_message = '本机 Relay 尚未连接。'
+				return true
+			}
 			if targets.len != 1 {
 				app.development_message = '请先从本机 Relay 连接库选择目标。'
+				return true
+			}
+			if app.selected < 0 || app.selected >= app.projects.len || app.development_catalog_project != app.projects[app.selected] {
+				app.refresh_development_apps()
+				app.development_message = '运行环境已变化，请重新选择发布应用。'
+				return true
+			}
+			selected := app.development_apps.filter(it.id == app.development_application)
+			if selected.len != 1 || app.environment_id != '' {
+				app.development_message = '请选择要发布的本机应用。'
+				return true
+			}
+			app.development_service.select_application(app.worker, app.development_catalog_project, selected[0].id, app.binary, selected[0].root) or {
+				app.development_message = err.msg()
 				return true
 			}
 			writable := event == 'mcp_relay_edit'
 			if writable && !ui_confirm('授权 Relay 编辑', '授权远端客户端修改当前应用源码并启停整个本地运行环境。授权在一小时后到期。') {
 				return true
 			}
-			app.development_service.publish_relay(app.worker, desktop_version, targets[0], app.development_relay_url.trim_space(), writable) or {
+			public_url := if app.development_relay_url.trim_space() == '' { app.default_public_mcp_url() } else { app.development_relay_url.trim_space() }
+			app.development_service.publish_relay(app.worker, desktop_version, targets[0], public_url, writable) or {
 				app.development_message = err.msg()
 				return true
 			}
@@ -288,97 +285,44 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 
 fn development_mcp_view(app &Workshop, width f64) []ui.Element {
 	running := !isnil(app.development_service)
-	source_mode := running && app.development_service.selection().source_workspace
 	busy := app.development_pending
 	selected := app.development_apps.filter(it.id == app.development_application)
-	title := if selected.len == 1 {
-		development_app_title(selected[0])
-	} else {
-		ui_text('请选择应用')
-	}
-	choices := if app.development_apps.len == 0 {
-		[title]
-	} else {
-		app.development_apps.map(development_app_title(it))
-	}
+	title := if selected.len == 1 { development_app_title(selected[0]) } else { ui_text('选择 Relay 发布应用') }
+	choices := if app.development_apps.len == 0 { [title] } else { app.development_apps.map(development_app_title(it)) }
 	mut rows := [
-		label('mcp_heading', '模型开发 · MCP', 0, 34, width - 130, 24, workbench_colors.ink),
+		label('mcp_heading', '全局 MCP', 0, 34, width - 130, 24, workbench_colors.ink),
 		back_button('mcp_back', '返回工作台', width - 130, 34, 130, true),
-		label('mcp_description', 'MCP 仅支持本机应用开发，暂不支持远端运行环境。', 0, 82, width, 13, workbench_colors.ink),
-		label('mcp_scope', if app.environment_id != '' {
-			'请在左侧切换到本机，再选择应用开启 MCP。'
-		} else {
-			'启停会影响当前运行环境中的全部应用。'
-		}, 0, 114, width, 13, workbench_colors.muted),
-		label('mcp_environment', '运行环境：' + app.workspace_name(), 0, 154, width, 13, workbench_colors.ink),
+		label('mcp_description', '连接一次。用 context_get 和 targets_list 查询目标，并在每次调用时传入目标 ID。', 0, 82, width, 13, workbench_colors.ink),
+		button(if running { 'mcp_stop' } else { 'mcp_start' }, if running { '关闭 MCP' } else { '开启全局 MCP' }, 0, 124, 170, true, !busy),
 	]
-	if app.environment_id != '' {
-		rows << label('mcp_remote_unsupported', '远端运行环境暂不支持 MCP 开发', 0, 210, width, 18, workbench_colors.ink)
-		rows << label('mcp_remote_apps', '远端应用仍可在应用页新建和安装。', 0, 250, width, 13, workbench_colors.muted)
-		rows << button('mcp_new_application', '新建远端应用…', 0, 294, 180, false, !busy && app.remote_id != '')
-		if running {
-			binding := app.development_service.selection()
-			rows << label('mcp_local_running', '本机 MCP 仍在运行，与当前远端环境无关。', 0, 358, width, 13, workbench_colors.ink)
-			rows << label('mcp_binding', 'MCP 当前目标：' + binding.project.name + ' / ' + binding.application.label, 0, 394, width, 12, workbench_colors.ink)
-			rows << button('mcp_stop', '关闭本机 MCP', 0, 434, 180, false, !busy)
-			rows << button('mcp_remote_hub_target', '选择此环境作为 MCP Hub 目标', 0, 485, 280, false, !busy && app.server_snapshot.connected && app.server_snapshot.server_id == app.environment_id && app.server_snapshot.projects.any(it.id == app.remote_id))
-			rows << label('mcp_remote_hub_status', app.development_message, 0, 535, width, 12, workbench_colors.muted)
-		}
-		return rows
-	}
-	rows << form_select('mcp_application', title, choices, ui.rect(0, 194, width - 150, 36), !source_mode && !busy && app.development_apps.len > 0 && app.environment_id == '')
-	rows << button('mcp_refresh', '刷新应用', width - 135, 194, 135, false, !busy)
-	rows << button('mcp_new_application', '新建应用…', 0, 248, 150, false, !source_mode && !busy && (app.projects.len > 0 || app.remote_id != ''))
-	rows << button(if running { 'mcp_stop' } else { 'mcp_start' }, if running {
-		'关闭 MCP'
-	} else {
-		'绑定目录并开启 MCP'
-	}, 166, 248, 150, true, !busy && (running || (selected.len == 1 && app.environment_id == '')))
-	mut details_y := 300.0
-	extra_action_x := if width >= 660 { 332.0 } else { 0.0 }
-	extra_action_y := if width >= 660 { 248.0 } else { 294.0 }
-	extra_action_width := if width >= 660 { width - 332 } else { width }
-	if !running {
-		rows << button('mcp_workspace_start', '开启本机工作区 MCP', extra_action_x, extra_action_y, extra_action_width, false, !busy && app.selected >= 0 && app.selected < app.projects.len)
-		if width < 660 { details_y = 346 }
-		rows << button('mcp_source_open', '打开源码目录（无需安装）…', 0, details_y, width, false, !busy)
+	mut details_y := 180.0
+	rows << button('mcp_source_open', '授权源码目录…', 0, details_y, width, false, !busy)
+	details_y += 48
+	rows << label('mcp_default_relay', app.default_relay_caption(), 0, details_y, width, 13, workbench_colors.ink)
+	details_y += 36
+	if app.environment_id != '' && isnil(app.default_relay) && app.remote_id != '' {
+		rows << button('mcp_bind_default_relay', '将此环境绑定为本机 Relay Hub', 0, details_y, width, false, !busy)
 		details_y += 48
 	}
-	if running {
-		binding := app.development_service.selection()
-		if !source_mode && binding.application.id != '' && app.selected >= 0 && app.selected < app.projects.len && binding.project != app.projects[app.selected] {
-			rows << button('mcp_bind', '切换到当前环境', extra_action_x, extra_action_y, extra_action_width, false, !busy && selected.len == 1 && app.environment_id == '')
-			if width < 660 { details_y = 346 }
-		}
-	}
-	if source_mode {
-		binding := app.development_service.selection()
-		rows << label('mcp_source_root', '源码工作区：' + binding.project.workdir + '（原位开发，未安装）', 0, details_y, width, 12, workbench_colors.ink)
-		details_y += 34
-	}
-	if !source_mode && selected.len == 1 {
-		rows << label('mcp_source_root', '项目目录：' + selected[0].root, 0, details_y, width, 12, workbench_colors.ink)
-		details_y += 34
+	if app.environment_id != '' {
+		rows << button('mcp_remote_hub_target', '选择此环境作为 MCP Hub 目标', 0, details_y, width, false, !busy && app.server_snapshot.connected && app.server_snapshot.server_id == app.environment_id && app.server_snapshot.projects.any(it.id == app.remote_id))
+		details_y += 48
 	}
 	if app.development_message != '' {
 		rows << label('mcp_status', app.development_message, 0, details_y, width, 12, workbench_colors.muted)
 		details_y += 34
 	}
 	if running {
-		binding := app.development_service.selection()
-		rows << label('mcp_binding', if binding.application.id == '' {
-			'MCP 工作区：' + app.development_project.workdir
-		} else {
-			'MCP 当前目标：' + binding.project.name + ' / ' + binding.application.label
-		}, 0, details_y, width, 12, workbench_colors.ink)
-		details_y += 34
+
 		rows << label('mcp_credentials_note', '连接配置含访问凭据，仅粘贴到受信任的 MCP 客户端。', 0, details_y, width, 12, workbench_colors.ink)
 		details_y += 36
-		config := ui.text_area('mcp_connection_config', app.development_service.connection_config(), ui.rect(0, details_y, width, 230), ui.BoxStyle{ bg: workbench_colors.sidebar }, ui.TextStyle{ font_family: workbench_mono_font, size: 12 })
-		rows << ui.Element{ ...config, readonly: true }
+		rows << workspace_text('mcp_connection_config', app.development_service.connection_config(), details_y, width, 230)
 		details_y += 254
 	}
-	if running && app.development_service.selection().application.id != '' {
+	if running && app.environment_id == '' {
+		rows << form_select('mcp_application', title, choices, ui.rect(0, details_y, width - 150, 36), !busy && app.development_apps.len > 0)
+		rows << button('mcp_refresh', '刷新应用', width - 135, details_y, 135, false, !busy)
+		details_y += 46
 		targets := app.development_relay_choices.filter(it.id == app.development_relay_id)
 		target_title := if app.development_remote_hub.project_id != '' {
 			ui_text('远端专用 MCP Hub')
@@ -388,23 +332,41 @@ fn development_mcp_view(app &Workshop, width f64) []ui.Element {
 			ui_text('请选择 Relay')
 		}
 		choices_relay := app.development_relay_choices.map(development_relay_title(it))
-		rows << form_select('mcp_relay_target', target_title, choices_relay, ui.rect(0, details_y, width - 150, 36), !busy && choices_relay.len > 0)
-		rows << button('mcp_relay_refresh', '加载本机 Relay', width - 135, details_y, 135, false, !busy)
-		rows << input('mcp_relay_url', app.development_relay_url, '公网 HTTPS MCP 地址', 0, details_y + 46, width, !busy)
-		can_publish := !busy && app.development_remote_hub.project_id == '' && targets.len == 1 && app.development_relay_url != ''
-		rows << button('mcp_relay_read', '发布 Relay 只读', 0, details_y + 94, 166, false, can_publish)
-		rows << button('mcp_relay_edit', '发布 Relay 编辑', 174, details_y + 94, 166, false, can_publish)
+		if isnil(app.default_relay) {
+			rows << form_select('mcp_relay_target', target_title, choices_relay, ui.rect(0, details_y, width - 150, 36), !busy && choices_relay.len > 0)
+			rows << button('mcp_relay_refresh', '加载已保存的 Relay 连接', width - 135, details_y, 135, false, !busy)
+		} else {
+			rows << label('mcp_default_hub', app.default_relay.connection.name, 0, details_y, width, 13, workbench_colors.ink)
+		}
+		rows << input('mcp_relay_url', app.development_relay_url, if app.default_public_mcp_url() == '' { '公网 HTTPS MCP 地址' } else { app.default_public_mcp_url() }, 0, details_y + 46, width, !busy)
+		details_y += 94
+		rows << label('mcp_public_setup_title', '公网域名怎么配置', 0, details_y, width, 13, workbench_colors.ink)
+		details_y += 27
+		for i, tip in [
+			'在远端 vhttpd 创建或复用带认证的 Relay Hub，配置 /mcp 转发。本机 Relay 主动连接远端的 WSS 路径。',
+			'域名的 A / AAAA 记录指向公网网关。网关配置 HTTPS 证书，把 /mcp 和 Relay 的 WebSocket 路径回源到远端 vhttpd 的 HTTP 监听端口，并允许 WebSocket Upgrade。',
+			'配好域名和路由后，在上方填写 https://你的域名/mcp，主机名与 WSS 相同。发布后，用 HTTPS 地址和生成的 Bearer 接入支持 Streamable HTTP 的客户端。',
+		] {
+			rows << ui.label('mcp_public_setup_${i}', ui_text(tip), ui.rect(0, details_y, width, 57),
+				ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 3})
+			details_y += 60
+		}
+		can_publish := !busy && selected.len == 1 && if !isnil(app.default_relay) {
+			app.default_relay_state == 'registered'
+		} else {
+			app.development_remote_hub.project_id == '' && targets.len == 1 && app.development_relay_url != ''
+		}
+		rows << button('mcp_relay_read', '发布 Relay 只读', 0, details_y, 166, false, can_publish)
+		rows << button('mcp_relay_edit', '发布 Relay 编辑', 174, details_y, 166, false, can_publish)
 		relay_config := app.development_service.relay_config()
 		if relay_config != '' || app.development_service.relay_cleanup_pending() {
-			rows << button('mcp_relay_revoke', '撤销 Relay 授权', 348, details_y + 94, 146, false, !busy)
+			rows << button('mcp_relay_revoke', '撤销 Relay 授权', 348, details_y, 146, false, !busy)
 		}
 		if relay_config != '' {
-			config := ui.text_area('mcp_relay_config', relay_config, ui.rect(0, details_y + 144, width, 230), ui.BoxStyle{ bg: workbench_colors.sidebar }, ui.TextStyle{ font_family: workbench_mono_font, size: 12 })
-			rows << ui.Element{ ...config, readonly: true }
+			rows << workspace_text('mcp_relay_config', relay_config, details_y + 50, width, 230)
 		}
 		return rows
 	}
-	rows << label('mcp_recovery', '选择应用 → 预览修改 → 校验 → 应用 → 运行验证。', 0, details_y + 12, width, 12, workbench_colors.muted)
 	return rows
 }
 

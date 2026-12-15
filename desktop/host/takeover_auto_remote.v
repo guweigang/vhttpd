@@ -3,6 +3,7 @@ module host
 import admin_state_store
 import app_meta
 import os
+import net.urllib
 import crypto.rand
 import json2 as json
 import time
@@ -13,6 +14,7 @@ pub:
 	server  RemoteServer
 	binding ApplicationBinding
 	open_app_id string
+	default_connection SharedRelay
 }
 
 pub struct AutoTakeoverRemoteRequest {
@@ -144,7 +146,9 @@ fn (mut s ServerSession) auto_takeover_remote(r AutoTakeoverRemoteRequest) !Auto
 	workspace := shared_config_workspace(manager, profile.config_path)!
 	// The OS chooses a free loopback port; a later bind race fails the restart
 	// check and restores the original project, rather than picking a public port.
-	port := s.shell("python3 - <<'PY'\nimport socket\ns=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1]); s.close()\nPY\n", 5000)!.trim_space().int()
+	port := if r.action == 'database_prepare' || r.target.default_connection.id == '' {
+		s.shell("python3 - <<'PY'\nimport socket\ns=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1]); s.close()\nPY\n", 5000)!.trim_space().int()
+	} else { 0 }
 	database := r.action == 'database_prepare'
 	id := (if database { 'desktop-database-' } else { 'desktop-takeover-' }) + new_remote_id()!
 	token := rand.bytes(32)!.hex()
@@ -152,6 +156,11 @@ fn (mut s ServerSession) auto_takeover_remote(r AutoTakeoverRemoteRequest) !Auto
 		if matches.len != 1 || r.resources.len == 0 { return error('无法确认数据库所属的远端安装。') }
 		takeover_database_export(workspace, application_with_bindings(matches[0], apps.apps), r.resources,
 			'desktop_db_' + rand.bytes(12)!.hex(), port, token)!
+	} else if r.target.default_connection.id != '' {
+		connection := r.target.default_connection
+		hub := takeover_hub_config(workspace, takeover_link_id(r.target.binding), 0, '', connection.relay_id)!
+		if hub.path != urllib.parse(connection.url)!.path || hub.token != connection.token { return error('本机 Relay 凭据与目标 Hub 不匹配。') }
+		hub
 	} else {
 		takeover_hub_config(workspace, takeover_link_id(r.target.binding), port, token)!
 	}
@@ -172,6 +181,10 @@ fn (mut s ServerSession) auto_takeover_remote(r AutoTakeoverRemoteRequest) !Auto
 			manager.configuration_restart(takeover_workspace_revision(workspace, [])) or { return error('原配置已恢复，远端仍未就绪或有其他配置改动，请检查变更记录：' + id) }
 			return error('Relay 启动检查失败，远端原配置已恢复并重新启动。')
 		}
+	}
+	if !database && r.target.default_connection.id != '' {
+		s.takeover_plans[id] = AutoTakeoverRemotePlan{ profile: profile, changes: hub.changes, baseline_revision: takeover_workspace_revision(workspace, []) }
+		return AutoTakeoverRemoteReply{ id: id, relay: r.target.default_connection }
 	}
 	// Keep this transport alive with the authenticated server session. The
 	// local agent uses the SSH forward directly, never the browser proxy.

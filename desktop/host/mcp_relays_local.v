@@ -33,7 +33,7 @@ pub struct OrdinaryLocalReply {
 fn (mut m Manager) ordinary_local(r OrdinaryLocalRequest) !OrdinaryLocalReply {
 	r.owner.check()!
 	bound := r.owner.access.selection()
-	if bound.application.id == '' || m.project != bound.project {
+	if bound.project.config_path == '' || m.project != bound.project {
 		return error('local_binding_changed')
 	}
 	if r.recoveries.len > 0 {

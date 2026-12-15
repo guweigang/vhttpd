@@ -263,14 +263,24 @@ fn remote_instances_view(app &Workshop, width f64) []ui.Element {
 	modal_edit := app.remote_connection_edit_active()
 	can_go_back := (app.remote_edit_connection && !modal_edit) || app.remote_instances_return_to_servers
 	show_actions := app.remote_id == '' || app.environment_id == ''
+	has_mcp_target := !app.remote_edit_connection && app.workspace_mcp_target() != none
+	heading_inset := if can_go_back && has_mcp_target { 258.0 } else if can_go_back { 168.0 } else if has_mcp_target { 90.0 } else { 0.0 }
 	mut rows := [
-		label('remote_heading', if app.environment_id == '' { '远端运行环境' } else { app.environment_name() + ' · 运行环境' }, 0, 28, width - if can_go_back { 168.0 } else { 0.0 }, 26, workbench_colors.ink),
+		label('remote_heading', if app.environment_id == '' { '远端运行环境' } else { app.environment_name() + ' · 运行环境' }, 0, 28, width - heading_inset, 26, workbench_colors.ink),
 		label('remote_description', 'SSH 管理远端运行环境；停止后可启动，运行后可编辑配置、重启和检查生效。', 0, 68, width, 12, workbench_colors.muted),
 	]
 	if can_go_back {
 		rows << back_button('remote_close', if !app.remote_edit_connection { '返回服务器' } else { '返回运行环境' }, width - 156, 25, 156, !app.remote_snapshot.busy)
 	}
+	if has_mcp_target {
+		rows << app.workspace_mcp_button(if can_go_back { width - 168 } else { width }, 25)
+	}
 	mut y := 108.0
+	if has_mcp_target && app.workspace_mcp_message != '' {
+		feedback := label('workspace_mcp_feedback', app.workspace_mcp_message, 0, y - 8, width, 12, workbench_colors.ink)
+		rows << feedback
+		y = feedback.frame.y + feedback.frame.height + 12
+	}
 	if show_actions {
 		rows << button(if app.environment_id == '' { 'remote_new' } else { 'remote_create_project' }, if app.environment_id == '' { '+ 添加实例' } else { '+ 新建运行环境' }, 0, 103, 130, true, !app.remote_snapshot.busy)
 		rows << button(if app.environment_id == '' { 'server_back' } else { 'remote_new' }, if app.environment_id == '' { '服务器' } else { '导入已有实例' }, 145, 103, 130, false, !app.remote_snapshot.busy)

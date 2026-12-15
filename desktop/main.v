@@ -36,6 +36,16 @@ mut:
 	show_development                 bool
 	development_apps                 []host.DevelopmentApplication
 	development_application          string
+	default_relay &host.DefaultRelay = unsafe { nil }
+	default_relay_binding host.DefaultRelayBinding
+	default_relay_loaded bool
+	default_relay_pending bool
+	default_relay_refreshing bool
+	default_relay_check i64
+	default_relay_state string
+	default_relay_results chan DefaultRelayStart = chan DefaultRelayStart{cap: 1}
+	default_relay_states chan string = chan string{cap: 1}
+	workspace_mcp_message            string
 	development_project              host.Project
 	development_catalog_project      host.Project
 	development_relay_choices        []host.SharedRelay
@@ -43,7 +53,6 @@ mut:
 	development_relay_url            string
 	development_remote_hub           host.McpHubTarget
 	development_relay_catalog_serials map[string]u64
-	development_runtime_generation   u64
 	development_pending              bool
 	development_results              chan DevelopmentConnectionResult = chan DevelopmentConnectionResult{cap: 1}
 	component_adopt_engines          []string
@@ -200,6 +209,8 @@ mut:
 	creation_results     chan CreationResult = chan CreationResult{cap: 1}
 	show_takeover bool
 	show_database_relay bool
+	takeover_database_id string
+	takeover_database_options []string
 	show_relay_monitor bool
 	takeover_auto_sequence u64
  takeover_progress string
@@ -443,6 +454,7 @@ fn cleanup() {
 		}
 	}
 	if !isnil(app.development_service) { app.development_service.close() }
+	if !isnil(app.default_relay) { app.default_relay.close() }
 	app.refresh_stop <- true
 	select {
 		app.runtime_catalog_job.cancel <- true {
@@ -503,6 +515,7 @@ fn poll_worker() {
 	app.poll_server()
 	app.poll_server_monitor()
 	app.poll_application_variable_copy()
+	app.poll_default_relay()
 	app.poll_development()
 	app.apply_completed_component_selection()
  app.poll_removal()

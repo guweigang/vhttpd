@@ -150,6 +150,9 @@ fn development_bound_context(m &Manager, selection DevelopmentSelection) string 
 		'target':           json.Any({
 			'id':              json.Any(sha256.hexhash(selection.project.config_path + '\n' + app.id))
 			'kind':            json.Any('local')
+			'host_id':         json.Any('local')
+			'environment_id':  json.Any(sha256.hexhash(selection.project.config_path))
+			'application_id':  json.Any(app.id)
 			'environment':     json.Any(selection.project.name)
 			'application':     json.Any(app.id)
 			'runtime_version': json.Any(selection.runtime_version)

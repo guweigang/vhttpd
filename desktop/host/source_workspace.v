@@ -115,6 +115,7 @@ fn (mut d DevelopmentState) open_source_workspace(mut m Manager, call Developmen
 	}
 	root := os.real_path(call.directory)
 	project := Project{ name: os.file_name(root), workdir: root, config_path: os.join_path(root, 'vhttpd.toml'), source_workspace: true }
+	if project.config_path in d.source_manager_paths { return error('source_environment_already_managed') }
 	mut seen := map[string]bool{}
 	source_config_boundary(root, project.config_path, mut seen)!
 	m.select_project(project)!
@@ -264,6 +265,7 @@ fn (mut d DevelopmentState) source_workspace_request(mut m Manager, call Develop
 	if stat.inode != p.inode || stat.dev != p.dev || source_revision(target)! != p.revision {
 		return error('source_workspace_changed: prepare again')
 	}
+	if os.join_path(target, p.entry) in d.source_manager_paths { return error('source_environment_already_managed') }
 	if p.files.len > 0 && os.ls(target)!.len != 0 {
 		return error('source_template_requires_empty_directory')
 	}

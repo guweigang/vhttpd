@@ -67,7 +67,7 @@ fn (s &Service) queue_ordinary_relay(call RelayCall, local host.Worker, inventor
 			'运行配置会改变，并重启整个目标环境，影响其中全部应用；恢复只接受匹配的原始版本。'
 		}
 		target := if a.target_id == '' {
-			s.access.selection().project.name
+			s.management_access(call).selection().project.name
 		} else {
 			inventory.profiles.filter(it.id == a.target_id)[0].name
 		}
@@ -87,7 +87,7 @@ fn (s &Service) queue_ordinary_relay(call RelayCall, local host.Worker, inventor
 			a.action
 		} else {
 			a.mode
-		}, port: a.port, path: if a.path == '' { '/vhttpd/relay' } else { a.path }, verify_path: a.verify_path, route: a.route, adapter_id: a.adapter_id, resource_id: a.resource_id, updates: a.updates, edits: a.edits, version_id: a.version_id, remove_fields: a.remove_fields, plan_id: a.plan_id, generation: a.binding_revision, deadline: call.deadline, access: s.access, local: local, reply: call.reply } } {
+		}, port: a.port, path: if a.path == '' { '/vhttpd/relay' } else { a.path }, verify_path: a.verify_path, route: a.route, adapter_id: a.adapter_id, resource_id: a.resource_id, updates: a.updates, edits: a.edits, version_id: a.version_id, remove_fields: a.remove_fields, plan_id: a.plan_id, generation: a.binding_revision, deadline: call.deadline, access: s.management_access(call), local: local, reply: call.reply } } {
 		}
 		else {
 			return error('Workbench server worker busy')

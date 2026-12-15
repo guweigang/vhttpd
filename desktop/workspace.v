@@ -35,6 +35,7 @@ fn (app &Workshop) workspace_name() string {
 
 fn (mut app Workshop) reset_workspace() {
 	app.workspace_page = .environment
+	app.workspace_mcp_message = ''
 	app.workspace_application = ''
 	app.variable_editor = ApplicationVariableEditor{}
 	app.workspace_log_application = ''
@@ -269,9 +270,14 @@ fn runtime_workspace_view(mut app Workshop, width f64, height f64) []ui.Element 
 	} else {
 		label('workspace_location', app.display_environment_name(), 0, 24, width, 12, workbench_colors.muted)
 	}
+	has_mcp_target := app.workspace_page == .environment && app.workspace_mcp_target() != none
+	rows_title_width := if has_mcp_target { width - 90 } else { width }
 	mut rows := [location,
-		label('workspace_title', app.workspace_name(), 0, 60, width, 26, workbench_colors.ink),
+		label('workspace_title', app.workspace_name(), 0, 60, rows_title_width, 26, workbench_colors.ink),
 	]
+	if has_mcp_target {
+		rows << app.workspace_mcp_button(width, 58)
+	}
 	if !remote && app.snapshot.pid == 0 && data.from_configuration && data.error != ''
 		&& app.selected >= 0 && app.selected < app.projects.len && !os.is_file(app.projects[app.selected].config_path) {
 		rows << state_notice('workspace_missing_config', '运行环境配置缺失',
@@ -357,6 +363,11 @@ fn workspace_environment_details(app &Workshop, data host.RuntimeWorkspace, widt
 	}
 	mut rows := [label('workspace_lifecycle_hint', hint, 0, top, width, 12, workbench_colors.muted)]
 	mut y := top + rows[0].frame.height
+	if app.workspace_mcp_message != '' {
+		feedback := label('workspace_mcp_feedback', app.workspace_mcp_message, 0, y + 6, width, 12, workbench_colors.ink)
+		rows << feedback
+		y = feedback.frame.y + feedback.frame.height
+	}
 	message := if remote {
 		if app.remote_message != '' { app.remote_message } else { app.remote_snapshot.message }
 	} else if app.notice != '' {

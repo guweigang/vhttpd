@@ -488,3 +488,67 @@ fn verify_managed_relay(mut service Service, worker host.Worker, binding u64) ! 
 	assert old.grant.is_revoked()
 	assert service.relay_config() == ''
 }
+
+fn test_global_connection_switches_targets_and_keeps_publication_scoped() ! {
+	root := os.join_path(os.real_path(os.temp_dir()), 'vhttpd-mcp-global-${os.getpid()}-${time.sys_mono_now()}')
+	os.mkdir(root)!
+	os.setenv('VHTTPD_DESKTOP_DATA_DIR', root + '/private-data', true)
+	defer {
+		os.unsetenv('VHTTPD_DESKTOP_DATA_DIR')
+		os.rmdir_all(root) or {}
+	}
+	first := host.create_project(host.CreateProjectOptions{ name: 'first', parent_dir: root, template: 'vjsx-http' })!
+	second := host.create_project(host.CreateProjectOptions{ name: 'second', parent_dir: root, template: 'vjsx-http' })!
+	os.write_file(os.join_path(first.workdir, 'first.txt'), 'first workspace')!
+	os.write_file(os.join_path(second.workdir, 'second.txt'), 'second workspace')!
+	worker := host.new_worker()
+	defer {
+		worker.commands <- host.Command{ action: .shutdown }
+		_ := <-worker.done
+	}
+	worker.commands <- host.Command{ action: .select_project, project: first }
+	mut service := start_global(worker, [first, second], '', 'test')!
+	defer { service.close() }
+	open := '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}'
+	init := rpc(service, open, '', true, '')!
+	assert init.status_code == 200, init.body
+	session := init.header.get_custom('MCP-Session-Id') or { return error('missing MCP session') }
+	rpc(service, '{"jsonrpc":"2.0","method":"notifications/initialized"}', session, true, '')!
+	overview := tool_value(tool(service, session, 'context_get', '{}')!)!
+	assert !overview.contains(root)
+	assert overview.contains(environment_id(first))
+	assert overview.contains(environment_id(second))
+	first_app := host.development_applications(first)![0]
+	second_app := host.development_applications(second)![0]
+	first_args := '{"environment_id":"${environment_id(first)}","application_id":"${first_app.id}"}'
+	second_args := '{"environment_id":"${environment_id(second)}","application_id":"${second_app.id}"}'
+	assert tool_value(tool(service, session, 'files_list', first_args)!)!.contains('first.txt')
+	assert tool_value(tool(service, session, 'files_list', second_args)!)!.contains('second.txt')
+	assert tool_value(tool(service, session, 'files_list', first_args)!)!.contains('first.txt')
+	assert tool(service, session, 'files_list', '{}')!.contains('environment_id or workspace_id required')
+	first_context := json.decode[map[string]json.Any](tool_value(tool(service, session, 'context_get', first_args)!)!)!
+	// Explicit binding revisions also prevent a preview being used in another target.
+	changes := first_args.trim_right('}') + ',"files":[{"path":"test.txt","content":"test","revision":""}]}'
+	preview := json.decode[map[string]json.Any](tool_value(tool(service, session, 'changes_prepare', changes)!)!)!
+	wrong_target := second_args.trim_right('}') + ',"id":"${preview["id"]!.str()}"}'
+	assert tool(service, session, 'changes_apply', wrong_target)!.contains('unknown_changeset')
+	wrong_revision := second_args.trim_right('}') + ',"binding_revision":${first_context["binding_revision"]!.str()}}'
+	assert tool(service, session, 'files_list', wrong_revision)!.contains('binding_changed')
+
+	service.select_application(worker, first, first_app.id, '')!
+	grant := service.issue_relay(worker, 'test', false)!
+	assert grant.url.all_before('?') == service.url
+	assert rpc(&Service{ url: grant.url, token: service.token }, open, '', true, '')!.status_code == 401
+	assert rpc(&Service{ url: service.url, token: grant.token }, open, '', true, '')!.status_code == 401
+	granted := rpc(grant, open, '', true, '')!
+	assert granted.status_code == 200, granted.body
+	grant_session := granted.header.get_custom('MCP-Session-Id') or { return error('missing Relay MCP session') }
+	rpc(grant, '{"jsonrpc":"2.0","method":"notifications/initialized"}', grant_session, true, '')!
+	assert !listed_tools(grant, grant_session)!.body.contains('targets_list')
+	assert tool_value(tool(grant, grant_session, 'context_get', '{}')!)!.contains(environment_id(first))
+	service.select_application(worker, second, second_app.id, '')!
+	assert tool_value(tool(grant, grant_session, 'context_get', '{}')!)!.contains(environment_id(first))
+	service.revoke_relay()
+	assert rpc(grant, open, '', true, '')!.status_code == 401
+	assert tool_value(tool(service, session, 'files_list', second_args)!)!.contains('second.txt')
+}

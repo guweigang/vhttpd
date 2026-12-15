@@ -48,7 +48,7 @@ struct McpUpgradePlan {
 
 fn (r McpUpgradeRequest) check_binding() ! {
 	if r.deadline <= time.now().unix() || r.access.is_revoked()
-		|| r.access.selection().generation != r.generation || r.access.selection().application.id == '' {
+		|| r.access.selection().generation != r.generation {
 		return error('stale_binding_revision: call context_get')
 	}
 }

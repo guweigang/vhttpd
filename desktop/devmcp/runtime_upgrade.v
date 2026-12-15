@@ -46,7 +46,7 @@ fn (s &Service) queue_runtime_upgrade(call RelayCall, inventory ManagementTarget
 				action:            action
 				generation:        args.binding_revision
 				deadline:          call.deadline
-				access:            s.access
+				access:            s.management_access(call)
 				reply:             call.reply
 			}
 		} {

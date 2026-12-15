@@ -7,6 +7,7 @@ import time
 pub struct McpTakeoverRequest {
 pub:
 	action          string
+	default_relay    &DefaultRelay = unsafe { nil }
 	target          RemoteProfile
 	installation_id string
 	account         string
@@ -77,6 +78,23 @@ fn (m &Manager) resolve_mcp_takeover(req McpTakeoverRequest, bound DevelopmentSe
 	if m.phase != .running || isnil(m.process) {
 		return error('start the bound local environment in Workbench')
 	}
+	if !isnil(req.default_relay) {
+		m.require_desktop_takeover_receiver()!
+		targets := takeover_application_targets(m.project.config_path)!
+		matches := targets.filter(takeover_target_matches(it.binding, req, bound))
+		if matches.len != 1 { return error('application_binding_mismatch') }
+		target := matches[0]
+		validate_binding_source(target.binding)!
+		return TakeoverSelection{
+			application_id: target.binding.app_id
+			installation_id: target.binding.installation_id
+			component: target.binding.component
+			local_engine_id: target.local_engine
+			relay_id: req.default_relay.connection.relay_id
+			open_app_id: target.open_app_id
+			accounts: if req.account == '' { []string{} } else { [req.account] }
+		}
+	}
 	plan := config.load_runtime_plan_file(m.project.config_path)!
 	relay_id := project_takeover_relay(m.project.config_path)
 	if relay_id == '' { return error('configure the authenticated Relay receiver in Workbench') }
@@ -136,6 +154,12 @@ fn (mut m Manager) mcp_takeover_status(req McpTakeoverRequest, sel TakeoverSelec
 
 fn (mut m Manager) mcp_takeover(req McpTakeoverRequest) !string {
 	bound := req.check(m)!
+	if !isnil(req.default_relay) {
+		if !isnil(m.default_takeover_relay) && req.default_relay != m.default_takeover_relay && m.takeover_status.active {
+			return error('takeover_connection_changed')
+		}
+		m.default_takeover_relay = req.default_relay
+	}
 	if req.action in ['status', 'prepare'] {
 		sel := m.resolve_mcp_takeover(req, bound)!
 		if req.action == 'status' { return json.encode(m.mcp_takeover_status(req, sel)!) }
@@ -171,6 +195,7 @@ fn (mut m Manager) mcp_takeover(req McpTakeoverRequest) !string {
 	mut plan := m.mcp_takeover_plan
 	if req.target.id != plan.owner.target.id || req.target.server_id != plan.owner.target.server_id
 		|| req.target.config_path != plan.owner.target.config_path
+		|| req.default_relay != plan.owner.default_relay
 		|| req.generation != plan.owner.generation || voidptr(req.access) != voidptr(plan.owner.access)
 		|| m.phase != .running || isnil(m.process) || plan.pid != m.process.pid {
 		return error('invalid_takeover_plan: prepare again')
@@ -233,4 +258,14 @@ fn (mut m Manager) mcp_takeover(req McpTakeoverRequest) !string {
 		expires_ms:      live.expires_ms
 		local_in_flight: live.local_in_flight
 	})
+}
+
+pub struct McpTakeoverSnapshot {
+pub:
+	preview McpTakeoverPreview
+	active bool
+}
+
+fn json_encode_takeover_snapshot(snapshot Snapshot) string {
+	return json.encode(McpTakeoverSnapshot{ preview: snapshot.mcp_takeover_preview, active: snapshot.takeover_status.active })
 }

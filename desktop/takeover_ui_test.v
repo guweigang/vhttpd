@@ -1,6 +1,7 @@
 module main
 
 import app_meta
+import config
 import host
 import json2 as json
 import os
@@ -168,6 +169,12 @@ fn test_database_relay_has_direct_entry_and_can_be_managed_without_a_takeover_ac
 	mut app, root, bindings := takeover_test_fixture()!
 	defer { restore_takeover_fixture(root, previous) }
 	os.write_file(root + '/data/application-bindings.json', json.encode([bindings[0]]))!
+	config_path := app.projects[0].config_path
+	sources := config.runtime_config_sources(config_path)!.filter('alpha' in it.engine_ids)
+	assert sources.len == 1
+	component := sources[0].path
+	value := os.read_file(component)!
+	os.write_file(component, value.replace('[engines.alpha]', '[engines.alpha]\nresources=["resource:db/chosen"]') + '\n[resources.db.chosen]\nkind="mysql"\n')!
 	for width in [488.0, 708.0] {
 		overview := ui.screen(workbench_colors.paper, relay_overview_view(&app, width, false))
 		ui.validate_element_tree(overview)!
@@ -180,8 +187,9 @@ fn test_database_relay_has_direct_entry_and_can_be_managed_without_a_takeover_ac
 	ui.validate_element_tree(page)!
 	assert menu_button_enabled(page, 'takeover_database_start')
 	assert !takeover_test_has_id(page, 'takeover_account')
-	app.snapshot = host.Snapshot{ ...app.snapshot, phase: .running, database_relay_installation: bindings[0].installation_id }
+	app.snapshot = host.Snapshot{ ...app.snapshot, phase: .running, database_relay_installation: bindings[0].installation_id, database_relay_resources: ['db/chosen'], database_relay_ready: true }
 	active := ui.screen(workbench_colors.paper, takeover_view(&app, 488))
 	ui.validate_element_tree(active)!
 	assert menu_button_enabled(active, 'takeover_database_stop')
+	assert menu_button_enabled(active, 'takeover_database_start')
 }

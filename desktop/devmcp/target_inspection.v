@@ -33,7 +33,7 @@ fn (s &Service) queue_target_inspection(call RelayCall, inventory ManagementTarg
 			method: call.args.method
 			generation: call.args.binding_revision
 			deadline: call.deadline
-			access: s.access
+			access: s.management_access(call)
 			reply: call.reply
 		}} {}
 		else { return error('Workbench server worker busy') }

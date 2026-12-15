@@ -38,6 +38,7 @@ pub:
 pub struct McpPackageOperation {
 pub:
 	operation_id     string
+	environment_id   string @[omitempty]
 	action           string
 	host_id          string
 	phase            string
@@ -205,7 +206,8 @@ fn (mut s ServerSession) begin_mcp_package(r McpPackageRequest, w ServerWorker) 
 	r.check()!
 	id := new_remote_id()!
 	s.mcp_package_plan.operation_id = id
-	s.mcp_package_operations << McpPackageOperation{ operation_id: id, action: plan.preview.action, host_id: r.host_id, phase: 'running', binding_revision: r.generation }
+	environment_id := if plan.preview.action == 'package_select' { sha256.hexhash(r.access.selection().project.config_path) } else { '' }
+	s.mcp_package_operations << McpPackageOperation{ operation_id: id, environment_id: environment_id, action: plan.preview.action, host_id: r.host_id, phase: 'running', binding_revision: r.generation }
 	s.state = ServerSnapshot{ ...s.state, busy: true, mcp_package_operations: s.mcp_package_operations.clone() }
 	lifecycle_publish(w, s.state)
 	r.reply <- DevelopmentReply{
@@ -256,6 +258,7 @@ fn (mut s ServerSession) begin_mcp_package(r McpPackageRequest, w ServerWorker) 
 	}
 	s.mcp_package_operations[s.mcp_package_operations.len - 1] = McpPackageOperation{
 		operation_id:     id
+		environment_id:   environment_id
 		action:           plan.preview.action
 		host_id:          r.host_id
 		phase:            if failure == '' {
@@ -296,7 +299,7 @@ fn (mut s ServerSession) perform_package_download(plan McpPackagePlan, r McpPack
 fn (mut d DevelopmentState) select_runtime_package(mut m Manager, call DevelopmentCall) !string {
 	if !isnil(call.grant) || call.access.is_revoked() { return error('local_session_required') }
 	selection := call.access.selection()
-	if selection.generation != call.generation || selection.application.id == '' || m.project != selection.project {
+	if selection.generation != call.generation || selection.project.config_path == '' || m.project != selection.project {
 		return error('stale_binding_revision')
 	}
 	if m.phase in [.starting, .running, .stopping] || (!isnil(m.process) && m.process.is_alive()) {

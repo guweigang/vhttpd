@@ -7,17 +7,33 @@ import net.urllib
 import os
 
 // The public HTTPS URL belongs to the chosen Hub. The Agent's only upstream
-// is this publication's dedicated, authenticated loopback MCP listener.
+// is the authenticated publication route on the loopback MCP listener.
 pub fn (mut s Service) publish_relay(worker host.Worker, version string, relay host.SharedRelay, public_url string, writable bool) ! {
+	s.publish_relay_for(worker, version, s.access, relay, public_url, writable)!
+}
+
+fn (mut s Service) publish_relay_for(worker host.Worker, version string, access &host.DevelopmentAccess, relay host.SharedRelay, public_url string, writable bool) ! {
 	if s.remote_hub_id != '' { return error('revoke the current dedicated Hub first') }
 	validate_relay_endpoint(relay, public_url)!
-	binary := s.selection().binary
+	if !isnil(s.default_relay) && s.default_relay.connection == relay {
+		if !s.default_relay.alive() { return error('default_relay_unavailable') }
+		id := rand.bytes(12)!.hex()
+		grant := s.issue_relay_for(worker, version, access, writable)!
+		s.default_relay.set_mcp(grant.url)
+		s.shared_publication = true
+		s.relay_public_url = public_url
+		s.relay_publication_id = id
+		s.relay_target_id = relay.id
+		s.relay_mode = if writable { 'edit' } else { 'read_only' }
+		return
+	}
+	binary := access.selection().binary
 	if !os.is_executable(binary) {
 		return error('找不到当前环境的 vhttpd 运行包。')
 	}
 	id := rand.bytes(12)!.hex()
 	dir := os.join_path(os.real_path(os.temp_dir()), 'vhttpd-mcp-relay-' + id)
-	grant := s.issue_relay(worker, version, writable)!
+	grant := s.issue_relay_for(worker, version, access, writable)!
 	s.start_relay_agent(binary, relay, grant.url, dir, id) or {
 		s.revoke_relay()
 		return err
@@ -65,10 +81,11 @@ egress = "adapter:desktop-mcp"
 // Called by Workbench's UI tick. Stop the carrier when its grant expires, and
 // revoke the grant when its carrier process exits.
 pub fn (mut s Service) poll_relay() bool {
-	if isnil(s.relay_agent) || isnil(s.relay) {
+	if isnil(s.relay) || (!s.shared_publication && isnil(s.relay_agent)) {
 		return false
 	}
-	if s.relay.grant.is_revoked() || !s.relay_agent.is_alive() {
+	if s.relay.grant.is_revoked() || s.relay.access.is_revoked()
+		|| s.relay.access.selection().generation != s.relay_generation || (s.shared_publication && !s.default_relay.alive()) || (!s.shared_publication && !s.relay_agent.is_alive()) {
 		s.revoke_relay()
 		return true
 	}
@@ -88,4 +105,10 @@ fn validate_relay_endpoint(relay host.SharedRelay, public_url string) ! {
 		|| endpoint.path == '' || public_url.bytes().any(it <= 32 || it == 127) {
 		return error('公网 MCP 地址必须使用与 Relay 相同的主机名，并包含 HTTPS 路径。')
 	}
+}
+
+pub fn (mut s Service) use_default_relay(relay &host.DefaultRelay) {
+	if s.default_relay == relay { return }
+	if s.shared_publication { s.revoke_relay() }
+	s.default_relay = relay
 }

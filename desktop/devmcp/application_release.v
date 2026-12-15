@@ -28,7 +28,7 @@ fn (s &Service) queue_application_release(call RelayCall, inventory ManagementTa
 			if preview.expires_at <= time.now().unix() {
 				return error('stale_release_plan: prepare again')
 			}
-			selection := s.selection()
+			selection := s.management_access(call).selection()
 			label := if kind == 'rollback' { '回滚' } else { '发布' }
 			if !approve('${label} ${selection.application.label} → ${inventory.server.server.name} / ${profile.name}\n安装槽：${preview.component} · 版本：${preview.version}\n整个目标运行环境将短暂重启。\n操作 ID：${preview.plan_id}') {
 				return error('release_denied')
@@ -50,7 +50,7 @@ fn (s &Service) queue_application_release(call RelayCall, inventory ManagementTa
 				action:          action
 				generation:      args.binding_revision
 				deadline:        call.deadline
-				access:          s.access
+				access:          s.management_access(call)
 				reply:           call.reply
 			}
 		} {

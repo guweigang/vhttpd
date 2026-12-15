@@ -9,6 +9,7 @@ import os
 import time
 
 struct RelayCall {
+	access &host.DevelopmentAccess = unsafe { nil }
 	tool     string
 	args     RelayArgs
 	deadline i64
@@ -16,6 +17,11 @@ struct RelayCall {
 }
 
 struct RelayArgs {
+	environment_id string
+	public_url string
+	local_environment_id string
+	local_application_id string
+	workspace_id string
 	binding_revision u64
 	pipeline string
 	paths []string
@@ -76,6 +82,7 @@ struct RelayArgs {
 }
 
 struct RelayPlan {
+	access &host.DevelopmentAccess = unsafe { nil }
 	id         string
 	target     host.SharedRelay
 	remote     host.McpHubTarget
@@ -128,16 +135,47 @@ fn management_tool_specs() []ToolSpec {
 	return specs
 }
 
-fn register_relay_tools(mut server mcp.Server, calls chan RelayCall) ! {
+fn register_relay_tools(mut server mcp.Server, calls chan RelayCall, global &GlobalTargets) ! {
 	for spec in management_tool_specs() {
 		name := spec.name
-		properties := json.decode[map[string]json.Any]('{${spec.properties}}')!
+		mut properties := json.decode[map[string]json.Any]('{${spec.properties}}')!
+		mut required := json.decode[[]string]('[${spec.required}]')!
+		mut description := spec.description
+		if !isnil(global) {
+			if 'target_id' in properties && name != 'relay_create_prepare' {
+				properties['environment_id'] = properties['target_id']!
+				required = required.filter(it != 'target_id')
+				description += ' Pass the registered remote environment as target_id or environment_id when operating on a remote target.'
+			}
+			if name.starts_with('takeover_') || name.starts_with('application_release_') || name.starts_with('runtime_package_select_')
+				|| name == 'runtime_package_operation_get' || is_ordinary_relay_tool(name)
+				|| name in ['relay_create_prepare', 'relay_create_apply'] {
+				properties['local_environment_id'] = json.Any({'type':json.Any('string')})
+				properties['local_application_id'] = json.Any({'type':json.Any('string')})
+			}
+			if name in ['relay_create_prepare', 'relay_create_apply'] {
+				properties['workspace_id'] = json.Any({'type':json.Any('string')})
+			}
+			if name == 'relay_create_prepare' {
+				properties['public_url'] = json.Any({'type':json.Any('string')})
+				properties['hub_target_id'] = json.Any({'type':json.Any('string')})
+				required = required.filter(it != 'target_id')
+				required << 'public_url'
+				description = 'Preview publishing the explicitly scoped local app through a saved target_id or a connected hub_target_id. Pass public_url explicitly, and identify the app with local_environment_id and local_application_id, or use workspace_id.'
+			}
+			if name.starts_with('takeover_') || name.starts_with('application_release_') || name in ['relay_create_prepare', 'relay_create_apply'] {
+					required << ['local_environment_id', 'local_application_id']
+			} else if name.starts_with('runtime_package_select_') {
+				required << 'local_environment_id'
+			}
+			description += ' Use binding_revision from context_get for the specified local application or environment, or the global revision for host/remote-only calls.'
+		}
 		server.add_tool(mcp.Tool{
 			name:         name
-			description:  spec.description
-			input_schema: '{"type":"object","additionalProperties":false,"properties":{${spec.properties}},"required":[${spec.required}]}'
+			description:  description
+			input_schema: '{"type":"object","additionalProperties":false,"properties":${json.encode(properties)},"required":${json.encode(required)}}'
 			annotations:  mcp.ToolAnnotations{ read_only_hint: spec.read_only, destructive_hint: !spec.read_only, open_world_hint: !spec.read_only }
-		}, fn [name, calls, properties] (ctx mcp.Context, arguments string) !mcp.ToolResult {
+		}, fn [name, calls, properties, global] (ctx mcp.Context, arguments string) !mcp.ToolResult {
 			if ctx.is_cancelled() { return error('cancelled') }
 			for key, _ in json.decode[map[string]json.Any](arguments)! {
 				if key !in properties { return error('unexpected_relay_argument') }
@@ -154,7 +192,17 @@ fn register_relay_tools(mut server mcp.Server, calls chan RelayCall) ! {
 					if (removing.bool() && 'value' in item) || (!removing.bool() && 'value' !in item) { return error('shared_config_choose_value_or_remove') }
 				}
 			}
-			call := RelayCall{ tool: name, args: json.decode[RelayArgs](arguments)!, deadline: time.now().unix() + 85 }
+			mut args := json.decode[RelayArgs](arguments)!
+			if args.environment_id != '' {
+				if args.target_id != '' && args.target_id != args.environment_id { return error('conflicting_environment_ids') }
+				args = RelayArgs{ ...args, target_id: args.environment_id }
+			}
+			selected := if !isnil(global) {
+				global.management_scope(name, args)!
+			} else {
+				unsafe { nil }
+			}
+			call := RelayCall{ tool: name, args: args, access: selected, deadline: time.now().unix() + 85 }
 			select {
 				calls <- call {
 				}
@@ -175,9 +223,13 @@ fn register_relay_tools(mut server mcp.Server, calls chan RelayCall) ! {
 }
 
 // The Workbench UI owns Service and serializes this with GUI publication, revocation and rebinding.
-pub fn (mut s Service) poll_relay_calls(worker host.Worker, version string, target host.SharedRelay, url string, approve fn (string) bool, inventory ManagementTargets, remotes ...host.McpHubTarget) bool {
+pub fn (mut s Service) poll_relay_calls(worker host.Worker, version string, target host.SharedRelay, url string, approve fn (string) bool, available ManagementTargets, remotes ...host.McpHubTarget) bool {
 	select {
 		call := <-s.relay_calls {
+			inventory := if isnil(s.global) { available } else { available.for_call(call) or {
+				call.reply <- host.DevelopmentReply{error: true, value: err.msg()}
+				return true
+			} }
 			if is_ordinary_relay_tool(call.tool) {
 				s.queue_ordinary_relay(call, worker, inventory, approve) or { call.reply <- host.DevelopmentReply{error: true, value: err.msg()} }
 				return true
@@ -265,13 +317,57 @@ fn (mut s Service) manage_request(worker host.Worker, version string, target hos
 		s.check_management_binding(call)!
 		return inventory.report(call.tool, call.args.target_id)!
 	}
-	return s.manage_relay(worker, version, target, url, approve, call, ...remotes)!
+	if isnil(s.global) {
+		return s.manage_relay(worker, version, target, url, approve, call, ...remotes)!
+	}
+	relays := if call.tool in ['relay_create_prepare', 'relay_status'] { host.load_shared_relays()! } else { []host.SharedRelay{} }
+	if call.tool == 'relay_status' {
+		report := json.decode[map[string]json.Any](s.manage_relay(worker, version, host.SharedRelay{}, '', approve, call)!)!
+		mut status := report.clone()
+		choices := relays.filter(it.is_native() && it.url.starts_with('wss://')).map(ManagementApplication{ id: it.id, label: it.name })
+		status['relay_targets'] = json.decode[json.Any](json.encode(choices))!
+		return json.encode(status)
+	}
+	if call.tool == 'relay_create_prepare' {
+		a := call.args
+		if a.public_url == '' { return error('public_url_required') }
+		if a.hub_target_id != '' {
+			if a.target_id != '' { return error('choose target_id or hub_target_id') }
+			profiles := inventory.profiles.filter(it.id == a.hub_target_id)
+			if profiles.len != 1 { return error('unknown_hub_target: call targets_list') }
+			profile := profiles[0]
+			server := inventory.server_session(profile.server_id)
+			if !server.connected || server.server_id != profile.server_id || profile.runtime_id == '' {
+				return error('connect_registered_hub_host')
+			}
+			hub := host.McpHubTarget{ worker: inventory.worker, server: server.server, project_id: profile.id, runtime_id: profile.runtime_id }
+			return s.manage_relay(worker, version, host.SharedRelay{}, a.public_url, approve, RelayCall{ ...call, args: RelayArgs{ ...a, target_id: profile.id } }, hub)!
+		}
+		choices := relays.filter(it.id == a.target_id)
+		if choices.len != 1 { return error('unknown_relay_target: call relay_status') }
+		return s.manage_relay(worker, version, choices[0], a.public_url, approve, call)!
+	}
+	if call.tool == 'relay_create_apply' {
+		plan := s.relay_plan
+		if plan.remote.project_id == '' && !plan.applied {
+			current := host.load_shared_relays()!.filter(it.id == plan.target.id)
+			if current.len != 1 || current[0] != plan.target { return error('saved_relay_changed: prepare again') }
+		}
+		return s.manage_relay(worker, version, plan.target, plan.url, approve, call, plan.remote)!
+	}
+	return s.manage_relay(worker, version, host.SharedRelay{}, '', approve, call)!
+
+}
+
+fn (s &Service) management_access(call RelayCall) &host.DevelopmentAccess {
+	return if isnil(call.access) { s.access } else { call.access }
 }
 
 fn (s &Service) check_management_binding(call RelayCall) ! {
 	if call.deadline <= time.now().unix() { return error('management_request_expired') }
-	selection := s.selection()
-	if call.args.binding_revision != selection.generation || selection.application.id == '' || s.access.is_revoked() {
+	access := s.management_access(call)
+	selection := access.selection()
+	if call.args.binding_revision != selection.generation || (isnil(s.global) && selection.application.id == '') || access.is_revoked() {
 		return error('stale_binding_revision: call context_get')
 	}
 }
@@ -284,15 +380,17 @@ fn (mut s Service) manage_relay(worker host.Worker, version string, selected hos
 		target = host.SharedRelay{ id: remote.project_id, name: 'Workbench MCP Hub', relay_id: 'edge', url: 'wss://' + endpoint.host + '/vhttpd/relay/desktop-mcp', token: 'pending' }
 	}
 	s.check_management_binding(call)!
-	selection := s.selection()
+	access := s.management_access(call)
+	selection := access.selection()
 	args := call.args
 	match call.tool {
 		'relay_create_prepare' {
+			if selection.application.id == '' { return error('local_application_required') }
 			if !isnil(s.relay) || s.remote_hub_id != '' {
 				return error('relay_already_published: revoke it first')
 			}
 			if args.target_id == '' || args.target_id != target.id {
-				return error('select a Relay target in Workbench')
+				return error('unknown_relay_target')
 			}
 			if args.mode !in ['read_only', 'edit'] { return error('invalid_relay_mode') }
 			validate_relay_endpoint(target, url)!
@@ -300,7 +398,7 @@ fn (mut s Service) manage_relay(worker host.Worker, version string, selected hos
 			if !os.is_executable(selection.binary) {
 				return error('select a runtime package in Workbench')
 			}
-			s.relay_plan = RelayPlan{ id: rand.bytes(16)!.hex(), target: target, remote: remote, url: url, mode: args.mode, generation: selection.generation, expires: time.now().unix() + 300 }
+			s.relay_plan = RelayPlan{ access: access, id: rand.bytes(16)!.hex(), target: target, remote: remote, url: url, mode: args.mode, generation: selection.generation, expires: time.now().unix() + 300 }
 			return json.encode({
 				'plan_id':                       json.Any(s.relay_plan.id)
 				'target_id':                     json.Any(target.id)
@@ -324,7 +422,7 @@ fn (mut s Service) manage_relay(worker host.Worker, version string, selected hos
 		}
 		'relay_create_apply' {
 			plan := s.relay_plan
-			if args.plan_id == '' || plan.id != args.plan_id || plan.generation != selection.generation {
+			if args.plan_id == '' || plan.id != args.plan_id || plan.access != access || plan.generation != selection.generation {
 				return error('invalid_relay_plan')
 			}
 			if plan.applied { return s.relay_status(target.id) }
@@ -346,8 +444,8 @@ fn (mut s Service) manage_relay(worker host.Worker, version string, selected hos
 				return error('relay_publication_denied')
 			}
 			if plan.expires <= time.now().unix() || call.deadline <= time.now().unix()
-				|| s.relay_plan.id != plan.id || s.selection().generation != plan.generation
-				|| s.access.is_revoked() {
+				|| s.relay_plan.id != plan.id || access.selection().generation != plan.generation
+				|| access.is_revoked() {
 				return error('stale_relay_plan: prepare again')
 			}
 			if remote.project_id != '' {
@@ -358,7 +456,7 @@ fn (mut s Service) manage_relay(worker host.Worker, version string, selected hos
 					s.reclaim_remote_hub()
 					return error('remote_hub_creation_failed: call relay_status')
 				}
-				s.publish_relay(worker, version, host.SharedRelay{ ...target, token: carrier_token }, url, plan.mode == 'edit') or {
+				s.publish_relay_for(worker, version, access, host.SharedRelay{ ...target, token: carrier_token }, url, plan.mode == 'edit') or {
 					s.remote_hub = remote
 					s.remote_hub_id = plan.id
 					s.reclaim_remote_hub()
@@ -368,7 +466,7 @@ fn (mut s Service) manage_relay(worker host.Worker, version string, selected hos
 				s.remote_hub_id = plan.id
 				s.remote_hub_ports = ports
 			} else {
-				s.publish_relay(worker, version, target, url, plan.mode == 'edit') or {
+				s.publish_relay_for(worker, version, access, target, url, plan.mode == 'edit') or {
 					return error('relay_publication_failed: check the selected runtime and Relay in Workbench')
 				}
 			}

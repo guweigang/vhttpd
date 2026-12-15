@@ -14,6 +14,7 @@ import time
 pub struct DevelopmentAccess {
 mut:
 	source_root   string
+	parent        &DevelopmentAccess = unsafe { nil }
 	source_inode  u64
 	source_dev    u64
 	revoked       bool
@@ -24,6 +25,7 @@ mut:
 }
 
 pub fn (a &DevelopmentAccess) is_revoked() bool {
+	if !isnil(a.parent) && a.parent.is_revoked() { return true }
 	a.mu.@lock()
 	defer { a.mu.unlock() }
 	return a.revoked || (a.expires_at > 0 && time.now().unix() >= a.expires_at)
@@ -37,6 +39,19 @@ pub fn (mut a DevelopmentAccess) revoke() {
 
 pub fn new_development_grant(expires_at i64) &DevelopmentAccess {
 	return &DevelopmentAccess{ expires_at: expires_at }
+}
+
+pub fn new_scoped_development_access(parent &DevelopmentAccess, project Project, application DevelopmentApplication, binary string, revision u64, runtime_version ...string) &DevelopmentAccess {
+	return &DevelopmentAccess{
+		parent: parent
+		selection: DevelopmentSelection{ project: project, application: application, binary: binary, generation: revision, runtime_version: if runtime_version.len == 1 { runtime_version[0] } else { '' } }
+	}
+}
+
+pub fn (a &DevelopmentAccess) source_root_path() string {
+	a.mu.@lock()
+	defer { a.mu.unlock() }
+	return a.source_root
 }
 
 // Calls have their own reply channel: MCP never consumes the GUI snapshot stream.
@@ -128,6 +143,7 @@ struct DevelopmentState {
 mut:
 	source_workspace  bool
 	source_plans      map[string]SourceWorkspacePlan
+	source_manager_paths []string
 	application       DevelopmentApplication
 	previews          map[string]DevelopmentPreview
 	applied           map[string]DevelopmentPreview
@@ -233,6 +249,23 @@ fn (mut d DevelopmentState) execute(mut m Manager, call DevelopmentCall) Develop
 		parsed := json.decode[json.Any](value) or { return DevelopmentReply{ value: d.mask(value) } }
 		return DevelopmentReply{ value: json.encode(d.safe_json(parsed)) }
 	}
+	if !isnil(call.access.parent) && selection.project.config_path != '' {
+		args := json.decode[DevelopmentArgs](call.arguments) or {
+			return DevelopmentReply{ error: true, value: 'invalid_arguments' }
+		}
+		if call.generation != selection.generation || (call.tool != 'context_get' && args.binding_revision != 0 && args.binding_revision != selection.generation) || m.project != selection.project {
+			return DevelopmentReply{ error: true, value: 'binding_changed: call context_get again' }
+		}
+		if call.tool == 'context_get' && selection.application.id == '' {
+			return DevelopmentReply{ value: json.encode({
+				'environment': json.Any(selection.project.name)
+				'environment_id': json.Any(sha256.hexhash(selection.project.config_path))
+				'host_id': json.Any('local')
+				'phase': json.Any(m.phase.str())
+				'binding_revision': json.Any(i64(selection.generation))
+			}) }
+		}
+	}
 	if selection.application.id != '' {
 		if (call.generation != selection.generation && !(call.tool == 'context_get' && isnil(call.grant))) || m.project != selection.project {
 			return DevelopmentReply{ error: true, value: 'application_selection_changed: call context_get again' }
@@ -240,7 +273,7 @@ fn (mut d DevelopmentState) execute(mut m Manager, call DevelopmentCall) Develop
 		args := json.decode[DevelopmentArgs](call.arguments) or {
 			return DevelopmentReply{ error: true, value: 'invalid_arguments' }
 		}
-		if (args.binding_revision != 0 || (!isnil(call.grant) && call.tool != 'context_get'))
+		if ((args.binding_revision != 0 && (isnil(call.access.parent) || call.tool != 'context_get')) || (!isnil(call.grant) && call.tool != 'context_get'))
 			&& args.binding_revision != selection.generation {
 			return DevelopmentReply{ error: true, value: 'binding_changed: call context_get again' }
 		}

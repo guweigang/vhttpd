@@ -123,3 +123,43 @@ fn test_auto_takeover_adds_agent_and_receiver_in_one_valid_candidate() ! {
  second_plan := config.load_runtime_plan_with_overrides(other,{other:second.files[0].value})!
  assert first_plan.relays[relay.relay_id].options.strings['node_id'] != second_plan.relays[relay.relay_id].options.strings['node_id']
 }
+
+fn test_default_takeover_reuses_mcp_hub_without_displacing_database_route() ! {
+	root := '/remote/vhttpd.toml'
+	source := 'version=2
+[listeners.web]
+protocol="http"
+host="127.0.0.1"
+port=58595
+[relays.edge]
+mode="hub"
+carrier="websocket"
+listener="listener:web"
+path="/vhttpd/relay/desktop-mcp"
+token="fixture-mcp"
+[relays.database]
+mode="hub"
+carrier="websocket"
+listener="listener:web"
+path="/database"
+token="fixture-database"
+[adapters.old_control]
+kind="debug-control"
+options.route="debug/http"
+[[pipelines]]
+id="debug/control"
+ingress="relay:database"
+egress="adapter:old_control"
+'
+	workspace := auto_fixture_workspace(root, {root: source})
+	hub := takeover_hub_config(workspace, 'desktop_debug_test', 0, '', 'edge')!
+	assert hub.relay_id == 'edge'
+	assert hub.port == 58595
+	assert hub.changes.len == 1
+	updated := hub.changes[0].value
+	assert updated.starts_with(source)
+	assert updated.contains('id="desktop/debug-control"\ningress="relay:edge"')
+	assert !updated.contains('[listeners.desktop_debug_test')
+	verified := takeover_hub_config(auto_fixture_workspace(root, {root:updated}), 'desktop_debug_test', 0, '', 'edge')!
+	assert verified.changes.len == 0
+}
