@@ -421,6 +421,15 @@ fn runtime_gc_kind() string {
 	return 'none'
 }
 
+fn require_workbench_upgrade_gc() {
+	$if linux {
+		if runtime_gc_kind() != 'boehm' || !gc_is_enabled() {
+			eprintln('runtime_upgrade_requires_boehm_gc')
+			exit(2)
+		}
+	}
+}
+
 fn main() {
 	configure_process_allocator()
 	if os.args.len == 2 && os.args[1] == '--build-info' {
@@ -433,10 +442,12 @@ fn main() {
 		run_manual_restart_helper(os.args[2]) or { eprintln('restart_helper_failed'); exit(1) }; return
 	}
 	if os.args.len == 3 && os.args[1] == '--workbench-upgrade-check' {
+		require_workbench_upgrade_gc()
 		result := runtime_upgrade.check(os.args[2], vhttpd_version) or { eprintln('whole_project_validation_failed'); exit(2) }
 		println(json.encode(result)); return
 	}
 	if os.args.len == 3 && os.args[1] == '--workbench-upgrade-helper' {
+		require_workbench_upgrade_gc()
 		runtime_upgrade.run(os.args[2]) or { eprintln('runtime_upgrade_failed'); exit(1) }; return
 	}
 	if os.args.len == 4 && os.args[1] == '--workbench-application-variables' {
