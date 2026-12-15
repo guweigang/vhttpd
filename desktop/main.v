@@ -249,6 +249,16 @@ mut:
 const workshop = &Workshop{}
 
 fn main() {
+	$if macos {
+		if os.args.len == 5 && os.args[1] == '--apply-workbench-update' {
+			host.apply_workbench_install(os.args[2], os.args[3].int(), os.args[4].u64()) or {
+				initialize_language()
+				host.report_workbench_install_error(ui_text(err.msg()))
+				exit(1)
+			}
+			return
+		}
+	}
 	$if !windows {
 		if os.args.len == 4 && os.args[1] == '--ssh-http-connect' {
 			host.run_ssh_http_connect(os.args[2], os.args[3].int()) or {
@@ -400,6 +410,13 @@ fn main() {
 	cleanup()
 }
 
+fn quit_workbench() {
+	set_workbench_close_to_tray(false)
+	if ui.tray_visible() { ui.remove_tray() }
+	cleanup()
+	ui.quit()
+}
+
 fn cleanup() {
 	mut app := unsafe { workshop }
 	// Graphics drivers may fork while initializing. Inherited atexit hooks
@@ -412,6 +429,16 @@ fn cleanup() {
 			app.desktop_update_job.cancel <- true {
 	}
 			else {
+			}
+		}
+		$if macos {
+			if app.desktop_update_downloading {
+				select {
+					result := <-app.desktop_update_results {
+						if result.install_stage != '' { os.rmdir_all(result.install_stage) or {} }
+					}
+					2 * time.second {}
+				}
 			}
 		}
 	}
@@ -943,10 +970,7 @@ fn handle_event(event string) {
 			}
 		}
 		'quit', 'tray:quit' {
-			set_workbench_close_to_tray(false)
-			if ui.tray_visible() { ui.remove_tray() }
-			cleanup()
-			ui.quit()
+			quit_workbench()
 		}
 		else {
 			if event.starts_with('history_select_') {

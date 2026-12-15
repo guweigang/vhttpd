@@ -1,5 +1,7 @@
 module host
 
+import os
+
 fn update_fixture_release(tag string, version string, platform string) RuntimeRelease {
 	extension := if platform.starts_with('linux-') { 'tar.gz' } else { 'zip' }
 	name := 'vhttpd-workbench-${platform}-${version}.${extension}'
@@ -63,4 +65,45 @@ fn test_runtime_update_filters_unsupported_and_development_packages() {
 	assert newest_runtime_update([desktop, preview, incomplete, good], '0.9.2', 'windows-amd64').tag == 'v0.10.0'
 	assert newest_runtime_update([good], '0.10.0', 'windows-amd64').tag == ''
 	assert newest_runtime_update([good], '0.9.2', 'linux-amd64').tag == ''
+}
+
+fn test_macos_workbench_update_validates_bundle_before_atomic_replacement() ! {
+	$if macos {
+		root := os.join_path(os.temp_dir(), 'workbench-update-test-' + new_remote_id()!)
+		defer { os.rmdir_all(root) or {} }
+		source := os.join_path(root, 'source', workbench_app_name)
+		contents := os.join_path(source, 'Contents')
+		binary := os.join_path(contents, 'MacOS', 'vhttpd-workbench')
+		os.mkdir_all(os.dir(binary))!
+		os.write_file(binary, "#!/bin/sh\nprintf 'vhttpd workbench 9.0.0\\n'\n")!
+		os.chmod(binary, 0o755)!
+		os.write_file(os.join_path(contents, 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.vhttpd.workbench.prototype</string>
+<key>CFBundleExecutable</key><string>vhttpd-workbench</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>VHTTPDReleaseVersion</key><string>9.0.0</string>
+</dict></plist>')!
+		job := RuntimeJob{}
+		job.command('/usr/bin/codesign', ['--sign', '-', source], 10000)!
+		archive := os.join_path(root, 'update.zip')
+		job.command('/usr/bin/ditto', ['-c', '-k', '--keepParent', source, archive], 10000)!
+		stage := os.join_path(root, 'stage')
+		os.mkdir(stage)!
+		unpack_workbench_update(archive, stage, '9.0.1', job) or {
+			assert err.msg() == 'Workbench 安装包的应用标识或版本不匹配。'
+			os.rmdir_all(stage)!
+		}
+		os.mkdir(stage)!
+		unpack_workbench_update(archive, stage, '9.0.0', job)!
+		candidate := os.join_path(stage, workbench_app_name)
+		target := os.join_path(root, workbench_app_name)
+		os.mkdir(target)!
+		os.write_file(os.join_path(target, 'previous'), '')!
+		exchange_workbench_bundles(target, candidate)!
+		assert os.is_file(os.join_path(candidate, 'previous'))
+		assert workbench_update_target(os.join_path(target, 'Contents', 'MacOS', 'vhttpd-workbench')) == os.real_path(target)
+		exchange_workbench_bundles(target, candidate)!
+		assert os.is_file(os.join_path(target, 'previous'))
+	}
 }
