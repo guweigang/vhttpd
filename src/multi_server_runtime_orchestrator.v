@@ -60,7 +60,26 @@ fn assign_multi_server_relay_agents(plan runtime_plan.RuntimePlan, mut bindings 
 	if ids.len == 0 { return }
 	if default_owner == '' { default_owner = ids[0] }
 	mut relay_owners := map[string]&App{}
+	mut engine_owners := map[string]&App{}
+	for id in ids {
+		owner := apps[id] or { continue }
+		for rule in runtime_routes_from_plan(plan, id) {
+			if rule.engine_id != '' && rule.engine_id !in engine_owners { engine_owners[rule.engine_id] = owner }
+		}
+	}
+	// Leases are instance-wide. Dispatch still uses the socket's Relay owner
+	// and the application engine's data-plane owner.
+	root_owner := apps[default_owner] or { return }
+	lease_registry := root_owner.takeovers
 	for relay_id, agent in plan.relays {
+		if agent.mode == 'hub' {
+			if ingress := agent.ingress {
+				available := bindings.map(it.listener.runtime_cfg.plan_listener_id)
+				owner_id := plan.listener_app_owner_id(ingress.id, available)
+				if owner := apps[owner_id] { relay_owners[relay_id] = owner }
+			}
+			continue
+		}
 		if agent.mode != 'agent' { continue }
 		mut owner := default_owner
 		for pipeline in plan.pipelines {
@@ -82,7 +101,11 @@ fn assign_multi_server_relay_agents(plan runtime_plan.RuntimePlan, mut bindings 
 		}
 		relay_owners[relay_id] = apps[owner] or { continue }
 	}
-	for _, mut app in apps { app.relay_agent_owners = relay_owners }
+	for _, mut app in apps {
+		app.relay_agent_owners = relay_owners
+		app.takeover_engine_owners = engine_owners
+		app.takeovers = lease_registry
+	}
 }
 
 fn start_multi_server_apps(mut bindings []MultiServerAppBinding) {

@@ -211,6 +211,61 @@ egress="adapter:debug"
 	assert admin.admin_relay_runtime_snapshot().carriers.map(it.carrier_id) == ['agent:database']
 }
 
+fn test_shared_takeover_uses_hub_and_engine_owners_across_listeners() {
+	root := multi_app_root()
+	os.mkdir_all(root) or { panic(err) }
+	defer { os.rmdir_all(root) or {} }
+	path := root + '/vhttpd.toml'
+	os.write_file(path, 'version=2
+[listeners.admin]
+protocol="http"
+port=18018
+[listeners.web]
+protocol="http"
+port=18019
+[listeners.mcp]
+protocol="http"
+port=18020
+[control]
+listener="listener:admin"
+token="admin"
+[engines.app]
+kind="vjsx"
+entry="app.mts"
+[relays.edge]
+mode="hub"
+carrier="websocket"
+listener="listener:mcp"
+path="/relay"
+token="fixture"
+[adapters.business]
+kind="http-handler"
+engine="engine:app"
+[adapters.mcp]
+kind="fixed-response"
+options.body="fixture"
+[[pipelines]]
+id="business"
+ingress="listener:web"
+egress="adapter:business"
+[[pipelines]]
+id="public/mcp"
+ingress="listener:mcp"
+egress="adapter:mcp"
+') or { panic(err) }
+	plan := config.load_runtime_plan_file(path) or { panic(err) }
+	mut probe := &MultiAppProbe{}
+	mut bindings := build_multi_server_apps_with_factory(multi_app_configs(plan, ['admin', 'web', 'mcp'], root), multi_probe_factory(mut probe))
+	defer { shutdown_multi_server_apps(mut bindings) }
+	mcp := bindings[2].app
+	web := bindings[1].app
+	for binding in bindings {
+		assert binding.app.relay_agent_owner('edge') == mcp
+		assert binding.app.takeover_engine_owners['app'] or { panic('missing app engine owner') } == web
+		assert binding.app.takeovers == mcp.takeovers
+	}
+}
+
 fn test_multi_app_starts_once_with_owner_configuration_when_alias_is_first() {
 	root := multi_app_root()
 	os.mkdir_all(root) or { panic(err) }

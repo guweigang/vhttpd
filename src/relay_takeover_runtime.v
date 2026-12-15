@@ -33,6 +33,7 @@ struct TakeoverResponse {
 }
 
 struct TakeoverControl {
+ desktop_receiver bool
  application_id string
  installation_id string
  component string
@@ -96,7 +97,8 @@ pub fn (mut app App) vjsx_takeover_request_owned(raw string, application_id stri
 		return error('takeover_path_forbidden')
 	}
 	forward := if lease.application_id != '' {json.encode(TakeoverRequest{...input,local_engine_id:lease.local_engine_id})} else {raw}
- response := app.request_takeover_relay(lease.relay_id, lease.route, forward, 60000, lease.binding)!
+ mut carrier_owner := app.relay_agent_owner(lease.relay_id)
+ response := carrier_owner.request_takeover_relay(lease.relay_id, lease.route, forward, 60000, lease.binding)!
 	if response.body.len > 2097152 { return error('takeover_response_limit') }
 	return json.encode(TakeoverResponse{ handled: true, status: response.status, headers: response.headers, body: response.body })
 }
@@ -235,7 +237,11 @@ fn (mut app App) dispatch_takeover_http_once(view PipelineDispatchView, adapter 
 	if descriptor.mode != 'agent' || descriptor.options.strings['token'] == '' || binding.carrier_id != exchange.metadata['carrier_id'] || !binding.is_current() {
 		return relay_pipeline_failure(exchange, 403, 'takeover_forbidden', 'takeover_forbidden')
 	}
-	body := relay_pipeline_exchange_body(exchange)
+	engine := adapter.engine or { return relay_pipeline_failure(exchange, 500, 'takeover_engine_missing', 'takeover_engine_missing') }
+	return app.execute_takeover_http(view, engine.id, relay_pipeline_exchange_body(exchange), exchange)
+}
+
+fn (mut app App) execute_takeover_http(view PipelineDispatchView, engine_id string, body string, exchange dispatch.Exchange) RelayPipelineDispatchOutcome {
 	if body.len > 2097152 {
 		return relay_pipeline_failure(exchange, 413, 'takeover_request_limit', 'takeover_request_limit')
 	}
@@ -251,13 +257,12 @@ fn (mut app App) dispatch_takeover_http_once(view PipelineDispatchView, adapter 
 	// Identity is reauthenticated by the ordinary local application using the
 	// remote session DB. Never trust the envelope's account as a wx context.
 	req.header.set(.authorization, input.headers['authorization'])
-	engine := adapter.engine or { return relay_pipeline_failure(exchange, 500, 'takeover_engine_missing', 'takeover_engine_missing') }
 	if input.application_id != '' {
-        if input.local_engine_id != engine.id {return relay_pipeline_failure(exchange,409,'application_binding_mismatch','application_binding_mismatch')}
-        meta := app_bundle.engine_manifest(view.plan.source.config_path,engine.id) or {return relay_pipeline_failure(exchange,409,'application_binding_mismatch','application_binding_mismatch')}
+        if input.local_engine_id != engine_id {return relay_pipeline_failure(exchange,409,'application_binding_mismatch','application_binding_mismatch')}
+        meta := app_bundle.engine_manifest(view.plan.source.config_path,engine_id) or {return relay_pipeline_failure(exchange,409,'application_binding_mismatch','application_binding_mismatch')}
         if meta.id != input.application_id {return relay_pipeline_failure(exchange,409,'application_binding_mismatch','application_binding_mismatch')}
     }
- selection := view.engines.dispatch_selection(engine.id)
+ selection := view.engines.dispatch_selection(engine_id)
 	mut facade := app.as_facade()
 	mut response := selection.dispatch_http(mut facade, executor.HttpLogicDispatchRequest{
 		method:        'POST'

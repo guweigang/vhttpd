@@ -28,6 +28,7 @@ mut:
 	upstreams    UpstreamRuntimeRegistry
 	relay        relay.Runtime
 	relay_agent_owners map[string]&App
+	takeover_engine_owners map[string]&App
 	protocols    ProtocolRuntimeHub
 	providers    ProviderRuntimeHub
 	engines      EngineRuntime

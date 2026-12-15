@@ -5,6 +5,7 @@ import dispatch
 import net.http
 import relay
 import runtime_plan
+import time
 import ws
 
 struct RelayPipelineDispatchOutcome {
@@ -275,8 +276,11 @@ fn (mut app App) dispatch_relay_mcp_upstream_adapter(adapter_plan runtime_plan.A
 		method: mcp_upstream_http_method(method)
 		header: header
 		data:   body
+		read_timeout: i64(if timeout := adapter_plan.options.ints['timeout_ms'] { if timeout > 0 && timeout <= 120000 { timeout } else { 30000 } } else { 30000 }) * time.millisecond
+		allow_redirect: false
+		max_retries: 1
 	}) or {
-		return relay_pipeline_failure(exchange, 502, err.msg(), 'mcp_upstream_fetch_failed')
+		return relay_pipeline_failure(exchange, 502, 'mcp_upstream_fetch_failed', 'mcp_upstream_fetch_failed')
 	}
 	mut response_headers := map[string]string{}
 	for key in resp.header.keys() {
