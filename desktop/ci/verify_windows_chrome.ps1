@@ -91,11 +91,11 @@ function Assert-Chrome($name, $theme, [bool]$dark) {
             $checked = $selection -ge 0 -and
                 (([WorkbenchChrome]::GetMenuState($appearance, $selection, 0x400) -band 8) -ne 0)
             $ownerDrawn = [WorkbenchChrome]::IsOwnerDrawn($bar)
+            $image.Save("$OutputDirectory/chrome-$name.png", [Drawing.Imaging.ImageFormat]::Png)
             if ($checked -and $ownerDrawn -eq $dark -and
                 ($caption.GetBrightness() -lt 0.4) -eq $dark -and
                 ($menu.GetBrightness() -lt 0.4) -eq $dark -and
                 ($tail.GetBrightness() -lt 0.4) -eq $dark) {
-                $image.Save("$OutputDirectory/chrome-$name.png", [Drawing.Imaging.ImageFormat]::Png)
                 Write-Host "PASS: $name title bar, menu item and menu strip use the selected appearance."
                 return
             }
@@ -108,8 +108,8 @@ function Assert-Chrome($name, $theme, [bool]$dark) {
 }
 
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-New-Item -Path $key -Force | Out-Null
-$old = Get-ItemPropertyValue -Path $key -Name AppsUseLightTheme -ErrorAction SilentlyContinue
+if (!(Test-Path $key)) { New-Item -Path $key | Out-Null }
+$old = (Get-Item -Path $key).GetValue('AppsUseLightTheme', $null)
 function Set-SystemAppTheme([int]$light) {
     New-ItemProperty -Path $key -Name AppsUseLightTheme -Value $light -PropertyType DWord -Force | Out-Null
     [void][WorkbenchChrome]::SendMessage($window, 0x1a, [IntPtr]::Zero, 'ImmersiveColorSet')
