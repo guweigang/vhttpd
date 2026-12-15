@@ -14,6 +14,10 @@ php "${SCRIPT_DIR}/../protocol/feishu-generation-receipt.php"
 php "${SCRIPT_DIR}/../protocol/feishu-message-update.php"
 php "${SCRIPT_DIR}/../protocol/feishu-one-shot-reply.php"
 node --test "${SCRIPT_DIR}/../protocol/feishu-one-shot-reply.test.mjs"
+python3 "${SCRIPT_DIR}/proxy_test.py"
+if [[ "${VHTTPD_E2E_HEADSCALE:-0}" == 1 ]]; then
+  bash "${SCRIPT_DIR}/headscale_proxy_test.sh"
+fi
 python3 "${SCRIPT_DIR}/executor_lane_warmup_probe_test.py"
 python3 "${SCRIPT_DIR}/executor_lane_warmup_probe.py"
 node --test "${SCRIPT_DIR}/provider_ws_upstream_probe_test.mjs"

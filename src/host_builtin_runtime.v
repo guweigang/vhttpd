@@ -44,6 +44,9 @@ fn host_builtin_response(mut app App, mut ctx Context, method string, path strin
 
 @[get]
 pub fn (mut app App) health(mut ctx Context) veb.Result {
+	if app.http_dispatch_view().matches_proxy(ctx, 'GET', ctx.req.url) {
+		return HttpIngressRuntime.route(mut app, mut ctx, 'GET', ctx.req.url)
+	}
 	log.info('[http] route health url=${ctx.req.url} method=GET')
 	start_ms := time.now().unix_milli()
 	req_id := resolve_request_id(ctx, '/health')
@@ -55,6 +58,9 @@ pub fn (mut app App) health(mut ctx Context) veb.Result {
 
 @['/dispatch'; get]
 pub fn (mut app App) dispatch(mut ctx Context) veb.Result {
+	if app.http_dispatch_view().matches_proxy(ctx, 'GET', ctx.req.url) {
+		return HttpIngressRuntime.route(mut app, mut ctx, 'GET', ctx.req.url)
+	}
 	start_ms := time.now().unix_milli()
 	method := ctx.query['method'] or { 'GET' }
 	path := ctx.query['path'] or { '/health' }
@@ -70,6 +76,9 @@ pub fn (mut app App) dispatch(mut ctx Context) veb.Result {
 
 @['/dispatch'; head]
 pub fn (mut app App) dispatch_head(mut ctx Context) veb.Result {
+	if app.http_dispatch_view().matches_proxy(ctx, 'HEAD', ctx.req.url) {
+		return HttpIngressRuntime.route(mut app, mut ctx, 'HEAD', ctx.req.url)
+	}
 	start_ms := time.now().unix_milli()
 	method := ctx.query['method'] or { 'GET' }
 	path := ctx.query['path'] or { '/health' }
@@ -85,6 +94,9 @@ pub fn (mut app App) dispatch_head(mut ctx Context) veb.Result {
 
 @['/events/stream'; get]
 pub fn (mut app App) events_stream(mut ctx Context) veb.Result {
+	if app.http_dispatch_view().matches_proxy(ctx, 'GET', ctx.req.url) {
+		return HttpIngressRuntime.route(mut app, mut ctx, 'GET', ctx.req.url)
+	}
 	start_ms := time.now().unix_milli()
 	path := if ctx.req.url == '' { '/events/stream' } else { ctx.req.url }
 	req_id := resolve_request_id(ctx, path)

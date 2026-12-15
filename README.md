@@ -37,7 +37,8 @@ Core design rule:
 `vhttpd` now treats request logic as an executor concern, not as something permanently tied to PHP workers.
 
 - `php` is the current worker-model logic executor
-- `vjsx` is the current embedded-model logic executor
+- `vjsx` runs JavaScript and TypeScript in process
+- [`proxy`](./examples/headscale/README.md) forwards HTTP requests, streams file uploads, downloads and SSE responses, and tunnels explicitly enabled HTTP/1.1 upgrades in process
 - the execution model is visible in runtime/admin surfaces as `logic_executor_model`
 - the concrete host lifecycle is visible as `logic_executor_lifecycle`
 - worker backend policy is surfaced separately as `worker_backend_mode`, so operators can distinguish "disabled by design" from "unexpectedly unavailable"

@@ -16,6 +16,7 @@ pub struct HttpLogicDispatchRequest {
 pub:
 	// Borrowed for synchronous dispatch only; the HTTP request owns this state.
 	timing        ?&HttpRequestTiming
+	proxy_response ?&ProxyResponse
 	method        string
 	path          string
 	original_path string

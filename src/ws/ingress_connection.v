@@ -94,3 +94,24 @@ fn (mut conn IngressConnection) handshake(mut server websocket.Server, key strin
 		return error('WebSocket connection is unavailable')
 	}
 }
+
+// Raw access for upgraded protocols that do not use WebSocket framing.
+pub fn (mut conn IngressConnection) read(mut buf []u8) !int {
+	if mut tls := conn.tls { return tls.read(mut buf) }
+	if mut tcp := conn.tcp { return tcp.read(mut buf) }
+	return error('closed ingress')
+}
+
+pub fn (mut conn IngressConnection) write_all(buf []u8) ! {
+	mut offset := 0
+	for offset < buf.len {
+		mut n := 0
+		if mut tls := conn.tls {
+			n = tls.write(buf[offset..])!
+		} else if mut tcp := conn.tcp {
+			n = tcp.write(buf[offset..])!
+		}
+		if n <= 0 { return error('short ingress write') }
+		offset += n
+	}
+}

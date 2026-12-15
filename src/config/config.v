@@ -53,6 +53,10 @@ pub mut:
 
 pub struct ExecutorConfig {
 pub mut:
+	proxy_upstream string
+	proxy_upgrade []string
+	proxy_read_timeout_ms int
+	proxy_preserve_host bool
 	kind string
 }
 

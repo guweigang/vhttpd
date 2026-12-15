@@ -494,6 +494,7 @@ fn compile_v2_secret_resources(specs map[string]V2SecretResourceSpec, mut resour
 fn compile_v2_engine_options(spec V2EngineSpec) runtime_plan.PlanOptions {
 	return runtime_plan.PlanOptions{
 		strings:      merge_string_options({
+			'upstream':        spec.upstream,
 			'entry':           spec.entry
 			'app':             spec.app
 			'binary':          spec.binary
@@ -515,6 +516,7 @@ fn compile_v2_engine_options(spec V2EngineSpec) runtime_plan.PlanOptions {
 			'max_requests':           spec.max_requests
 		})
 		bools:        {
+			'preserve_host':      spec.preserve_host,
 			'autostart':          spec.autostart
 			'stream_dispatch':    spec.stream_dispatch
 			'websocket_dispatch': spec.websocket_dispatch
@@ -523,6 +525,7 @@ fn compile_v2_engine_options(spec V2EngineSpec) runtime_plan.PlanOptions {
 			'enable_network':     spec.enable_network
 		}
 		string_lists: {
+			'upgrade':           spec.upgrade.clone(),
 			'args':              spec.args.clone()
 			'extensions':        spec.extensions.clone()
 			'sockets':           spec.sockets.clone()
@@ -846,6 +849,11 @@ fn validate_engine_semantics(plan runtime_plan.RuntimePlan) ! {
 				}
 			}
 			'php-cgi' {}
+			'proxy' {
+				validate_proxy_target(engine.options.strings['upstream'], engine.options.string_lists['upgrade']) or {
+					return error('invalid proxy engine ${id}: ${err}')
+				}
+			}
 			'vjsx' {
 				if !plan.source.compatibility && engine.options.strings['entry'].trim_space() == '' {
 					return error('runtime_plan_engine_missing_entry:${id}')

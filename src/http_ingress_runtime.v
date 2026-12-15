@@ -39,10 +39,10 @@ fn HttpIngressRuntime.route(mut app App, mut ctx Context, method string, path st
 	if observe { ctx.set_custom_header('x-vhttpd-observation-id', observation_id) or {} }
 	if observe { ctx.observed_timing = &executor.HttpRequestTiming{} }
 	defer { if observe { app.complete_http_observation(ctx, started, observation_id) } }
-	if is_websocket_upgrade(ctx.req) {
-		return proxy_worker_websocket(mut app, mut ctx, req.method, req.target)
-	}
 	view := app.http_dispatch_view()
+	if !observe {
+		return HttpIngressRuntime.handle_on_view(mut app, mut ctx, method, req.target, '', view)
+	}
 	if result := app.protocols.try_route_http(mut app, mut ctx, req.method, req.target, view) {
 		return result
 	}
@@ -69,7 +69,7 @@ fn HttpIngressRuntime.handle(mut app App, mut ctx Context, method string, path s
 
 fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string, path string, body_on_head string, view HttpDispatchView) veb.Result {
 	start_ms := time.now().unix_milli()
-	if is_websocket_upgrade(ctx.req) {
+	if is_websocket_upgrade(ctx.req) && !view.matches_proxy(ctx, method, path) {
 		return proxy_worker_websocket(mut app, mut ctx, method, path)
 	}
 	apply_data_plane_scheme(mut ctx, view.scheme)
@@ -108,6 +108,9 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 	})
 	dispatch_plan := view.pipelines.http_dispatch_plan(matched_rule, path)
 	ctx.observed_pipeline = dispatch_plan.pipeline_id
+	if result := prepare_proxy_upload(mut ctx, dispatch_plan.rule, view.plan.engines[dispatch_plan.executor].kind == 'proxy') {
+		return result
+	}
 
 	if result := view.try_handle_http_dispatch_plan(mut app, mut ctx, dispatch_plan,
 		MatchedHttpPipelineRequest{
@@ -127,13 +130,25 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 
 	ingress_req := view.pipelines.http_ingress_request(method, path, dispatch_plan, body_on_head,
 		remote_addr, req_id, trace_id, start_ms)
+	mut engine_selection := view.engines.dispatch_selection(dispatch_plan.executor)
+	selected := engine_selection.state.logic_executor
+	if selected is executor.ProxyExecutor {
+		// Never fall back to a proxy or allow /dispatch to synthesize a proxy request.
+		if dispatch_plan.executor == '' || view.plan.engines[dispatch_plan.executor].kind != 'proxy'
+			|| path != ctx.req.url || method != ctx.req.method.str() {
+			return HttpIngressRuntime.no_logic_executor_response(mut app, mut ctx, method, path)
+		}
+		if ctx.req.header.contains(.upgrade) {
+			return proxy_upgrade(mut app, mut ctx, selected, view.pipelines.http_logic_dispatch_request(method,
+				path, dispatch_plan, ctx.req, ctx.ip(), trace_id, req_id))
+		}
+	}
 	if cached_hit := view.pipelines.http_response_cache_hit(mut app.transport.cache, dispatch_plan,
 		method, ctx.req) {
 		return HttpResponseRuntime.cache_hit(mut app, mut ctx, ingress_req, cached_hit)
 	}
 	has_executor := view.engines.has_http_logic_executor()
-	mut engine_selection := view.engines.dispatch_selection(dispatch_plan.executor)
-	if !has_executor {
+	if !has_executor && engine_selection.executor_kind() != 'proxy' {
 		return HttpIngressRuntime.no_logic_executor_response(mut app, mut ctx, method, path)
 	}
 
@@ -146,11 +161,34 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 		}
 	}
 	mut facade := app.as_facade()
+	peer := if engine_selection.executor_kind() == 'proxy' { ctx.ip() } else { remote_addr }
 	base_dispatch_req := view.pipelines.http_logic_dispatch_request(method, path, dispatch_plan, ctx.req,
-		remote_addr, trace_id, req_id)
-	dispatch_req := executor.HttpLogicDispatchRequest{...base_dispatch_req, timing:ctx.observed_timing}
+		peer, trace_id, req_id)
+	mut proxy_stream := ?&ProxyStream(none)
+	mut reader := ?&executor.ProxyResponse(none)
+	if selected is executor.ProxyExecutor {
+		stream := &ProxyStream{ ctx: ctx, rule: dispatch_plan.rule }
+		proxy_stream = stream
+		reader = executor.new_proxy_response(stream)
+	}
+	dispatch_req := executor.HttpLogicDispatchRequest{
+		...base_dispatch_req
+		timing:         ctx.observed_timing
+		proxy_response: reader
+	}
 	mut outcome := engine_selection.dispatch_http(mut facade, dispatch_req) or {
 		return HttpResponseRuntime.dispatch_error(mut app, mut ctx, ingress_req, err.msg())
+	}
+	if mut stream := proxy_stream {
+		if stream.conn != none {
+			stream.finish(outcome.response.status in 200 .. 300)
+			return veb.no_result()
+		}
+		if method == 'HEAD' {
+			if length := outcome.response.headers['content-length'] {
+				ctx.res.header.set(.content_length, length)
+			}
+		}
 	}
 	return HttpResponseRuntime.render(mut app, mut ctx, ingress_req, mut outcome, dispatch_plan, view.pipelines)
 }

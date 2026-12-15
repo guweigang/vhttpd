@@ -9,6 +9,7 @@ pub enum BuiltinLogicExecutorFactoryKind {
 	socket_worker
 	inproc_vjsx
 	php_cgi
+	proxy
 }
 
 pub struct LogicExecutorConfigSurface {
@@ -65,6 +66,18 @@ pub:
 
 pub fn builtin_executor_spec_all() []BuiltinLogicExecutorSpec {
 	return [
+		BuiltinLogicExecutorSpec{
+			kind:                'proxy'
+			provider:            'proxy'
+			logic_model:         .embedded
+			worker_backend_mode: .disabled
+			lifecycle:           LogicExecutorLifecycle{
+				...disabled_executor_lifecycle()
+				name_fn: fn () string { return 'proxy' }
+			}
+			factory:             .proxy
+			config_surface:      LogicExecutorConfigSurface{ section: 'proxy' }
+		},
 		BuiltinLogicExecutorSpec{
 			kind:                'none'
 			aliases:             ['noop', 'disabled']
@@ -267,6 +280,7 @@ pub fn (spec BuiltinLogicExecutorSpec) resolve_vjsx_runtime_config(args []string
 
 pub fn (spec BuiltinLogicExecutorSpec) build_executor(args []string, cfg config.VhttpdConfig, factory ExecutorFactory) !LogicExecutor {
 	match spec.factory {
+		.proxy { return new_proxy_executor(cfg.executor)! }
 		.noop {
 			return DisabledLogicExecutor{}
 		}

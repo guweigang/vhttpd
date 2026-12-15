@@ -622,7 +622,7 @@ fn validate_v2_config_keys(doc toml.Doc, root map[string]toml.Any) ! {
 		'max_requests', 'autostart', 'stream_dispatch', 'websocket_dispatch', 'enable_fs',
 		'enable_process', 'enable_network', 'socket', 'socket_prefix', 'sockets', 'signature_root',
 		'signature_include', 'signature_exclude', 'resources', 'capabilities', 'env', 'args',
-		'extensions', 'options'])!
+		'extensions', 'upstream', 'upgrade', 'preserve_host', 'options'])!
 	validate_named_specs(root, 'adapters', ['kind', 'engine', 'storage', 'document_root', 'index',
 		'root', 'base_url', 'timeout_ms', 'max_body_bytes', 'completed_pipeline', 'topic', 'provider',
 		'action', 'capability', 'runtime_driver', 'runtime_plugin', 'runtime_engine', 'options',

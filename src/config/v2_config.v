@@ -123,6 +123,9 @@ pub mut:
 
 pub struct V2EngineSpec {
 pub mut:
+	upstream string
+	upgrade []string
+	preserve_host bool @[toml: 'preserve_host']
 	kind                   string
 	entry                  string
 	app                    string

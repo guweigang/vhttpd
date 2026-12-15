@@ -22,6 +22,12 @@ pub fn LogicExecutorRuntimePlan.resolve_from_plan(args []string, legacy_cfg conf
 pub fn LogicExecutorRuntimePlan.resolve_engine_from_plan(legacy_cfg config.VhttpdConfig, engine runtime_plan.EnginePlan) !LogicExecutorRuntimePlan {
 	mut cfg := legacy_cfg
 	cfg.executor.kind = executor_kind_from_engine_plan(engine, legacy_cfg)
+	if engine.kind == 'proxy' {
+		cfg.executor.proxy_read_timeout_ms = engine.options.ints['read_timeout_ms']
+		cfg.executor.proxy_upstream = engine.options.strings['upstream']
+		cfg.executor.proxy_upgrade = engine.options.string_lists['upgrade'].clone()
+		cfg.executor.proxy_preserve_host = engine.options.bools['preserve_host']
+	}
 	cfg.worker = worker_config_from_engine_plan(engine, legacy_cfg.worker)
 	cfg.php = php_config_from_engine_plan(engine, legacy_cfg.php)
 	cfg.vjsx = vjsx_config_from_engine_plan(engine, legacy_cfg.vjsx)

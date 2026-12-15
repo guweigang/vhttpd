@@ -1,0 +1,35 @@
+version = 2
+
+[server]
+pid_file = "./headscale-proxy.pid"
+
+[observability]
+event_log = "./headscale-proxy.ndjson"
+
+[listeners.web]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 18443
+
+# Enable TLS with your public certificate before exposing the listener.
+# [listeners.web.tls]
+# enabled = true
+# cert = "/etc/vhttpd/fullchain.pem"
+# cert_key = "/etc/vhttpd/privkey.pem"
+
+[engines.headscale]
+kind = "proxy"
+upstream = "http://127.0.0.1:18080"
+preserve_host = true
+upgrade = ["tailscale-control-protocol", "websocket", "derp"]
+
+[adapters.headscale]
+kind = "http-handler"
+engine = "engine:headscale"
+
+[[pipelines]]
+id = "headscale"
+ingress = "listener:web"
+match.paths = ["*"]
+egress = "adapter:headscale"

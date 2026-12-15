@@ -405,6 +405,12 @@ fn route_response_cache_request_bypass_reason(rule RuntimeRouteRule, method stri
 		return 'method'
 	}
 	headers := transport.header_map_from_request(req)
+	if req.header.contains(.range) { return 'range' }
+	// A cached JSON representation must not satisfy an EventSource request.
+	if headers['last-event-id'] != '' || req.header.values(.accept).join(',').split(',').any(
+		it.all_before(';').trim_space().to_lower() == 'text/event-stream') {
+		return 'event_stream'
+	}
 	if headers['authorization'] != '' {
 		return 'authorization'
 	}

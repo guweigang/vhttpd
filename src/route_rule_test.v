@@ -292,6 +292,21 @@ fn test_route_response_cache_key_normalizes_target() {
 	assert route_response_cache_key('HEAD', 'posts') == 'HEAD:/posts'
 }
 
+fn test_route_response_cache_bypasses_range_requests() {
+	mut req := http.Request{}
+	req.header.set(.range, 'bytes=4-8')
+	assert route_response_cache_request_bypass_reason(RuntimeRouteRule{}, 'GET', req) == 'range'
+}
+
+fn test_route_response_cache_bypasses_event_stream_requests() {
+	mut req := http.Request{}
+	req.header.set(.accept, 'application/json, Text/Event-Stream; q=1')
+	assert route_response_cache_request_bypass_reason(RuntimeRouteRule{}, 'GET', req) == 'event_stream'
+	req.header.delete(.accept)
+	req.header.set_custom('Last-Event-ID', '123') or { panic(err) }
+	assert route_response_cache_request_bypass_reason(RuntimeRouteRule{}, 'GET', req) == 'event_stream'
+}
+
 fn test_route_response_cache_bypasses_authenticated_requests() {
 	rule := RuntimeRouteRule{}
 	mut anon := http.Request{}
