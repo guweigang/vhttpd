@@ -32,6 +32,10 @@ cert_key = "a.key"
 hosts = ["{DOMAIN_B}"]
 cert = "b.pem"
 cert_key = "b.key"
+[[listeners.https.tls.certificates]]
+hosts = ["*.example.test"]
+cert = "b.pem"
+cert_key = "b.key"
 [listeners.admin]
 host = "127.0.0.1"
 port = {admin}
@@ -95,6 +99,11 @@ export function http(ctx) {
             wait_port(admin, process, time.monotonic() + 10)
             fetch(https, DOMAIN_A, previous["a"], DOMAIN_A.encode())
             fetch(https, DOMAIN_B.upper(), previous["b"], DOMAIN_B.encode())
+            # Exact a.example.test above must beat the later wildcard.
+            with connect_tls(https, server_hostname="other.example.test") as wildcard:
+                assert fingerprint(wildcard) == previous["b"]
+            with connect_tls(https, server_hostname="two.other.example.test") as fallback:
+                assert fingerprint(fallback) == previous["a"]
             with connect_tls(https, server_hostname=None) as default:
                 assert fingerprint(default) == previous["a"]
             with connect_tls(https, server_hostname=DOMAIN_B) as established:

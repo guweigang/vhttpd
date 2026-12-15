@@ -42,9 +42,13 @@ def wait_certificate(port, hostname, previous=None):
     raise AssertionError(f"certificate not installed for {hostname}")
 
 
-def verify(binary, folder):
+def verify(binary, folder, dns_fixture=None):
     ca, challenge, https, admin = reserve_ports(4)
-    conf, state = acme_instance_config(folder, challenge, https, admin, ca, sni_hosts=(DOMAIN, SECOND))
+    dns = dns_fixture(folder, ca, https) if dns_fixture else None
+    if dns:
+        conf, state = dns.config, dns.state
+    else:
+        conf, state = acme_instance_config(folder, challenge, https, admin, ca, sni_hosts=(DOMAIN, SECOND))
     release_first = threading.Event()
     release_second = threading.Event()
     challenged = set()
@@ -53,6 +57,9 @@ def verify(binary, folder):
     subprocess.run([
         "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
         "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+        "-addext", "basicConstraints=critical,CA:TRUE",
+        "-addext", "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign,cRLSign",
+        "-addext", "subjectKeyIdentifier=hash",
         "-keyout", ca_key, "-out", ca_cert,
     ], check=True, capture_output=True)
     (folder/'index').touch()
@@ -71,11 +78,18 @@ default_md=sha256
 policy=policy
 copy_extensions=copy
 unique_subject=no
+x509_extensions=server
+[server]
+basicConstraints=critical,CA:FALSE
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+extendedKeyUsage=serverAuth
 [policy]
 commonName=optional
 ''')
     origin = f'https://localhost:{ca}'
     domains = {}
+    authorizations = {}
     account = None
 
     class Authority(http.server.BaseHTTPRequestHandler):
@@ -94,6 +108,8 @@ commonName=optional
             self.send()
 
         def do_GET(self):
+            if dns and self.path.startswith("/resolve?"):
+                return dns.resolve(self)
             if not release_first.wait(timeout=10):
                 self.send(status=503)
                 return
@@ -106,6 +122,8 @@ commonName=optional
         def do_POST(self):
             nonlocal account
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if dns and self.path == "/update":
+                return dns.update(self, body)
             protected = json.loads(dec(body["protected"]))
             assert protected["alg"] == "ES256" and protected["nonce"]
             assert protected["url"] == origin + self.path
@@ -118,14 +136,27 @@ commonName=optional
                 return
             assert protected["kid"] == origin + "/acct/1"
             if self.path == "/order":
-                domain = payload["identifiers"][0]["value"]
-                assert domain in (DOMAIN, SECOND)
-                if domain == SECOND and not release_second.wait(timeout=10):
+                identifiers = payload["identifiers"]
+                assert all(item["type"] == "dns" for item in identifiers)
+                names = tuple(item["value"] for item in identifiers)
+                if dns:
+                    assert names == dns.names
+                else:
+                    assert names in ((DOMAIN,), (SECOND,))
+                if names == (SECOND,) and not release_second.wait(timeout=10):
                     self.send(status=503)
                     return
                 number = len(domains) + 1
-                domains[number] = domain
-                self.send({"authorizations": [f"{origin}/auth/{number}"]},
+                domains[number] = names
+                auth_urls = []
+                for name in reversed(names):
+                    auth_id = len(authorizations) + 1
+                    authorizations[auth_id] = name
+                    auth_urls.append(f"{origin}/auth/{auth_id}")
+                    # A CA may reuse an unexpired apex authorization at renewal.
+                    if dns and number > 1 and not name.startswith("*."):
+                        challenged.add(auth_id)
+                self.send({"authorizations": auth_urls},
                           201, {"Location": f"{origin}/order/{number}"})
                 return
 
@@ -133,22 +164,29 @@ commonName=optional
             number = int(order)
             if kind == "auth":
                 self.send({
-                    "identifier": {"type": "dns", "value": domains[number]},
+                    "identifier": {"type": "dns", "value": authorizations[number].removeprefix("*.")},
+                    "wildcard": authorizations[number].startswith("*."),
                     "status": "valid" if number in challenged else "pending",
                     "challenges": [{
-                        "type": "http-01",
+                        "type": "dns-01" if dns else "http-01",
                         "token": f"token{number}",
                         "url": f"{origin}/challenge/{number}",
                     }],
                 })
             elif kind == "challenge":
-                self.check_challenge(number, account)
+                if dns:
+                    dns.validate(number, account)
+                    challenged.add(number)
+                    self.send()
+                else:
+                    self.check_challenge(number, account)
             elif kind == "order":
                 if number in certs:
                     self.send({"status": "valid", "certificate": f"{origin}/cert/{number}"})
                 else:
                     self.send({"status": "ready", "finalize": f"{origin}/finalize/{number}"})
             elif kind == "finalize":
+                assert set(authorizations) == challenged
                 self.issue(number, payload["csr"])
             elif kind == "cert":
                 self.send(certs[number])
@@ -159,7 +197,7 @@ commonName=optional
             connection = http.client.HTTPConnection("127.0.0.1", challenge, timeout=3)
             try:
                 connection.request("GET", f"/.well-known/acme-challenge/token{number}",
-                                   headers={"Host": domains[number]})
+                                   headers={"Host": authorizations[number]})
                 reply = connection.getresponse()
                 public_jwk = json.dumps(account_key, sort_keys=True, separators=(",", ":")).encode()
                 thumbprint = base64.urlsafe_b64encode(hashlib.sha256(public_jwk).digest()).rstrip(b"=")
@@ -177,7 +215,9 @@ commonName=optional
             subprocess.run(["openssl", "req", "-verify", "-inform", "DER", "-in", csr, "-out", pem],
                            check=True, capture_output=True)
             now = datetime.datetime.now(datetime.timezone.utc)
-            lifetime = 16 if domains[number] == DOMAIN else 26
+            # Renewed leaves must outlive the other host’s first renewal and restart.
+            renewed = any(domains[i] == domains[number] for i in certs)
+            lifetime = 90 if renewed else (13 if dns else 16 if domains[number] == (DOMAIN,) else 26)
 
             def date(seconds):
                 return (now + datetime.timedelta(seconds=seconds)).strftime("%y%m%d%H%M%SZ")
@@ -197,6 +237,9 @@ commonName=optional
     command = [binary, "--config", conf]
     env = dict(os.environ, SSL_CERT_FILE=str(ca_cert))
     try:
+        if dns:
+            release_first.set()
+            return dns.verify(command, folder, env, https, domains, certs)
         with running(command, folder, "app.log", env) as process:
             verify_pending(process, challenge, https, admin)
             release_first.set()
@@ -232,7 +275,7 @@ commonName=optional
                     b"event: tick\n", b"data: after\n", b"\n",
                 ]
             assert set(challenged) == set(certs)
-            assert list(domains.values()).count(DOMAIN) == list(domains.values()).count(SECOND) == 2
+            assert list(domains.values()).count((DOMAIN,)) == list(domains.values()).count((SECOND,)) == 2
         with running(command, folder, "restart.log", env):
             assert wait_certificate(https, DOMAIN) == second_a
             assert wait_certificate(https, SECOND) == second_b

@@ -268,6 +268,43 @@ fn string_map_option_or(options runtime_plan.PlanOptions, key string, fallback m
 
 const builtin_acme_source = $embed_file('@VMODROOT/src/builtin_vjsx/acme.mts')
 
+fn write_builtin_dns_modules(root string) ! {
+	path := os.join_path(root, 'vjsx-dns')
+	os.mkdir(path)!
+	os.mkdir(os.join_path(path, 'core'))!
+	os.mkdir(os.join_path(path, 'providers'))!
+	modules := {
+		'index.mts': $embed_file('@VMODROOT/vjsx-dns/index.mts').to_string()
+		'core/http.mts': $embed_file('@VMODROOT/vjsx-dns/core/http.mts').to_string()
+		'core/provider.mts': $embed_file('@VMODROOT/vjsx-dns/core/provider.mts').to_string()
+		'core/records.mts': $embed_file('@VMODROOT/vjsx-dns/core/records.mts').to_string()
+		'core/signing.mts': $embed_file('@VMODROOT/vjsx-dns/core/signing.mts').to_string()
+		'providers/acmedns.mts': $embed_file('@VMODROOT/vjsx-dns/providers/acmedns.mts').to_string()
+		'providers/aliyun.mts': $embed_file('@VMODROOT/vjsx-dns/providers/aliyun.mts').to_string()
+		'providers/cloudflare.mts': $embed_file('@VMODROOT/vjsx-dns/providers/cloudflare.mts').to_string()
+		'providers/route53.mts': $embed_file('@VMODROOT/vjsx-dns/providers/route53.mts').to_string()
+		'providers/tencentcloud.mts': $embed_file('@VMODROOT/vjsx-dns/providers/tencentcloud.mts').to_string()
+		'providers/aliesa.mts': $embed_file('@VMODROOT/vjsx-dns/providers/aliesa.mts').to_string()
+		'providers/huaweicloud.mts': $embed_file('@VMODROOT/vjsx-dns/providers/huaweicloud.mts').to_string()
+		'providers/volcengine.mts': $embed_file('@VMODROOT/vjsx-dns/providers/volcengine.mts').to_string()
+		'providers/baiducloud.mts': $embed_file('@VMODROOT/vjsx-dns/providers/baiducloud.mts').to_string()
+		'providers/rainyun.mts': $embed_file('@VMODROOT/vjsx-dns/providers/rainyun.mts').to_string()
+		'providers/westcn.mts': $embed_file('@VMODROOT/vjsx-dns/providers/westcn.mts').to_string()
+		'providers/godaddy.mts': $embed_file('@VMODROOT/vjsx-dns/providers/godaddy.mts').to_string()
+		'providers/namecheap.mts': $embed_file('@VMODROOT/vjsx-dns/providers/namecheap.mts').to_string()
+		'providers/namecom.mts': $embed_file('@VMODROOT/vjsx-dns/providers/namecom.mts').to_string()
+		'providers/namesilo.mts': $embed_file('@VMODROOT/vjsx-dns/providers/namesilo.mts').to_string()
+		'providers/porkbun.mts': $embed_file('@VMODROOT/vjsx-dns/providers/porkbun.mts').to_string()
+		'providers/vercel.mts': $embed_file('@VMODROOT/vjsx-dns/providers/vercel.mts').to_string()
+		'providers/spaceship.mts': $embed_file('@VMODROOT/vjsx-dns/providers/spaceship.mts').to_string()
+		'providers/dynadot.mts': $embed_file('@VMODROOT/vjsx-dns/providers/dynadot.mts').to_string()
+		'providers/ovh.mts': $embed_file('@VMODROOT/vjsx-dns/providers/ovh.mts').to_string()
+	}
+	for name, source in modules {
+		os.write_file(os.join_path(path, name), source)!
+	}
+}
+
 fn resolve_builtin_acme(input config.VhttpdConfig, engine runtime_plan.EnginePlan) !LogicExecutorRuntimePlan {
 	if engine.kind != 'vjsx' { return error('builtin:acme requires a vjsx engine') }
 	mut cfg := input
@@ -286,6 +323,7 @@ fn resolve_builtin_acme(input config.VhttpdConfig, engine runtime_plan.EnginePla
 	cfg.vjsx.enable_network = true
 	cfg.vjsx.enable_process = false
 	options := json.encode(engine.options.strings, escape_unicode: true)
+	write_builtin_dns_modules(directory.path)!
 	os.write_file(cfg.vjsx.app_entry, builtin_acme_source.to_string())!
 	os.write_file(os.join_path(directory.path, 'acme-config.mjs'), 'export default ${options};\n')!
 	plan := LogicExecutorRuntimePlan.resolve([]string{}, cfg, [], false, false, false, '',

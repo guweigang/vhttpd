@@ -11,8 +11,9 @@ pub:
 
 pub struct TlsManagedTarget {
 pub:
-	cert string
-	key  string
+	cert  string
+	key   string
+	hosts []string
 }
 
 pub fn (e InProcVjsxExecutor) set_tls_management(manage fn (TlsManagementRequest) !string) {

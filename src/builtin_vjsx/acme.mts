@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { resolve, dirname } from "node:path";
 
+import { createDNS, fromRuntime } from "./vjsx-dns/index.mts";
 import appConfig from "./acme-config.mjs";
 const acmeText = (value) => new TextEncoder().encode(value);
 const acmeBytes = (value) => Uint8Array.from(value.match(/../g), (byte) => parseInt(byte, 16));
@@ -38,9 +39,9 @@ function acmeDerInt(value) {
   return acmeDer(0x02, bytes[0] & 128 ? acmeJoin(Uint8Array.of(0), bytes) : bytes);
 }
 
-async function acmeCsr(domain, keys, spki) {
-  const subject = acmeSeq(acmeDer(0x31, acmeSeq(acmeOid("550403"), acmeDer(0x0c, acmeText(domain)))));
-  const san = acmeSeq(acmeOid("551d11"), acmeDer(0x04, acmeSeq(acmeDer(0x82, acmeText(domain)))));
+async function acmeCsr(domains, keys, spki) {
+  const subject = acmeSeq(acmeDer(0x31, acmeSeq(acmeOid("550403"), acmeDer(0x0c, acmeText(domains[0])))));
+  const san = acmeSeq(acmeOid("551d11"), acmeDer(0x04, acmeSeq(...domains.map(domain => acmeDer(0x82, acmeText(domain))))));
   const attributes = acmeDer(0xa0, acmeSeq(acmeOid("2a864886f70d01090e"), acmeDer(0x31, acmeSeq(san))));
   const request = acmeSeq(acmeDer(0x02, Uint8Array.of(0)), subject, spki, attributes);
   const signature = new Uint8Array(await crypto.subtle.sign(acmeSigning, keys.privateKey, request));
@@ -92,7 +93,7 @@ function acmeTime(item) {
   return date.getTime() / 1000;
 }
 
-const acmeCertificateInfo = (pem, domain, expectedSpki) => {
+const acmeCertificateInfo = (pem, domains, expectedSpki) => {
   const leaf = pem.match(/-----BEGIN CERTIFICATE-----([\s\S]+?)-----END CERTIFICATE-----/);
   if (!leaf) throw new Error("certificate chain does not contain a leaf");
   const certificate = acmeItems(Buffer.from(leaf[1].replace(/\s/g, ""), "base64"));
@@ -106,13 +107,15 @@ const acmeCertificateInfo = (pem, domain, expectedSpki) => {
     (extension) => acmeB64(extension[0].body) === "VR0R",
   );
   const names = san ? acmeItems(acmeItems(san[san.length - 1].body)[0].body) : [];
-  if (!names.some((name) => name.tag === 0x82 && new TextDecoder().decode(name.body).toLowerCase() === domain)) {
-    throw new Error("certificate SAN does not include the configured domain");
+  const sans = new Set(names.filter(item => item.tag === 0x82)
+    .map(item => new TextDecoder().decode(item.body).toLowerCase()));
+  for (const domain of domains) {
+    if (!sans.has(domain)) throw new Error("certificate SAN missing " + domain);
   }
   return { not_before: acmeTime(validity[0]), not_after: acmeTime(validity[1]) };
 };
 
-async function acmeIssue(options, savedAccount, { request, saveAccount, challengeValue }) {
+async function acmeIssue(options, savedAccount, { request, saveAccount, challengeValue, dnsChallenge }) {
   const expect = (response, step) => {
     if (response.status >= 200 && response.status < 300) return response;
     let problem = "";
@@ -175,34 +178,57 @@ async function acmeIssue(options, savedAccount, { request, saveAccount, challeng
     saveAccount(JSON.stringify(account));
   }
   const orderReply = await post(directory.newOrder, {
-    identifiers: [{ type: "dns", value: options.domain }],
+    identifiers: options.domains.map(value => ({ type: "dns", value })),
   }, "new order");
   const order = JSON.parse(orderReply.body);
+  if (!Array.isArray(order.authorizations) || order.authorizations.length !== options.domains.length) {
+    throw new Error("expected one ACME authorization per identifier");
+  }
+  // Both authorizations use the same base name. The wildcard flag distinguishes
+  // them, and the CA may return them in either order or reuse a valid one.
+  const remaining = new Set(options.domains);
+  const pending = [];
   for (const url of order.authorizations) {
     const authorization = JSON.parse((await post(url, null, "authorization")).body);
-    if (authorization.identifier?.type !== "dns" || authorization.identifier.value !== options.domain || authorization.wildcard) {
-      throw new Error("unexpected ACME authorization identifier");
+    const identifier = authorization.identifier?.value;
+    const wildcard = authorization.wildcard ?? false;
+    if (authorization.identifier?.type !== "dns" || typeof identifier !== "string" ||
+        identifier.includes("*") || typeof wildcard !== "boolean" ||
+        !remaining.delete(wildcard ? "*." + identifier : identifier)) {
+      throw new Error("unexpected or duplicate ACME authorization identifier");
     }
     if (authorization.status === "valid") continue;
-    const challenge = authorization.challenges.find((item) => item.type === "http-01");
-    if (!challenge || !/^[A-Za-z0-9_-]{1,256}$/.test(challenge.token)) throw new Error("no usable HTTP-01 challenge");
-    const thumbprint = acmeUrl64(await crypto.subtle.digest("SHA-256", acmeText(JSON.stringify(jwk))));
-    challengeValue(challenge.token, challenge.token + "." + thumbprint);
-    try {
-      await post(challenge.url, {}, "HTTP-01");
+    if (authorization.status !== "pending") throw new Error("ACME authorization is not pending");
+    const challenge = authorization.challenges.find((item) => item.type === challengeType);
+    if (!challenge || typeof challenge.token !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(challenge.token)) {
+      throw new Error("no usable " + challengeType + " challenge");
+    }
+    pending.push({url, identifier, challenge});
+  }
+  // Complete challenges serially so each TXT value has its own cleanup lifetime.
+  const thumbprint = acmeUrl64(await crypto.subtle.digest("SHA-256", acmeText(JSON.stringify(jwk))));
+  for (const {url, identifier, challenge} of pending) {
+    const keyAuthorization = challenge.token + "." + thumbprint;
+    const validate = async () => {
+      await post(challenge.url, {}, challengeType);
       await poll(url, "authorization", (status) => status === "valid");
-    } finally {
-      challengeValue("", "");
+    };
+    if (challengeType === "dns-01") {
+      const value = acmeUrl64(await crypto.subtle.digest("SHA-256", acmeText(keyAuthorization)));
+      await dnsChallenge("_acme-challenge." + identifier, value, validate);
+    } else {
+      challengeValue(challenge.token, keyAuthorization);
+      try { await validate(); } finally { challengeValue("", ""); }
     }
   }
   const ready = await poll(orderReply.location, "order readiness", (status) => status === "ready");
   const tlsKeys = await crypto.subtle.generateKey(acmeCurve, true, ["sign", "verify"]);
   const spki = new Uint8Array(await crypto.subtle.exportKey("spki", tlsKeys.publicKey));
-  const csr = await acmeCsr(options.domain, tlsKeys, spki);
+  const csr = await acmeCsr(options.domains, tlsKeys, spki);
   await post(ready.finalize, { csr }, "finalize");
   const valid = await poll(orderReply.location, "certificate issuance", (status) => status === "valid");
   const chain = (await post(valid.certificate, null, "download certificate")).body;
-  const dates = acmeCertificateInfo(chain, options.domain, acmeB64(spki));
+  const dates = acmeCertificateInfo(chain, options.domains, acmeB64(spki));
   if (dates.not_after <= Date.now() / 1000 || dates.not_after <= dates.not_before) {
     throw new Error("issued certificate has invalid expiry");
   }
@@ -220,41 +246,63 @@ const directory = appConfig.directory || "https://acme-staging-v02.api.letsencry
 const interval = Number(appConfig.interval_seconds || 5);
 const renewBefore = Number(appConfig.renew_before_seconds || 30 * 86400);
 
+const challengeType = appConfig.challenge || "http-01";
+const dnsMode = challengeType === "dns-01";
+const propagationSeconds = Number(appConfig.dns_propagation_timeout_seconds || 120);
+
 function settings(runtime) {
-  if (!runtime.moduleRoot || !appConfig.state_dir || !appConfig.listener || !appConfig.http_origin ||
+  if (!runtime.moduleRoot || !appConfig.state_dir || !appConfig.listener ||
+      (!dnsMode && (challengeType !== "http-01" || !appConfig.http_origin)) ||
+      (dnsMode && (!appConfig.dns_provider || !appConfig.dns_credentials_file ||
+        !Number.isSafeInteger(propagationSeconds) || propagationSeconds < 1 || propagationSeconds > 900)) ||
       !Number.isSafeInteger(interval) || interval < 1 ||
       !Number.isSafeInteger(renewBefore) || renewBefore < 1) {
     throw new Error("invalid ACME application settings");
   }
-  const readiness = new URL(appConfig.http_origin);
+  const readiness = dnsMode ? null : new URL(appConfig.http_origin);
+  const resolver = dnsMode ? new URL(appConfig.dns_resolver_url || "https://cloudflare-dns.com/dns-query") : null;
   const ca = new URL(directory);
-  if (readiness.protocol !== "http:" || readiness.username || readiness.password ||
+  if ((readiness && (readiness.protocol !== "http:" || readiness.username || readiness.password)) ||
+      (resolver && (resolver.protocol !== "https:" || resolver.username || resolver.password || resolver.search || resolver.hash)) ||
       ca.username || ca.password || (ca.protocol !== "https:" &&
       !(ca.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(ca.hostname)))) {
-    throw new Error("invalid ACME directory or HTTP listener origin");
+    throw new Error("invalid ACME directory, DNS resolver or HTTP listener origin");
   }
   const state = resolve(runtime.moduleRoot, appConfig.state_dir);
   const configured = runtime.tls.targets(appConfig.listener);
-  const named = Object.keys(configured).length > 0;
-  const targets = named
-    ? Object.entries(configured).map(([domain, files]) => {
-      if (files.cert !== files.key) throw new Error("ACME targets require one combined PEM per domain");
-      return { domain, bundle: files.cert, hostname: domain };
-    })
-    : [{ domain: (appConfig.domain || "").toLowerCase(), bundle: resolve(state, "tls.pem"), hostname: "" }];
+  const targets = [];
+  for (const [hostname, files] of Object.entries(configured)) {
+    if (files.cert !== files.key) throw new Error("ACME requires a combined PEM per certificate");
+    const domains = files.hosts || [hostname];
+    if (domains[0] !== hostname) continue;
+    if (domains.length > 1 && !dnsMode) throw new Error("combined ACME certificates require dns-01");
+    targets.push({domains, bundle: files.cert, hostname});
+  }
+  if (!Object.keys(configured).length) {
+    targets.push({domains: [(appConfig.domain || "").toLowerCase()], bundle: resolve(state, "tls.pem"), hostname: ""});
+  }
   const bundles = new Set();
   const account = resolve(state, "account.json");
+  const credentials = dnsMode ? resolve(runtime.moduleRoot, appConfig.dns_credentials_file) : "";
+  const pending = resolve(state, "dns-cleanup.json");
+  if (credentials === account || credentials === pending) throw new Error("DNS credentials conflict with ACME state");
   for (const target of targets) {
-    if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(target.domain)) {
-      throw new Error("invalid ACME domain: " + target.domain);
+    for (const domain of target.domains) {
+      const wildcard = domain.startsWith("*.");
+      if (wildcard && !dnsMode) throw new Error("wildcard certificates require dns-01");
+      const base = wildcard ? domain.slice(2) : domain;
+      if (domain.length > 253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(base)) {
+        throw new Error("invalid ACME domain: " + domain);
+      }
     }
     target.bundle = resolve(target.bundle);
-    if (bundles.has(target.bundle) || target.bundle === account) {
-      throw new Error("each ACME domain needs its own PEM file");
+    if (bundles.has(target.bundle) || target.bundle === account || target.bundle === credentials || (dnsMode && target.bundle === pending)) {
+      throw new Error("each ACME certificate block needs its own PEM file");
     }
     bundles.add(target.bundle);
   }
-  return { readiness: readiness.origin + readyPath, ca: ca.origin, state, account, targets };
+  return { readiness: readiness ? readiness.origin + readyPath : "", ca: ca.origin, state, account, targets,
+    resolver: resolver?.href, credentials, pending };
 }
 
 async function checkPrivateDirectory(path: string) {
@@ -293,6 +341,60 @@ async function readPrivate(path: string) {
   return fs.readFileSync(path, "utf8");
 }
 
+async function dnsProvider(runtime, opts) {
+  const raw = await readPrivate(opts.credentials);
+  let config;
+  try { config = JSON.parse(raw); } catch { throw new Error("missing or invalid DNS credentials file"); }
+  return createDNS({...config, provider: appConfig.dns_provider}, fromRuntime(runtime));
+}
+
+async function waitForTxt(runtime, resolver, name, value) {
+  const url = resolver + "?name=" + encodeURIComponent(name) + "&type=TXT";
+  const deadline = Date.now() + propagationSeconds * 1000;
+  while (Date.now() < deadline) {
+    const reply = await runtime.httpFetch({url, redirect: "manual", timeoutMs: Math.min(5000, deadline - Date.now()),
+      headers: {accept: "application/dns-json", "cache-control": "no-cache"}});
+    if (reply?.ok && reply.status === 200) {
+      let result;
+      try { result = JSON.parse(reply.body); } catch { throw new Error("invalid DNS resolver response"); }
+      // A delegated CNAME may return a different owner. Follow only aliases for this query.
+      const answers = result.Answer || [];
+      const normalized = (s) => String(s).toLowerCase().replace(/\.$/, "");
+      let owner = name;
+      for (let i = 0; result.Status === 0 && i < 10; i++) {
+        if (answers.some(r => r.type === 16 && normalized(r.name) === owner &&
+            (r.data === value || r.data === JSON.stringify(value)))) return;
+        const alias = answers.find(r => r.type === 5 && normalized(r.name) === owner);
+        if (!alias) break;
+        owner = normalized(alias.data);
+      }
+    }
+    if (Date.now() < deadline) await sleep(Math.min(2000, deadline - Date.now()));
+  }
+  throw new Error("DNS-01 propagation timed out for " + name);
+}
+
+async function cleanupDns(dns, path, handle) {
+  await dns.cleanup(handle);
+  if (fs.existsSync(path)) fs.rmSync(path);
+}
+
+async function validateDns(runtime, opts, dns, name, value, validate) {
+  if (fs.existsSync(opts.pending)) throw new Error("previous DNS cleanup still pending");
+  const handle = await dns.present(name, value);
+  const owned = handle.created && handle.lifecycle !== "rolling";
+  try {
+    if (owned) privateWrite(opts.pending, JSON.stringify(handle));
+    await waitForTxt(runtime, opts.resolver, name, value);
+    await validate();
+  } finally {
+    if (owned) {
+      try { await cleanupDns(dns, opts.pending, handle); }
+      catch (error) { runtime.error("[acme] DNS cleanup pending", name, String(error)); }
+    }
+  }
+}
+
 export function app_startup(runtime) {
   settings(runtime);
   runtime.schedule("renew", interval, "renew");
@@ -311,14 +413,15 @@ export function http(ctx) {
   return ctx.text(key.value, 200);
 }
 
-async function renewDomain(runtime, opts, {domain, bundle, hostname}) {
+async function renewCertificate(runtime, opts, {domains, bundle, hostname}) {
+  const domain = domains.join(",");
   const store = runtime.sessionStore("acme:" + domain);
   if (Date.now() < store.get("retry_at", 0)) return;
   try {
     await checkPrivateDirectory(dirname(bundle));
     const previous = await readPrivate(bundle);
     let dates;
-    try { if (previous) dates = acmeCertificateInfo(previous, domain, ""); } catch {}
+    try { if (previous) dates = acmeCertificateInfo(previous, domains, ""); } catch {}
     const now = Date.now() / 1000;
     if (dates && dates.not_before <= now && now < dates.not_after) {
       if (!store.get("activated", false)) {
@@ -327,11 +430,17 @@ async function renewDomain(runtime, opts, {domain, bundle, hostname}) {
           store.set("activated", true);
         } catch (error) {
           runtime.error("[acme] could not activate saved certificate", String(error));
+          // DNS jobs can start before the HTTPS listener finishes warming up.
+          // Retry the binding on the next tick instead of placing another order.
+          if (String(error).includes("tls_listener_activation_timeout")) return;
         }
       }
       const window = Math.min(renewBefore, (dates.not_after - dates.not_before) / 3);
       if (store.get("activated", false) && now < dates.not_after - window) return;
     }
+    // A stale handle must not block activation of a saved certificate above.
+    if (dnsMode && fs.existsSync(opts.pending)) return;
+    const dns = dnsMode ? await dnsProvider(runtime, opts) : null;
     const request = async (method, url, body = "") => {
       if (new URL(url).origin !== opts.ca) throw new Error("ACME request left the configured directory origin");
       const result = await runtime.httpFetch({
@@ -342,8 +451,9 @@ async function renewDomain(runtime, opts, {domain, bundle, hostname}) {
       return {status: result.status, body: result.body, nonce: result.headers["replay-nonce"],
         location: result.headers.location, retry_after: result.headers["retry-after"] || ""};
     };
-    const issued = await acmeIssue({directory, domain, email: appConfig.email}, await readPrivate(opts.account), {
+    const issued = await acmeIssue({directory, domains, email: appConfig.email}, await readPrivate(opts.account), {
       request,
+      dnsChallenge: (name, value, validate) => validateDns(runtime, opts, dns, name, value, validate),
       saveAccount: text => privateWrite(opts.account, text),
       challengeValue(token, value) {
         if (token) store.set("challenge", {token, value}, {ttlMs: 120000});
@@ -378,10 +488,20 @@ async function renewDomain(runtime, opts, {domain, bundle, hostname}) {
 export const jobs = {
   async renew(runtime) {
     const opts = settings(runtime);
-    const ready = await runtime.httpFetch({url: opts.readiness, redirect: "manual", timeoutMs: 2000});
-    if (ready?.status !== 200 || ready.body !== "ready") return;
+    if (opts.readiness) {
+      const ready = await runtime.httpFetch({url: opts.readiness, redirect: "manual", timeoutMs: 2000});
+      if (ready?.status !== 200 || ready.body !== "ready") return;
+    }
     await checkPrivateDirectory(opts.state);
-    // Share one account and leave a vjsx lane available for HTTP-01 callbacks.
-    for (const target of opts.targets) await renewDomain(runtime, opts, target);
+    // The scheduler serializes this job. Never overwrite a previous cleanup handle.
+    if (dnsMode && fs.existsSync(opts.pending)) {
+      try {
+        const handle = JSON.parse(await readPrivate(opts.pending));
+        await cleanupDns(await dnsProvider(runtime, opts), opts.pending, handle);
+      } catch {
+        runtime.error("[acme] DNS cleanup still pending, check credentials and dns-cleanup.json");
+      }
+    }
+    for (const target of opts.targets) await renewCertificate(runtime, opts, target);
   }
 };

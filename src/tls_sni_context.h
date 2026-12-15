@@ -30,8 +30,20 @@ static int vhttpd_sni_select(SSL *ssl, int *alert, void *owner) {
 	const char *host = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
 	struct vhttpd_sni_certificate *entry = SSL_CTX_get_ex_data(ctx, vhttpd_sni_index);
 	if (host == NULL) return SSL_TLSEXT_ERR_NOACK;
+	const char *dot = strchr(host, '.');
+	struct vhttpd_sni_certificate *wildcard = NULL;
 	for (; entry != NULL; entry = entry->next) {
-		if (OPENSSL_strcasecmp(host, entry->host) != 0) continue;
+		if (entry->host[0] != '*') {
+			if (OPENSSL_strcasecmp(host, entry->host) == 0) break;
+		} else if (dot != NULL && dot != host && dot - host <= 63 &&
+				host[0] != '-' && dot[-1] != '-' &&
+				strspn(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") == (size_t)(dot - host) &&
+				OPENSSL_strcasecmp(dot, entry->host + 1) == 0) {
+			wildcard = entry;
+		}
+	}
+	if (entry == NULL) entry = wildcard;
+	if (entry != NULL) {
 		STACK_OF(X509) *chain = NULL;
 		SSL_CTX_get0_chain_certs(entry->credentials, &chain);
 		if (SSL_use_cert_and_key(ssl, SSL_CTX_get0_certificate(entry->credentials),

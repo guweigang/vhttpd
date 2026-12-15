@@ -1,0 +1,55 @@
+# Replace example.com before starting. Relative paths are based on this config.
+# Create acme-state (0700) and secrets/cloudflare.json (0600) outside the web root.
+# Credentials JSON fields: zone, zoneId, token. Never commit the credentials.
+version = 2
+
+[server]
+pid_file = "./acme-state/vhttpd.pid"
+
+[observability]
+event_log = "./acme-state/events.ndjson"
+
+[listeners.https]
+protocol = "http"
+transport = "tcp"
+host = "0.0.0.0"
+port = 443
+
+[listeners.https.tls]
+activation = "when_certificate_ready"
+managed_by = "acme"
+
+[[listeners.https.tls.certificates]]
+# One certificate with two SANs. Use separate blocks and files for independent orders.
+hosts = ["example.com", "*.example.com"]
+cert = "./acme-state/wildcard.pem"
+cert_key = "./acme-state/wildcard.pem"
+
+[engines.acme]
+kind = "vjsx"
+entry = "builtin:acme"
+module_root = "."
+
+[engines.acme.options]
+directory = "https://acme-staging-v02.api.letsencrypt.org/directory"
+state_dir = "acme-state"
+listener = "https"
+challenge = "dns-01"
+dns_provider = "cloudflare"
+dns_credentials_file = "./secrets/cloudflare.json"
+dns_resolver_url = "https://cloudflare-dns.com/dns-query"
+dns_propagation_timeout_seconds = "120"
+
+[engines.site]
+kind = "vjsx"
+entry = "../vjsx/hello-handler.mts"
+
+[adapters.site]
+kind = "http-handler"
+engine = "engine:site"
+
+[[pipelines]]
+id = "site"
+ingress = "listener:https"
+match.paths = ["*"]
+egress = "adapter:site"

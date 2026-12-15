@@ -32,20 +32,23 @@ fn configure_managed_tls(bindings []RuntimeShutdownBinding) ! {
 		}
 		mut app := binding.app
 		mut names := map[string]executor.TlsManagedTarget{}
+		mut published := map[string]ManagedTlsCredentials{}
 		if listener := cfg.plan.listeners[cfg.plan_listener_id] {
 			for certificate in listener.tls.certificates {
-				for host in certificate.hosts {
-					names[host.to_lower()] = executor.TlsManagedTarget{
-						cert: certificate.cert
-						key:  certificate.cert_key
-					}
+				files := executor.TlsManagedTarget{
+					cert:  certificate.cert
+					key:   certificate.cert_key
+					hosts: certificate.hosts.map(it.to_lower())
+				}
+				for host in files.hosts {
+					names[host] = files
+				}
+				// Publish an existing bundle only if it covers the whole SNI group.
+				pair := read_managed_tls_credentials(files) or { continue }
+				for host in files.hosts {
+					published[host] = pair
 				}
 			}
-		}
-		mut published := map[string]ManagedTlsCredentials{}
-		for host, files in names {
-			pair := read_managed_tls_credentials(host, files) or { continue }
-			published[host] = pair
 		}
 		target := &ManagedTlsListener{ config: cfg, named: names, published: published }
 		targets[cfg.plan_listener_id] = target
@@ -92,10 +95,13 @@ fn configure_managed_tls(bindings []RuntimeShutdownBinding) ! {
 	}
 }
 
-fn read_managed_tls_credentials(host string, files executor.TlsManagedTarget) !ManagedTlsCredentials {
+fn read_managed_tls_credentials(files executor.TlsManagedTarget) !ManagedTlsCredentials {
 	cert := os.read_file(files.cert)!
 	key := if files.key == files.cert { cert } else { os.read_file(files.key)! }
-	return managed_tls_credentials(host, cert, key)
+	for host in files.hosts {
+		managed_tls_credentials(host, cert, key)!
+	}
+	return ManagedTlsCredentials{cert: cert, key: key}
 }
 
 fn (mut target ManagedTlsListener) activate(hostname string) ! {
@@ -108,19 +114,16 @@ fn (mut target ManagedTlsListener) activate(hostname string) ! {
 	}
 	host := hostname.to_lower()
 	files := target.named[host] or { return error('tls_activation_unknown_hostname') }
-	pair := read_managed_tls_credentials(host, files)!
+	pair := read_managed_tls_credentials(files)!
 	target.mu.@lock()
-	previous := target.published[host]
-	replacing := host in target.published
-	target.published[host] = pair
+	previous := target.published.clone()
+	for name in files.hosts {
+		target.published[name] = pair
+	}
 	target.mu.unlock()
 	target.activate_prepared() or {
 		target.mu.@lock()
-		if replacing {
-			target.published[host] = previous
-		} else {
-			target.published.delete(host)
-		}
+		target.published = previous.clone()
 		target.mu.unlock()
 		return err
 	}

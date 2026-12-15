@@ -58,6 +58,16 @@ fn build_additional_engine_workers_with_diagnostics_from_plan(cfg config.VhttpdC
 				diagnostics)
 		}
 	}
+	// DNS-01 owns the TLS listener without an HTTP challenge route.
+	if listener := plan.listeners[listener_id] {
+		if owner := plan.engines[listener.tls.managed_by] {
+			if owner.options.strings['entry'] == 'builtin:acme'
+				&& owner.options.strings['challenge'] == 'dns-01' {
+				add_worker_for_target(engine_cfg, executor_plan, targets.from_engine('vjsx', owner),
+					build_cfg, mut add_workers, mut diagnostics)
+			}
+		}
+	}
 	for target in targets.for_event_pipelines() {
 		add_worker_for_target(engine_cfg, executor_plan, target, build_cfg, mut add_workers, mut
 			diagnostics)

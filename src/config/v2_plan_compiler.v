@@ -310,9 +310,10 @@ fn validate_v2_sni_names(listener string, certificates []V2TlsCertificateSpec) !
 		}
 		for raw in certificate.hosts {
 			host := raw.to_lower()
-			if host.len == 0 || host.len > 253
-				|| !host.bytes().all(it.is_alnum() || it == `-` || it == `.`)
-				|| host.split('.').any(it == '' || it.len > 63 || it.starts_with('-') || it.ends_with('-')) {
+			suffix := if host.starts_with('*.') { host[2..] } else { host }
+			if host.len == 0 || host.len > 253 || (suffix != host && !suffix.contains('.'))
+				|| !suffix.bytes().all(it.is_alnum() || it == `-` || it == `.`)
+				|| suffix.split('.').any(it == '' || it.len > 63 || it.starts_with('-') || it.ends_with('-')) {
 				return error('invalid_sni_name:${listener}:${raw}')
 			}
 			if host in configured {
