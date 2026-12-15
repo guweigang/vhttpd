@@ -21,6 +21,11 @@ enum WorkspacePage {
 }
 
 fn (app &Workshop) workspace_data() host.RuntimeWorkspace {
+	$if workbench_log_regression ? {
+		if app.workspace_page == .logs && os.getenv('VHTTPD_WORKBENCH_LOG_REGRESSION') != '' {
+			return workbench_log_fixture(app.selected)
+		}
+	}
 	return if app.environment_id == '' {
 		app.snapshot.workspace
 	} else {

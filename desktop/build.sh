@@ -45,7 +45,6 @@ else
   export VHTTPD_PACKAGE_RUNTIME="$build_dir/vhttpd"
 fi
 python3 "$root/scripts/ci/verify_gc_runtime.py" "$VHTTPD_PACKAGE_RUNTIME"
-unset VHTTPD_GC_PROBE_LIBRARY_PATH
 app="$build_dir/vhttpd-workbench.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$root/desktop/assets/vhttpd-macos.icns" "$app/Contents/Resources/vhttpd-macos.icns"
@@ -58,8 +57,21 @@ if [[ -z "${VJS_QUICKJS_PATH:-}" ]]; then
   vjsx_source="${VJSX_DIR:-$HOME/.vmodules/vjsx}"
   export VJS_QUICKJS_PATH="$(VJS_QUICKJS_WORK_ROOT="$root" "$vjsx_source/scripts/ensure-quickjs.sh")"
 fi
-v -prod -nocache -gc boehm -cc "$build_dir/clang-compatible" -d build_quickjs -d "vhttpd_desktop_version=$version" -d "vhttpd_desktop_release_date=$release_date" -d use_bundled_libgc -w -enable-globals -path "$root/desktop|$root/src|$build_dir/modules|$(dirname "$VJSX_DIR")|$root/.deps|@vlib|@vmodules" \
-  -o "$build_dir/vhttpd-workbench" "$root/desktop"
+build_workbench() {
+  local executable="$1"
+  shift
+  v -prod -nocache -gc boehm -cc "$build_dir/clang-compatible" -d build_quickjs \
+    -d "vhttpd_desktop_version=$version" -d "vhttpd_desktop_release_date=$release_date" \
+    -d use_bundled_libgc -w -enable-globals \
+    -path "$root/desktop|$root/src|$build_dir/modules|$(dirname "$VJSX_DIR")|$root/.deps|@vlib|@vmodules" \
+    "$@" -o "$executable" "$root/desktop"
+}
+build_workbench "$build_dir/vhttpd-workbench"
+if [[ -n "${VHTTPD_LOG_REGRESSION_OUTPUT:-}" ]]; then
+  build_workbench "$app/Contents/MacOS/vhttpd-workbench" -d workbench_log_regression
+  DYLD_LIBRARY_PATH="$VHTTPD_GC_PROBE_LIBRARY_PATH" \
+    python3 "$root/desktop/ci/verify_log_resources.py" "$app/Contents/MacOS/vhttpd-workbench" "$VHTTPD_LOG_REGRESSION_OUTPUT"
+fi
 # Replace the directory entry atomically; never truncate the executable that
 # a running workbench has mapped into memory.
 mv -f "$build_dir/vhttpd-workbench" "$app/Contents/MacOS/vhttpd-workbench"

@@ -83,7 +83,15 @@ jobs:
       - name: Verify embedded Desktop version and package override
         run: python3 -m unittest discover -s desktop/ci -p 'test_desktop_version.py'
       - name: Build and verify the complete app
+        env:
+          VHTTPD_LOG_REGRESSION_OUTPUT: ${{ runner.temp }}/workbench-log-regression
         run: bash desktop/build.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: workbench-macos-log-regression
+          path: ${{ runner.temp }}/workbench-log-regression/workbench.log
+          if-no-files-found: ignore
       - name: Verify Mac window constraints during background startup
         shell: bash
         run: |

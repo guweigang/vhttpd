@@ -241,9 +241,25 @@ jobs:
             ./desktop/ci/verify_windows_lifecycle.ps1 -DesktopProcessId $process.Id
           } finally { if (!$process.HasExited) { Stop-Process -Id $process.Id -Force } }
 
+      - name: Verify native log scrolling and idle resources
+        id: logs
+        if: ${{ !cancelled() && steps.desktop.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $output = "$PWD/desktop/ci/results/windows-build"
+          $path = "$PWD/desktop|$PWD/src|$env:WORKBENCH_WINDOWS_MODULES|$env:WORKBENCH_WINDOWS_SDK_PARENT|$PWD/.deps|@vlib|@vmodules"
+          $sdkCompatibility = '/FI"' + "$PWD/desktop/ci/msvc_sdk_compat.h" + '"'
+          $probe = "$output/workbench-log-regression.exe"
+          & v -prod -cc msvc -gc boehm -cflags $sdkCompatibility -subsystem console -d link_quickjs -d use_openssl -d workbench_log_regression -w -enable-globals -path $path -o $probe desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Native log regression build failed' }
+          & editbin /SUBSYSTEM:WINDOWS $probe
+          if ($LASTEXITCODE -ne 0) { throw 'Native log regression subsystem selection failed' }
+          python desktop/ci/verify_log_resources.py $probe "$output/log-regression"
+          if ($LASTEXITCODE -ne 0) { throw 'Native log regression failed' }
+
       - name: Create portable Windows test archive
         id: package
-        if: ${{ !cancelled() && steps.desktop.outcome == 'success' && steps.storage.outcome == 'success' && steps.regressions.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.desktop.outcome == 'success' && steps.storage.outcome == 'success' && steps.regressions.outcome == 'success' && steps.logs.outcome == 'success' }}
         run: |
           ./desktop/ci/package_windows.ps1 -Executable "$PWD/desktop/ci/results/windows-build/vhttpd-workbench.exe" 2>&1 | Tee-Object "$PWD/desktop/ci/results/windows-build/package.log"
       - uses: actions/setup-python@v5
@@ -277,11 +293,11 @@ jobs:
       - name: Record supported scope and enforce result
         if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
         run: |
-          $result = @{ compiler = 'MSVC'; ui = '${{ steps.ui.outcome }}'; desktop = '${{ steps.desktop.outcome }}'; storage = '${{ steps.storage.outcome }}'; portable = '${{ steps.portable.outcome }}';
+          $result = @{ compiler = 'MSVC'; ui = '${{ steps.ui.outcome }}'; desktop = '${{ steps.desktop.outcome }}'; storage = '${{ steps.storage.outcome }}'; portable = '${{ steps.portable.outcome }}'; logs = '${{ steps.logs.outcome }}';
             scope = 'Portable MSVC Desktop test archive; bundled OpenSSL, VC runtime and OpenSSH; extracted startup and password helper checked; real-server Windows acceptance pending; no Windows vhttpd runtime';
             commit = '${{ github.sha }}' }
           $result | ConvertTo-Json | Set-Content desktop/ci/results/windows-build/result.json
-          if ($result.ui -ne 'success' -or $result.desktop -ne 'success' -or $result.storage -ne 'success' -or $result.portable -ne 'success') { throw 'Windows is not ready for delivery; diagnostic artifacts retained' }
+          if ($result.ui -ne 'success' -or $result.desktop -ne 'success' -or $result.storage -ne 'success' -or $result.logs -ne 'success' -or $result.portable -ne 'success') { throw 'Windows is not ready for delivery; diagnostic artifacts retained' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

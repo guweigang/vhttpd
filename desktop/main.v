@@ -1239,6 +1239,9 @@ fn build_window_tree() ui.Element {
 fn build_window_content() ui.Element {
 	mut app := unsafe { workshop }
 	if app.worker_started && !app.quitting { poll_worker() }
+	$if workbench_log_regression ? {
+		workbench_log_regression_tick(mut app)
+	}
 	b := workbench_bounds()
 	w := if b.width > 760 { b.width } else { 760.0 }
 	h := if b.height > 660 { b.height } else { 660.0 }
