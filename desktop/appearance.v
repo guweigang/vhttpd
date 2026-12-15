@@ -99,6 +99,7 @@ fn apply_workbench_appearance() {
 	} else {
 		WorkbenchColors{}
 	}
+	$if windows { update_workbench_windows_appearance() }
 }
 
 fn set_workbench_appearance_mode(mode ui.ComponentThemeMode) {

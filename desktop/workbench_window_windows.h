@@ -2,6 +2,33 @@
 #define VHTTPD_WORKBENCH_WINDOW_WINDOWS_H
 #include <windows.h>
 #include <commctrl.h>
+#include <stdbool.h>
+#include <dwmapi.h>
+#include "menu_theme_windows.h"
+
+#define VHTTPD_WM_APPLY_CHROME (WM_APP + 173)
+static BOOL vhttpd_native_dark;
+static void (*vhttpd_system_appearance_changed)(void);
+
+static void vhttpd_workbench_schedule_windows_appearance(void *window, int dark) {
+    vhttpd_native_dark = dark != 0;
+    if (window) PostMessageW((HWND)window, VHTTPD_WM_APPLY_CHROME, 0, 0);
+}
+
+static void vhttpd_workbench_apply_windows_appearance(HWND hwnd) {
+    HIGHCONTRASTW contrast = {sizeof(contrast)};
+    BOOL dark = vhttpd_native_dark;
+    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0)
+        && (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0) dark = FALSE;
+    /* Caption and text colors also honor explicit Dark when Windows is light.
+       Resetting them lets DWM draw the normal light/contrast title bar. */
+    COLORREF caption = dark ? RGB(32, 32, 32) : (COLORREF)0xffffffff;
+    COLORREF text = dark ? RGB(245, 245, 245) : (COLORREF)0xffffffff;
+    DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
+    DwmSetWindowAttribute(hwnd, 35, &caption, sizeof(caption));
+    DwmSetWindowAttribute(hwnd, 36, &text, sizeof(text));
+    vhttpd_windows_style_menu(hwnd, dark != FALSE);
+}
 
 static const wchar_t vhttpd_workbench_font_family[] = L"Sarasa Term SC";
 
@@ -68,6 +95,31 @@ static int vhttpd_workbench_verify_private_fonts(void) {
 }
 
 static LRESULT CALLBACK vhttpd_workbench_size_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data) {
+    if (message == VHTTPD_WM_APPLY_CHROME) {
+        vhttpd_workbench_apply_windows_appearance(hwnd);
+        return 0;
+    }
+    if (message == WM_SETTINGCHANGE || message == WM_THEMECHANGED) {
+        if (vhttpd_system_appearance_changed && (message == WM_THEMECHANGED
+            || (lparam && _wcsicmp((const wchar_t *)lparam, L"ImmersiveColorSet") == 0)))
+            vhttpd_system_appearance_changed();
+        PostMessageW(hwnd, VHTTPD_WM_APPLY_CHROME, 0, 0);
+    }
+    if (message == WM_MEASUREITEM && vhttpd_measure_menu(hwnd, (MEASUREITEMSTRUCT *)lparam))
+        return TRUE;
+    if (message == WM_DRAWITEM && vhttpd_draw_menu((DRAWITEMSTRUCT *)lparam))
+        return TRUE;
+    if (message == WM_NCPAINT && vhttpd_styled_menu != NULL) {
+        LRESULT result = DefSubclassProc(hwnd, message, wparam, lparam);
+        vhttpd_paint_menu_bar_tail(hwnd);
+        return result;
+    }
+    if (message == WM_NCDESTROY) {
+        vhttpd_clear_menu_rows(GetMenu(hwnd));
+        if (vhttpd_menu_background != NULL) DeleteObject(vhttpd_menu_background);
+        vhttpd_menu_background = NULL;
+        RemoveWindowSubclass(hwnd, vhttpd_workbench_size_proc, id);
+    }
     if (message == WM_CLOSE && GetPropW(hwnd,L"VHTTPDCloseToTray")) {
         ShowWindow(hwnd,SW_HIDE);
         return 0;
@@ -83,8 +135,9 @@ static LRESULT CALLBACK vhttpd_workbench_size_proc(HWND hwnd, UINT message, WPAR
     }
     return DefSubclassProc(hwnd,message,wparam,lparam);
 }
-static void vhttpd_workbench_configure_windows(void *window) {
+static void vhttpd_workbench_configure_windows(void *window, void (*appearance_changed)(void)) {
     if (!window) return;
+    vhttpd_system_appearance_changed = appearance_changed;
     // All painted hit-test overlays have been replaced by native button
     // surfaces/popups. Present container backgrounds and transparent labels
     // as one composed frame rather than exposing partially painted siblings.
@@ -135,7 +188,7 @@ static LRESULT CALLBACK vhttpd_workbench_environment_proc(HWND hwnd, UINT messag
     VhttpdEnvironmentMenu *style = (VhttpdEnvironmentMenu *)data;
     if (message == WM_MEASUREITEM) {
         MEASUREITEMSTRUCT *item = (MEASUREITEMSTRUCT *)lparam;
-        if (item && item->CtlType == ODT_MENU && item->itemData) {
+        if (item && item->CtlType == ODT_MENU && item->itemData && !vhttpd_menu_row_for(item->itemData)) {
             item->itemWidth = style->width;
             item->itemHeight = (UINT)(38 * style->scale);
             return TRUE;
@@ -143,7 +196,7 @@ static LRESULT CALLBACK vhttpd_workbench_environment_proc(HWND hwnd, UINT messag
     }
     if (message == WM_DRAWITEM) {
         DRAWITEMSTRUCT *item = (DRAWITEMSTRUCT *)lparam;
-        if (item && item->CtlType == ODT_MENU && item->itemData) {
+        if (item && item->CtlType == ODT_MENU && item->itemData && !vhttpd_menu_row_for(item->itemData)) {
             int saved = SaveDC(item->hDC);
             double scale = style->scale;
             BOOL high_contrast = FALSE;

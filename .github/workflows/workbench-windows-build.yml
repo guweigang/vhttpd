@@ -37,7 +37,7 @@ jobs:
       - name: Parse Windows package and UI checks
         shell: pwsh
         run: |
-          foreach ($file in @('desktop/ci/package_windows.ps1','desktop/ci/verify_windows_package.ps1','desktop/ci/verify_windows_ui.ps1','desktop/ci/verify_windows_menus.ps1','desktop/ci/verify_windows_lifecycle.ps1')) {
+          foreach ($file in @('desktop/ci/package_windows.ps1','desktop/ci/verify_windows_package.ps1','desktop/ci/verify_windows_ui.ps1','desktop/ci/verify_windows_chrome.ps1','desktop/ci/verify_windows_menus.ps1','desktop/ci/verify_windows_lifecycle.ps1')) {
             $tokens = $null; $errors = $null
             [Management.Automation.Language.Parser]::ParseFile("$PWD/$file", [ref]$tokens, [ref]$errors) | Out-Null
             if ($errors.Count) { $errors | Format-List; throw "PowerShell parse failed: $file" }
