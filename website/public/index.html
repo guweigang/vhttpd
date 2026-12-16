@@ -16,7 +16,7 @@
   <meta property="og:description" content="vhttpd 是支持 HTTP、WebSocket、SSE 和 MCP 的应用运行时，搭配工作台管理本机和远程运行环境。">
   <meta property="og:url" content="https://vhttpd.dev/">
   <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
-  <link rel="stylesheet" href="/assets/site.css?v=home-acme">
+  <link rel="stylesheet" href="/assets/site.css?v=home-pipeline">
   <script defer src="/assets/site.js"></script>
 </head>
 <body>
@@ -36,7 +36,7 @@
         <p class="kicker"><i></i> 实时应用运行时</p>
         <h1>从 HTTP 请求<br>到<span>实时应用</span></h1>
         <p class="lede">用 vhttpd 运行 PHP 和 TypeScript 应用，接入 WebSocket、SSE 与 MCP。用工作台在桌面管理本机和远程运行环境。</p>
-        <div class="actions"><a class="button primary" href="/runtime#pipeline">探索 Pipeline <span aria-hidden="true">→</span></a><a class="button secondary" href="/workbench">了解工作台 <span aria-hidden="true">→</span></a><a class="inline-link" href="/runtime#quickstart">快速开始 <span aria-hidden="true">→</span></a></div>
+        <div class="actions"><a class="button primary" href="#pipeline">探索 Pipeline <span aria-hidden="true">→</span></a><a class="button secondary" href="/workbench">了解工作台 <span aria-hidden="true">→</span></a><a class="inline-link" href="/runtime#quickstart">快速开始 <span aria-hidden="true">→</span></a></div>
       </div>
       
       <figure class="pipeline-hub">
@@ -84,6 +84,121 @@
       </figure>
     </div></section>
     <div class="protocol-strip"><div class="wrap"><span>支持的协议</span><b>HTTP</b><b>WebSocket</b><b>SSE</b><b>MCP Streamable HTTP</b></div></div>
+    <section class="wrap content-section gateway-demo" id="pipeline">
+      <div class="section-heading">
+        <p class="kicker">Pipeline</p>
+        <h2>一个网关，两条请求路径</h2>
+        <p class="pipeline-intro">网关按域名和路径分流。同一个 vhttpd 进程里的应用用 Forward，独立进程即使在同一台机器上也用 Proxy。</p>
+      </div>
+      <div class="pipeline-switch" role="group" aria-label="选择请求路径" hidden>
+        <button type="button" data-pipeline="forward" aria-pressed="true" aria-controls="pipeline-forward">Forward · 同进程</button>
+        <button type="button" data-pipeline="proxy" aria-pressed="false" aria-controls="pipeline-proxy">Proxy · 跨进程</button>
+      </div>
+      <article class="pipeline-example" id="pipeline-forward" data-pipeline-example="forward" aria-label="Forward">
+        <figure class="pipeline-figure">
+          <figcaption><strong>Forward · 网关到应用</strong><code>GET /api/orders</code></figcaption>
+          <ol class="pipeline-map" role="list">
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Ingress</span><strong>listener:gateway</strong><span>example.test · :18080</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Match</span><strong>/api/*</strong><span>/api/orders</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Forward</span><strong>listener:api</strong><span>沿用原请求上下文</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Match</span><strong>GET /api/orders</strong><span>目标应用重新匹配</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Security</span><strong>X-Client: demo</strong><span>校验请求头</span></div>
+            </li>
+          </ol>
+          <div class="pipeline-return"><strong>← 200 OK</strong><span>目标应用返回 local orders。缺少 X-Client 时，目标策略返回 403。</span></div>
+        </figure>
+        <details class="pipeline-config">
+          <summary>查看 Forward 配置片段 · TOML</summary>
+          <pre><code>[[pipelines]]
+id = "gateway.api"
+group = "gateway"
+ingress = "listener:gateway"
+match.hosts = ["example.test", "example.test:18080"]
+match.paths = ["/api", "/api/*"]
+egress = "listener:api"
+
+# 目标应用仍执行自己的策略
+[policies.security.client]
+required_headers.x-client = "demo"
+
+[adapters.orders]
+kind = "fixed-response"
+options.status = "200"
+options.body = "local orders"
+
+[[pipelines]]
+id = "api.orders"
+group = "api"
+ingress = "listener:api"
+match.methods = ["GET"]
+match.paths = ["/api/orders"]
+policies = ["policy:security/client"]
+egress = "adapter:orders"</code></pre>
+        </details>
+      </article>
+      <article class="pipeline-example" id="pipeline-proxy" data-pipeline-example="proxy" aria-label="Proxy">
+        <figure class="pipeline-figure">
+          <figcaption><strong>Proxy · 网关到上游</strong><code>GET /legacy/orders</code></figcaption>
+          <ol class="pipeline-map" role="list">
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Ingress</span><strong>listener:gateway</strong><span>example.test · :18080</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Match</span><strong>/legacy/*</strong><span>/legacy/orders</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Adapter</span><strong>adapter:backend</strong><span>http-handler</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Engine</span><strong>engine:backend</strong><span>发起独立 HTTP 请求</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Upstream</span><strong>127.0.0.1:18082</strong><span>独立的订单服务</span></div>
+            </li>
+          </ol>
+          <div class="pipeline-return"><strong>← 200 OK</strong><span>上游收到 /legacy/orders 和原始 Host，网关将上游响应传回客户端。</span></div>
+        </figure>
+        <details class="pipeline-config">
+          <summary>查看 Proxy 配置片段 · TOML</summary>
+          <pre><code>[engines.backend]
+kind = "proxy"
+upstream = "http://127.0.0.1:18082"
+preserve_host = true
+
+[adapters.backend]
+kind = "http-handler"
+engine = "engine:backend"
+
+[[pipelines]]
+id = "gateway.legacy"
+group = "gateway"
+ingress = "listener:gateway"
+match.hosts = ["example.test", "example.test:18080"]
+match.paths = ["/legacy", "/legacy/*"]
+egress = "adapter:backend"</code></pre>
+        </details>
+      </article>
+      <a class="inline-link" href="/runtime#pipeline">探索静态文件、WebSocket 和 Relay 管线 <span aria-hidden="true">→</span></a>
+    </section>
     <section class="wrap content-section">
       <div class="section-heading"><p class="kicker">运行时 + 工作台</p><h2>开发、运行和管理</h2></div>
       <div class="products"><a class="product" href="/runtime">

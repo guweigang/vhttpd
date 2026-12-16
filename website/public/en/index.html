@@ -16,7 +16,7 @@
   <meta property="og:description" content="Run real-time apps over HTTP, WebSocket, SSE, and MCP with vhttpd. Manage local and remote environments with Workbench.">
   <meta property="og:url" content="https://vhttpd.dev/en">
   <link rel="icon" href="/assets/vhttpd-mark.png" type="image/png">
-  <link rel="stylesheet" href="/assets/site.css?v=home-acme">
+  <link rel="stylesheet" href="/assets/site.css?v=home-pipeline">
   <script defer src="/assets/site.js"></script>
 </head>
 <body>
@@ -36,7 +36,7 @@
         <p class="kicker"><i></i> Runtime for real-time apps</p>
         <h1>From HTTP<br>to <span>real-time apps</span></h1>
         <p class="lede">Run PHP and TypeScript applications over WebSocket, SSE, and MCP. Manage local and remote runtimes from the desktop with Workbench.</p>
-        <div class="actions"><a class="button primary" href="/en/runtime#pipeline">Explore Pipeline <span aria-hidden="true">→</span></a><a class="button secondary" href="/en/workbench">Explore Workbench <span aria-hidden="true">→</span></a><a class="inline-link" href="/en/runtime#quickstart">Quickstart <span aria-hidden="true">→</span></a></div>
+        <div class="actions"><a class="button primary" href="#pipeline">Explore Pipeline <span aria-hidden="true">→</span></a><a class="button secondary" href="/en/workbench">Explore Workbench <span aria-hidden="true">→</span></a><a class="inline-link" href="/en/runtime#quickstart">Quickstart <span aria-hidden="true">→</span></a></div>
       </div>
       
       <figure class="pipeline-hub">
@@ -84,6 +84,121 @@
       </figure>
     </div></section>
     <div class="protocol-strip"><div class="wrap"><span>Protocols</span><b>HTTP</b><b>WebSocket</b><b>SSE</b><b>MCP Streamable HTTP</b></div></div>
+    <section class="wrap content-section gateway-demo" id="pipeline">
+      <div class="section-heading">
+        <p class="kicker">Pipeline</p>
+        <h2>One gateway, two request paths</h2>
+        <p class="pipeline-intro">Route by host and path. Use Forward within one vhttpd process and Proxy for a separate process, even on the same machine.</p>
+      </div>
+      <div class="pipeline-switch" role="group" aria-label="Choose a request path" hidden>
+        <button type="button" data-pipeline="forward" aria-pressed="true" aria-controls="pipeline-forward">Forward · Same process</button>
+        <button type="button" data-pipeline="proxy" aria-pressed="false" aria-controls="pipeline-proxy">Proxy · Separate process</button>
+      </div>
+      <article class="pipeline-example" id="pipeline-forward" data-pipeline-example="forward" aria-label="Forward">
+        <figure class="pipeline-figure">
+          <figcaption><strong>Forward · Gateway to API</strong><code>GET /api/orders</code></figcaption>
+          <ol class="pipeline-map" role="list">
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Ingress</span><strong>listener:gateway</strong><span>example.test · :18080</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Match</span><strong>/api/*</strong><span>/api/orders</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Forward</span><strong>listener:api</strong><span>Reuse request context</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Match</span><strong>GET /api/orders</strong><span>Match again in the API</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Security</span><strong>X-Client: demo</strong><span>Check the request header</span></div>
+            </li>
+          </ol>
+          <div class="pipeline-return"><strong>← 200 OK</strong><span>The API returns local orders. Its policy returns 403 if X-Client is missing.</span></div>
+        </figure>
+        <details class="pipeline-config">
+          <summary>View Forward configuration excerpt · TOML</summary>
+          <pre><code>[[pipelines]]
+id = "gateway.api"
+group = "gateway"
+ingress = "listener:gateway"
+match.hosts = ["example.test", "example.test:18080"]
+match.paths = ["/api", "/api/*"]
+egress = "listener:api"
+
+# The API applies its own policy
+[policies.security.client]
+required_headers.x-client = "demo"
+
+[adapters.orders]
+kind = "fixed-response"
+options.status = "200"
+options.body = "local orders"
+
+[[pipelines]]
+id = "api.orders"
+group = "api"
+ingress = "listener:api"
+match.methods = ["GET"]
+match.paths = ["/api/orders"]
+policies = ["policy:security/client"]
+egress = "adapter:orders"</code></pre>
+        </details>
+      </article>
+      <article class="pipeline-example" id="pipeline-proxy" data-pipeline-example="proxy" aria-label="Proxy">
+        <figure class="pipeline-figure">
+          <figcaption><strong>Proxy · Gateway to upstream</strong><code>GET /legacy/orders</code></figcaption>
+          <ol class="pipeline-map" role="list">
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Ingress</span><strong>listener:gateway</strong><span>example.test · :18080</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Match</span><strong>/legacy/*</strong><span>/legacy/orders</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Adapter</span><strong>adapter:backend</strong><span>http-handler</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Engine</span><strong>engine:backend</strong><span>Send a new HTTP request</span></div>
+            </li>
+            <li>
+              <div class="pipeline-port" aria-hidden="true"><i></i></div>
+              <div class="pipeline-node"><span class="pipeline-field">Upstream</span><strong>127.0.0.1:18082</strong><span>Separate orders service</span></div>
+            </li>
+          </ol>
+          <div class="pipeline-return"><strong>← 200 OK</strong><span>The upstream receives /legacy/orders and the original Host. The gateway relays its response to the client.</span></div>
+        </figure>
+        <details class="pipeline-config">
+          <summary>View Proxy configuration excerpt · TOML</summary>
+          <pre><code>[engines.backend]
+kind = "proxy"
+upstream = "http://127.0.0.1:18082"
+preserve_host = true
+
+[adapters.backend]
+kind = "http-handler"
+engine = "engine:backend"
+
+[[pipelines]]
+id = "gateway.legacy"
+group = "gateway"
+ingress = "listener:gateway"
+match.hosts = ["example.test", "example.test:18080"]
+match.paths = ["/legacy", "/legacy/*"]
+egress = "adapter:backend"</code></pre>
+        </details>
+      </article>
+      <a class="inline-link" href="/en/runtime#pipeline">Explore static files, WebSocket and Relay pipelines <span aria-hidden="true">→</span></a>
+    </section>
     <section class="wrap content-section">
       <div class="section-heading"><p class="kicker">Runtime + Workbench</p><h2>Build, run, and manage</h2></div>
       <div class="products"><a class="product" href="/en/runtime">

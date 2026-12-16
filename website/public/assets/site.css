@@ -823,3 +823,17 @@ h3 { font-size: 20px; line-height: 1.37; letter-spacing: -.025em; }
   html { scroll-behavior: auto; }
   .pipeline-map li .pipeline-port::after { animation: none; }
 }
+
+.gateway-demo .inline-link { display: inline-block; }
+.gateway-demo .pipeline-node strong { font: 600 14px/1.45 var(--mono); }
+.gateway-demo [data-pipeline-example="proxy"] .pipeline-figure {
+  --trace: #ffc09d;
+  --trace-line: #8d604b;
+  background: radial-gradient(circle at 76% 30%, #382921, transparent 56%), var(--panel);
+  border-color: var(--trace-line);
+}
+.gateway-demo [data-pipeline-example="proxy"] .pipeline-node { background: #29221e; border-color: var(--trace-line); }
+@media (min-width: 761px) and (max-width: 1050px) {
+  .gateway-demo .pipeline-node { padding: 9px; margin-inline: 3px; }
+  .gateway-demo .pipeline-node strong { font-size: 12px; }
+}
