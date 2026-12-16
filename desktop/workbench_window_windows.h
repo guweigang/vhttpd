@@ -24,10 +24,20 @@ static void vhttpd_workbench_apply_windows_appearance(HWND hwnd) {
        Resetting them lets DWM draw the normal light/contrast title bar. */
     COLORREF caption = dark ? RGB(32, 32, 32) : (COLORREF)0xffffffff;
     COLORREF text = dark ? RGB(245, 245, 245) : (COLORREF)0xffffffff;
-    DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
-    DwmSetWindowAttribute(hwnd, 35, &caption, sizeof(caption));
+    if (FAILED(DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark)))) {
+        DwmSetWindowAttribute(hwnd, 19, &dark, sizeof(dark));
+    }
+    if (FAILED(DwmSetWindowAttribute(hwnd, 35, &caption, sizeof(caption)))) {
+        SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        // Older DWM builds cache both caption surfaces until activation changes.
+        BOOL active = GetActiveWindow() == hwnd;
+        SendMessageW(hwnd, WM_NCACTIVATE, !active, 0);
+        SendMessageW(hwnd, WM_NCACTIVATE, active, 0);
+    }
     DwmSetWindowAttribute(hwnd, 36, &text, sizeof(text));
     vhttpd_windows_style_menu(hwnd, dark != FALSE);
+    RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW | RDW_NOCHILDREN);
 }
 
 static const wchar_t vhttpd_workbench_font_family[] = L"Sarasa Term SC";

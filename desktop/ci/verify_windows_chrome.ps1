@@ -65,8 +65,10 @@ function Choose-Theme($theme) {
     }
 }
 
-# DWM caption color overrides are available on Windows 11 and newer.
-$canOverrideCaption = [Environment]::OSVersion.Version.Build -ge 22000
+$initialBounds = New-Object WorkbenchChrome+Rect
+if (![WorkbenchChrome]::GetWindowRect($window, [ref]$initialBounds)) {
+    throw 'Could not read the initial Workbench window bounds'
+}
 function Assert-Chrome($name, $theme, [bool]$dark) {
     $deadline = (Get-Date).AddSeconds(10)
     do {
@@ -97,21 +99,16 @@ function Assert-Chrome($name, $theme, [bool]$dark) {
             $captionMatches = ($caption.GetBrightness() -lt 0.4) -eq $dark
             $dwmDark = 0
             $dwmResult = [WorkbenchChrome]::DwmGetWindowAttribute($window, 20, [ref]$dwmDark, 4)
-            if (!$canOverrideCaption) {
-                # Older DWM versions let the OS decide the frame color. Check
-                # the native opt-in and continue to verify the menu pixels.
-                $captionMatches = $dwmResult -eq 0 -and ($dwmDark -ne 0) -eq $dark
-            }
             $image.Save("$OutputDirectory/chrome-$name.png", [Drawing.Imaging.ImageFormat]::Png)
             if ($checked -and $ownerDrawn -eq $dark -and
                 $captionMatches -and
                 ($menu.GetBrightness() -lt 0.4) -eq $dark -and
                 ($tail.GetBrightness() -lt 0.4) -eq $dark) {
-                if (!$canOverrideCaption) {
-                    Write-Host "PASS: $name DWM frame preference, menu item and menu strip."
-                } else {
-                    Write-Host "PASS: $name title bar, menu item and menu strip use the selected appearance."
+                if ($bounds.Left -ne $initialBounds.Left -or $bounds.Top -ne $initialBounds.Top -or
+                    $bounds.Right -ne $initialBounds.Right -or $bounds.Bottom -ne $initialBounds.Bottom) {
+                    throw "$name changed the Workbench window bounds"
                 }
+                Write-Host "PASS: $name title bar and menu repainted without moving or resizing Workbench."
                 return
             }
         } finally {
