@@ -47,7 +47,11 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        brew install bdw-gc libpq mysql-client openssl@3 pkg-config sqlite ripgrep
+        if [[ "$(uname -m)" == x86_64 ]]; then
+          bash scripts/ci/install-macos-intel-libraries.sh
+        else
+          brew install bdw-gc libpq mysql-client openssl@3 pkg-config sqlite ripgrep
+        fi
         mysql_prefix="$(brew --prefix mysql-client)"
         libpq_prefix="$(brew --prefix libpq)"
         openssl_prefix="$(brew --prefix openssl@3)"
