@@ -92,9 +92,10 @@ fn admin_schema_listeners() AdminSchemaDomain {
 					], 'Listener protocol.'),
 					schema_field('transport', 'Transport', 'enum', true, 'tcp', '', [
 						'tcp',
-					], 'Network transport.'),
-					schema_field('host', 'Host', 'string', true, '127.0.0.1', '', [], 'Bind host.'),
-					schema_field('port', 'Port', 'int', true, '', '', [], 'Bind port.'),
+						'internal',
+					], 'Use internal for Forward only. Omit host, port and TLS for internal listeners.'),
+					schema_field('host', 'Host', 'string', false, '', '', [], 'TCP bind host.'),
+					schema_field('port', 'Port', 'int', false, '', '', [], 'Required for TCP.'),
 					schema_field('tls.enabled', 'TLS Enabled', 'bool', false, 'false', '', [],
 						'Enable TLS termination.'),
 					schema_field('tls.cert', 'TLS Certificate', 'path', false, '', '', [],

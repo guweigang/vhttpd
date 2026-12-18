@@ -181,3 +181,28 @@ fn test_http_dispatch_view_captures_coherent_concurrent_publications() {
 		}
 	}
 }
+
+// Neither App binds a socket. Forward must execute the destination registry,
+// including its rewrites, and keep the edge connection's original scheme.
+fn test_http_forward_without_sockets_uses_current_destination_and_cannot_fall_back() {
+	mut edge := &App{}
+	mut backend := &App{}
+	http_view_publish(mut edge, 'old', http_view_executor('wrong'))
+	edge.pipelines.http = HttpRoutingRuntime{
+		listener_id: 'edge'
+		rules: [RuntimeRouteRule{pipeline_id:'edge.route', match_path:['*'], forward_listener:'backend', executor:'none'}]
+	}
+	edge.lifecycle.forward_targets['backend'] = backend
+	for version in ['first','second'] {
+		http_view_publish(mut backend, version, http_view_executor(version))
+		ctx := http_view_request(mut edge, edge.http_dispatch_view())
+		assert ctx.res.status_code == 200
+		assert ctx.res.body == version + ':/' + version
+		assert ctx.observed_pipeline == version
+		assert ctx.req.header.get(.x_forwarded_proto) or { '' } == 'https'
+	}
+	backend.lifecycle.http.request_stop()
+	assert http_view_request(mut edge, edge.http_dispatch_view()).res.status_code == 503
+	edge.lifecycle.forward_targets.clear()
+	assert http_view_request(mut edge, edge.http_dispatch_view()).res.status_code == 503
+}

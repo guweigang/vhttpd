@@ -694,6 +694,12 @@ fn validate_listener_specs(root map[string]toml.Any) ! {
 			if spec_any is map[string]toml.Any {
 				validate_keys(spec_any, 'listeners.${id}', ['protocol', 'transport', 'host', 'port',
 					'tls'])!
+				if transport := spec_any['transport'] {
+					if transport.string() == 'internal' && ('host' in spec_any || 'port' in spec_any
+						|| 'tls' in spec_any) {
+						return error('invalid_internal_listener:' + id)
+					}
+				}
 				tls_any := spec_any['tls'] or { continue }
 				if tls_any is map[string]toml.Any {
 					validate_keys(tls_any, 'listeners.${id}.tls', ['enabled', 'cert', 'cert_key', 'activation', 'managed_by',

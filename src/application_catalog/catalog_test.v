@@ -70,3 +70,19 @@ fn test_shared_projection_preserves_grouping_and_flow() {
 		'resource:db/wordpress',
 	]
 }
+
+fn test_builtin_instances_are_independent_of_module_and_site_group() {
+	mut engines := map[string]runtime_plan.EnginePlan{}
+	for id in ['site.dns','site.http'] {
+		engines[id] = runtime_plan.EnginePlan{id:id,kind:'vjsx',options:runtime_plan.PlanOptions{strings:{'entry':'builtin:acme'}}}
+	}
+	engines['site'] = runtime_plan.EnginePlan{id:'site',kind:'vjsx'}
+	view := from_plan(runtime_plan.RuntimePlan{engines:engines})
+	assert view.apps.len == 3
+	for instance in view.apps.filter(it.builtin_entry!='') {
+		assert instance.engines.len==1
+		assert instance.label==instance.engines[0].id
+		assert instance.builtin_entry=='builtin:acme'
+	}
+	assert view.apps.filter(it.builtin_entry!='').len == 2
+}

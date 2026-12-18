@@ -1,6 +1,7 @@
 module app_bundle
 
 import config
+import app_meta
 import encoding.base64
 import os
 import toml
@@ -175,6 +176,23 @@ fn portable_tree(value toml.Any, prefix []string, base string, p Payload) ! {
 			path := child_path(prefix, key)
 			if val is string && key in ['entry', 'app_entry', 'app', 'module_root', 'build_root',
 				'assets_dir', 'static_dir', 'document_root', 'root', 'signature_root'] {
+				if key=='entry' && prefix.len==2 && prefix[0]=='engines' && val.starts_with('builtin:') {
+					if val!='builtin:acme' || value['kind']!.string()!='vjsx' {return error('unknown_builtin_application')}
+					if p.component_id!='' {
+						opts:=value['options']!.as_map()
+						if (opts['challenge'] or {toml.Any('')}).string()=='dns-01' {
+							provider:=opts['dns_provider']!.string()
+							providers:=app_meta.dns_providers()!
+							spec:=providers[provider] or {return error('unknown_dns_provider')}
+							m:=component_manifest(p)!
+							req:=m.credentials['dns'] or {return error('invalid_builtin_dns_declaration')}
+							if 'dns_credentials' in opts || 'dns_credentials_file' in opts || req.kind!=spec.kind || !req.required {
+								return error('invalid_builtin_dns_declaration')
+							}
+						}
+					}
+					continue
+				}
 				if os.is_abs_path(val) || val.contains('\\') || val.contains('$') {
 					return error('absolute_application_path')
 				}

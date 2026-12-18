@@ -22,8 +22,9 @@ let rejected = false;
 let validated = false;
 const errors = [];
 const runtime = {
+  credentials(alias) { if (alias === "dns") return {token:"test-key"}; },
   moduleRoot: dir,
-  tls: {targets: () => ({"*.example.test": {cert: dir + "/site.pem", key: dir + "/site.pem"}})},
+  tls: {canActivate: () => true, targets: () => ({"*.example.test": {cert: dir + "/site.pem", key: dir + "/site.pem"}})},
   sessionStore: () => ({get: () => restarting ? Date.now() + 60000 : 0, set() {}}),
   error(...args) { errors.push(args.join(" ")); },
   async httpFetch({url, method, body, headers}) {
@@ -77,8 +78,10 @@ const pem = process.cwd() + "/site.pem";
 const state = new Map();
 let attempts = 0, requests = 0;
 const runtime = {
+  credentials(alias) { if (alias === "dns") return {token:"test-key"}; },
   moduleRoot: process.cwd(),
   tls: {
+    canActivate: () => true,
     targets: () => ({"*.example.test": {cert:pem, key:pem}}),
     activate() {
       if (++attempts === 1) throw Error("tls_listener_activation_timeout");
@@ -88,6 +91,10 @@ const runtime = {
   sessionStore: () => state,
   error() {}
 };
+runtime.tls.canActivate = () => false;
+await jobs.renew(runtime);
+if (attempts || requests) throw Error("renewal before TLS listener startup");
+runtime.tls.canActivate = () => true;
 await jobs.renew(runtime);
 await jobs.renew(runtime);
 await jobs.renew(runtime);
@@ -131,11 +138,8 @@ def main():
         folder = Path(tmp)
         shutil.copy(ROOT / "src/builtin_vjsx/acme.mts", folder)
         shutil.copytree(ROOT / "vjsx-dns", folder / "vjsx-dns")
-        credentials = folder / "dns.json"
-        credentials.write_text(json.dumps(dict(zone="example.test", zoneId="1"*32, token="test-key")))
-        credentials.chmod(0o600)
         config = dict(state_dir=".", listener="https", challenge="dns-01", directory="https://ca.test/dir",
-                      dns_provider="cloudflare", dns_credentials_file="dns.json",
+                      dns_provider="cloudflare", dns_credentials="test", dns_zone="example.test", dns_resources=json.dumps({"zoneId":"1"*32}),
                       dns_resolver_url="https://resolver.test/query")
         (folder / "acme-config.mjs").write_text("export default " + json.dumps(config))
         (folder / "runner.mts").write_text(RUNNER)

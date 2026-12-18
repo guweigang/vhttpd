@@ -1,0 +1,121 @@
+version = 2
+
+[listeners.acme]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 18443
+
+[listeners.acme.tls]
+activation = "when_certificate_ready"
+managed_by = "acme"
+
+[[listeners.acme.tls.certificates]]
+hosts = ["example.test", "*.example.test"]
+cert = ".runtime/tls.pem"
+cert_key = ".runtime/tls.pem"
+
+[engines.acme]
+kind = "vjsx"
+entry = "builtin:acme"
+module_root = "."
+
+[engines.acme.options]
+directory = "https://acme-staging-v02.api.letsencrypt.org/directory"
+listener = "acme"
+state_dir = ".runtime"
+challenge = "dns-01"
+dns_provider = "acme-dns"
+dns_zone = "example.test"
+
+[listeners.acme_http]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 18080
+
+# Workbench gateway routes v1
+[[pipelines]]
+id = "acme.route0"
+group = "site:builtin:acme"
+ingress = "listener:acme"
+match.hosts = ["example.test", "example.test:18443"]
+match.paths = ["/api","/api/*"]
+egress = "listener:api"
+
+[adapters."acme/redirect0"]
+kind = "fixed-response"
+options.status = "308"
+options.location = "https://example.test:18443"
+options.append_request_uri = "true"
+
+[[pipelines]]
+id = "acme.redirect0"
+group = "site:builtin:acme"
+ingress = "listener:acme_http"
+match.hosts = ["example.test", "example.test:18080"]
+match.paths = ["/api","/api/*"]
+egress = "adapter:acme/redirect0"
+
+[[pipelines]]
+id = "acme.route1"
+group = "site:builtin:acme"
+ingress = "listener:acme"
+match.hosts = ["example.test", "example.test:18443"]
+match.paths = ["*"]
+egress = "listener:site"
+
+[adapters."acme/redirect1"]
+kind = "fixed-response"
+options.status = "308"
+options.location = "https://example.test:18443"
+options.append_request_uri = "true"
+
+[[pipelines]]
+id = "acme.redirect1"
+group = "site:builtin:acme"
+ingress = "listener:acme_http"
+match.hosts = ["example.test", "example.test:18080"]
+match.paths = ["*"]
+egress = "adapter:acme/redirect1"
+
+[[pipelines]]
+id = "acme.route2"
+group = "site:builtin:acme"
+ingress = "listener:acme"
+match.hosts = ["one.example.test", "one.example.test:18443"]
+match.paths = ["*"]
+egress = "listener:api"
+
+[adapters."acme/redirect2"]
+kind = "fixed-response"
+options.status = "308"
+options.location = "https://one.example.test:18443"
+options.append_request_uri = "true"
+
+[[pipelines]]
+id = "acme.redirect2"
+group = "site:builtin:acme"
+ingress = "listener:acme_http"
+match.hosts = ["one.example.test", "one.example.test:18080"]
+match.paths = ["*"]
+egress = "adapter:acme/redirect2"
+
+[adapters."acme/unmatched"]
+kind = "fixed-response"
+options.status = "404"
+options.body = "Not Found"
+
+[[pipelines]]
+id = "acme.unmatched"
+group = "site:builtin:acme"
+ingress = "listener:acme"
+match.paths = ["*"]
+egress = "adapter:acme/unmatched"
+
+[[pipelines]]
+id = "acme_http.unmatched"
+group = "site:builtin:acme"
+ingress = "listener:acme_http"
+match.paths = ["*"]
+egress = "adapter:acme/unmatched"

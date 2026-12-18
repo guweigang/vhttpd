@@ -1,6 +1,6 @@
 # Replace example.com before starting. Relative paths are based on this config.
-# Create acme-state (0700) and secrets/cloudflare.json (0600) outside the web root.
-# Credentials JSON fields: zone, zoneId, token. Never commit the credentials.
+# Create acme-state (0700) and .runtime/credentials/cloudflare-prod.json (0600) outside the web root.
+# Credentials JSON fields: {"type":"cloudflare","values":{"token":"YOUR_TOKEN"}}. Never commit the credentials.
 version = 2
 
 [server]
@@ -36,7 +36,9 @@ state_dir = "acme-state"
 listener = "https"
 challenge = "dns-01"
 dns_provider = "cloudflare"
-dns_credentials_file = "./secrets/cloudflare.json"
+dns_credentials = "cloudflare-prod"
+dns_zone = "example.com"
+dns_zone_id = "11111111111111111111111111111111"
 dns_resolver_url = "https://cloudflare-dns.com/dns-query"
 dns_propagation_timeout_seconds = "120"
 

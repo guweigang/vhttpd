@@ -90,6 +90,7 @@ fn (mut store Store) load_buffer(app_id string) Buffer {
 			records << Record{
 				...record
 				message:log_message(record.message)
+				observation_id:log_identity(record.observation_id)
 				request_id:log_identity(record.request_id)
 				trace_id:log_identity(record.trace_id)
 				engine_id:log_identity(record.engine_id)

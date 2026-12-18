@@ -4,6 +4,7 @@ module main
 import config
 import server_lifecycle
 import log
+import time
 import process_runtime
 import provider
 import executor
@@ -42,6 +43,7 @@ fn build_multi_server_apps_with_factory(runtime_cfg server_lifecycle.MultiServer
 	}
 	if runtime_cfg.listeners.len > 0 {
 		assign_multi_server_relay_agents(runtime_cfg.listeners[0].runtime_cfg.plan, mut bindings)
+		bind_http_forward_targets(mut bindings)
 	}
 	return bindings
 }
@@ -153,12 +155,19 @@ fn run_multi_server(args []string, cfg config.VhttpdConfig) ! {
 		}
 	}
 	start_multi_server_apps(mut apps)
-	for i in 0 .. apps.len - 1 {
-		mut app_ref := apps[i].app
-		spawn serve_server_runtime(mut app_ref, apps[i].listener.runtime_cfg)
+	// Keep a real accept loop on the main thread regardless of listener ID order.
+	mut network := apps.filter(it.listener.runtime_cfg.binds_data_socket())
+	if network.len == 0 {
+		// An environment may have only an admin socket and staged internal apps.
+		for !active_runtime_is_shutting_down() { time.sleep(50 * time.millisecond) }
+	} else {
+		for i in 0 .. network.len - 1 {
+			mut app_ref := network[i].app
+			spawn serve_server_runtime(mut app_ref, network[i].listener.runtime_cfg)
+		}
+		mut last_app := network.last().app
+		serve_server_runtime(mut last_app, network.last().listener.runtime_cfg)
 	}
-	mut last_app := apps[apps.len - 1].app
-	serve_server_runtime(mut last_app, apps[apps.len - 1].listener.runtime_cfg)
 	wait_for_active_runtime_shutdown()
 }
 

@@ -25,6 +25,7 @@ pub:
 	listener_id string
 	pipeline_id string
 	lane_id string
+	observation_id string
 	request_id string
 	trace_id string
 	level string
@@ -88,6 +89,7 @@ pub fn (mut store Store) append(scope Scope, entry Record) {
 		app_id:key
 		engine_id:scope.engine_id.clone()
 		listener_id:scope.listener_id.clone()
+		observation_id:log_identity(entry.observation_id)
 		request_id:log_identity(entry.request_id)
 		trace_id:log_identity(entry.trace_id)
 		pipeline_id:log_identity(entry.pipeline_id)

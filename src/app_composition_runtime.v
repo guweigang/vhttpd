@@ -60,6 +60,7 @@ mut:
 	internal_admin           &InternalAdminRuntime = &InternalAdminRuntime{}
 	tls_certificates         &TlsCertificateRuntime = &TlsCertificateRuntime{}
 	managed_tls              map[string]&ManagedTlsListener
+	forward_targets          map[string]&App
 	started_at_unix          i64
 	data_plane_scheme        string = 'http'
 }

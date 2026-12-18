@@ -197,6 +197,7 @@ pub fn compose_component(p Payload, config_entry string) !Payload {
 	plan := config.load_runtime_plan_with_overrides(config_path, overrides)!
 	mut listeners := plan.listeners.values()
 	for i, a in listeners {
+		if a.transport == 'internal' { continue }
 		for b in listeners[i + 1..] {
 			if a.port == b.port && a.transport == b.transport && (a.host == b.host || a.host in ['',
 				'0.0.0.0', '::'] || b.host in ['', '0.0.0.0', '::']) {

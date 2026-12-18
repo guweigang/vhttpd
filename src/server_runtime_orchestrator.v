@@ -17,7 +17,7 @@ fn preflight_bind_addr(addr string) ! {
 }
 
 fn preflight_server_bind(runtime_cfg server_lifecycle.ServerRuntimeConfig) ! {
-	if !runtime_cfg.serve_data_plane {
+	if !runtime_cfg.binds_data_socket() {
 		return
 	}
 	host := runtime_cfg.host.trim_space()
@@ -110,13 +110,13 @@ fn (mut lifecycle ProcessLifecycle) start(mut app App, runtime_cfg server_lifecy
 	app.mu.@lock()
 	lifecycle.startup_ready = !app.engines.startup_failed
 	app.mu.unlock()
-	log_runtime_endpoints(app, scheme, runtime_cfg.host, runtime_cfg.port)
-}
-
-fn log_runtime_endpoints(app &App, scheme string, host string, port int) {
 	AssetStartupRuntime.log_endpoint(app)
 	TransportStartupRuntime.log_endpoints(app)
-	log.info('[vhttpd] Data Plane: ${scheme}://${host}:${port}/')
+	if runtime_cfg.is_internal_listener() {
+		log.info('[vhttpd] Data Plane: internal listener:' + runtime_cfg.plan_listener_id)
+	} else {
+		log.info('[vhttpd] Data Plane: ${scheme}://${runtime_cfg.host}:${runtime_cfg.port}/')
+	}
 }
 
 fn apply_runtime_scheme_to_worker_envs(mut app App, scheme string) {
@@ -128,7 +128,7 @@ fn apply_runtime_scheme_to_engine_runtime(mut engines EngineRuntime, scheme stri
 }
 
 fn serve_server_runtime(mut app App, runtime_cfg server_lifecycle.ServerRuntimeConfig) {
-	if !runtime_cfg.serve_data_plane {
+	if !runtime_cfg.binds_data_socket() {
 		return
 	}
 	if mut target := app.lifecycle.managed_tls['${runtime_cfg.host}:${runtime_cfg.port}'] {

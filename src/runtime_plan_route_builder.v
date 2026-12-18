@@ -112,7 +112,7 @@ fn runtime_route_projection_diagnostics(plan runtime_plan.RuntimePlan, listener_
 }
 
 fn runtime_route_projection_preflight_diagnostic(plan runtime_plan.RuntimePlan, pipeline runtime_plan.PipelinePlan) ?runtime_plan.PlanDiagnostic {
-	if pipeline.egress.domain == .terminal {
+	if pipeline.egress.domain in [.terminal, .listener] {
 		return none
 	}
 	if pipeline.egress.domain != .adapter {
@@ -191,6 +191,11 @@ fn runtime_route_from_pipeline(plan runtime_plan.RuntimePlan, pipeline runtime_p
 			else {}
 		}
 	}
+	if pipeline.egress.domain == .listener {
+		route.forward_listener = pipeline.egress.id
+		route.executor = 'none'
+		return route
+	}
 	if pipeline.egress.domain == .terminal {
 		route.executor = 'none'
 		return route
@@ -235,6 +240,7 @@ fn runtime_route_from_pipeline(plan runtime_plan.RuntimePlan, pipeline runtime_p
 			route.executor = 'none'
 			route.status = adapter.options.strings['status'].int()
 			route.location = adapter.options.strings['location']
+			route.append_request_uri = adapter.options.strings['append_request_uri'] == 'true'
 			route.body = adapter.options.strings['body']
 		}
 		'relay-delivery' {

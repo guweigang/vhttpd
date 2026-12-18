@@ -8,7 +8,7 @@
 - [core/](core/) 负责接口和参数校验、TXT 记录管理、HTTP 请求和签名工具。
 - [providers/](providers/) 每家一个文件，包含配置类型和 API 实现。具体文件见下方配置表。
 
-新增 Provider 时，在 `index.mts` 更新 `DNSConfig` 和 `createDNS`，将文件加入 [write_builtin_dns_modules](../src/executor/runtime_plan_bridge.v) 的嵌入清单，并在 [tests/providers.mts](tests/providers.mts) 或 [tests/p2.mts](tests/p2.mts) 补充测试。
+新增 Provider 时，在 `index.mts` 更新 `DNSConfig` 和 `createDNS`，将文件加入 [write_builtin_dns_modules](../src/executor/runtime_plan_bridge.v) 的嵌入清单，更新[账户模板](../src/app_meta/credential_templates.json)和[DNS 服务商参数表](../src/app_meta/dns_providers.json)，并在 [tests/providers.mts](tests/providers.mts) 或 [tests/p2.mts](tests/p2.mts) 补充测试。
 
 ## 调用
 
@@ -17,10 +17,12 @@
 ```ts
 import {createDNS, fromRuntime} from "./vjsx-dns/index.mts";
 
+const credentials = ctx.runtime.credentials("dns"); // app.json 声明 dns 的类型为 cloudflare
+if (!credentials) throw new Error("DNS 凭据不可用");
 const dns = createDNS({
   provider: "cloudflare",
   zone: "example.com",
-  zoneId: credentials.zoneId,
+  zoneId: "YOUR_ZONE_ID",
   token: credentials.token,
 }, fromRuntime(ctx.runtime));
 
@@ -62,17 +64,27 @@ try {
 | [dynadot](providers/dynadot.mts) | apiKey, apiSecret | [Dynadot REST v2](https://www.dynadot.com/domain/api-document)，需已启用 Dynadot DNS |
 | [ovh](providers/ovh.mts) | applicationKey, applicationSecret, consumerKey，可选 region | [OVHcloud](https://eu.api.ovh.com/console/?section=%2Fdomain)，region 默认 eu，可选 ca、us，需记录查询、创建、删除和区域 refresh 权限 |
 
-所有 ID 均以字符串填写。使用 builtin:acme 时，将第一列标识填入 TOML 的 `dns_provider`。在 `dns_credentials_file` 指向的私有 JSON 文件里填写 `zone` 和第二列字段。例如使用 `volcengine` 时，文件内容如下。
+所有 ID 均以字符串填写。表中列出 SDK 参数。使用 `builtin:acme` 时，按[环境凭据库](../design-docs/CREDENTIAL_PROFILES.md)拆分账户凭据和区域配置。例如在主配置目录的 `.runtime/credentials/volc-prod.json` 中保存火山引擎账户。
 
 ```json
-{"zone":"example.com","zoneId":"123456","accessKeyId":"YOUR_AK","secretAccessKey":"YOUR_SK"}
+{"type":"volcengine","values":{"accessKeyId":"YOUR_AK","secretAccessKey":"YOUR_SK"}}
+```
+
+在 `[engines.acme.options]` 中引用该账户。
+
+```toml
+challenge = "dns-01"
+dns_provider = "volcengine"
+dns_credentials = "volc-prod"
+dns_zone = "example.com"
+dns_zone_id = "123456"
 ```
 
 - 按 ID 操作的 Provider 会先查询同名 TXT，遇到相同值返回 `created: false`。清理时重新核对记录 ID 和值。显式区域须与账户实际托管区域匹配。单页查询不完整时拒绝操作。雨云和西部数码按整个域名查询，当前最多处理 100 条记录。
 - 华为云需要独占挑战名称的默认线路 TXT 记录集。存在其他值时停止写入，清理时若记录集已变化则保留并报错。删除后轮询确认，超时交给 ACME 清理重试。请避免其他客户端并发修改同一个记录集。
 - 百度云创建接口可能不返回 ID。此时清理按记录名、TXT 类型和挑战值回查，只有唯一匹配时才按 ID 删除。
 - GoDaddy 使用 v3 个人访问令牌，按记录 ID 删除。同名 TXT 超过 100 条时拒绝操作。Name.com、Vercel、Spaceship 最多读取 100 页，检测到重复游标会中止。
-- Namecheap 的 setHosts 会替换整个区域。仅在 vhttpd 是唯一区域写入方时，才在凭据 JSON 中设置布尔值 `"exclusiveZone": true`。写入前二次读取比对，无法防止最后一次读取与提交之间的并发修改。仅支持已有普通 A、AAAA、CNAME、MX、NS、TXT、ALIAS 记录的区域。遇到不能保留的属性、动态 DNS、托管邮件等配置会拒绝操作。
+- Namecheap 的 setHosts 会替换整个区域。仅在 vhttpd 是唯一区域写入方时，才在 ACME 的 TOML 选项中设置 `dns_exclusive_zone = "true"`（直接调用 SDK 时传布尔值 `exclusiveZone: true`）。写入前二次读取比对，无法防止最后一次读取与提交之间的并发修改。仅支持已有普通 A、AAAA、CNAME、MX、NS、TXT、ALIAS 记录的区域。遇到不能保留的属性、动态 DNS、托管邮件等配置会拒绝操作。
 - NameSilo 要求在查询参数中携带密钥。请关闭或脱敏出站代理的 URL 日志。Spaceship 和 Dynadot 的 DELETE 请求包含 TXT 值，代理必须保留请求体。OVH 使用本机时间签名，请保持系统时钟同步。
 - Route 53 支持简单 TXT 记录集。保留原 TTL 和其他值，用一次事务提交原记录集的 DELETE 和新记录集的 CREATE。并发变更若导致事务失败，应重新读取后重试。暂不支持带路由策略的记录集。
 - acme-dns 的 zone 填被验证的基础域名。每个实例只接受对应的 `_acme-challenge.<zone>`。服务端滚动保留最近两个值，句柄带 `lifecycle: "rolling"`，cleanup 不发请求。

@@ -92,6 +92,7 @@ fn pipeline_projection_ingress_exists(plan runtime_plan.RuntimePlan, reference r
 
 fn pipeline_projection_egress_exists(plan runtime_plan.RuntimePlan, reference runtime_plan.ResourceRef) bool {
 	return match reference.domain {
+		.listener { reference.id in plan.listeners }
 		.adapter { reference.id in plan.adapters }
 		.terminal { terminal_descriptor(reference.id) != none }
 		else { false }

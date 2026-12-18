@@ -5,6 +5,7 @@ import app_bundle
 
 pub struct Application {
 pub mut:
+	builtin_entry string
 	identity       app_bundle.ApplicationIdentity
 	identity_error string
 	id             string
@@ -155,9 +156,15 @@ fn (mut builder Builder) add_pipeline(pipeline runtime_plan.PipelinePlan) {
 }
 
 fn (mut builder Builder) add_engine(id string, engine runtime_plan.EnginePlan) {
-	app_id := admin_app_id_from_scoped_id(id)
+	entry := engine.options.strings['entry']
+	builtin := engine.kind == 'vjsx' && entry.starts_with('builtin:')
+	app_id := if builtin { 'builtin:' + id } else { admin_app_id_from_scoped_id(id) }
 	builder.ensure_app(app_id)
 	mut app := builder.apps[admin_app_id(app_id)]
+	if builtin {
+		app.builtin_entry = entry
+		app.label = id
+	}
 	app.engines << Item{
 		id:     id
 		ref:    'engine:${id}'
@@ -222,7 +229,7 @@ fn (mut builder Builder) add_relay(id string, relay_plan runtime_plan.RelayPlan)
 fn (builder Builder) finish() Snapshot {
 	mut apps := builder.apps.values()
 	for i, mut app in apps {
-		app.kind = admin_app_kind(app)
+		app.kind = if app.builtin_entry != '' { 'builtin' } else { admin_app_kind(app) }
 		app.status = if app.diagnostic_ids.len > 0 { 'diagnostic' } else { 'ok' }
 		app.listeners.sort(a.id < b.id)
 		app.engines.sort(a.id < b.id)
@@ -266,6 +273,15 @@ fn (builder Builder) app_id_from_listener(id string) string {
 }
 
 pub fn (builder Builder) app_id_from_pipeline(pipeline runtime_plan.PipelinePlan) string {
+	ref := builder.pipeline_engine_ref(pipeline)
+	if ref.starts_with('engine:') {
+		id := ref.all_after('engine:')
+		if engine := builder.plan.engines[id] {
+			if engine.kind == 'vjsx' && engine.options.strings['entry'].starts_with('builtin:') {
+				return 'builtin:' + id
+			}
+		}
+	}
 	// A Relay debug ingress executes the existing application's engine. It is
 	// not a second application just because its control route has another ID.
 	if pipeline.ingress.domain == .relay {

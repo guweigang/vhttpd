@@ -14,6 +14,7 @@ struct ManagedTlsListener {
 mut:
 	mu         sync.Mutex
 	activation sync.Mutex
+	serving    bool
 	requested  bool
 	starting   bool
 	stopping   bool
@@ -81,6 +82,12 @@ fn configure_managed_tls(bindings []RuntimeShutdownBinding) ! {
 				if allowed.len == 0 { continue }
 				logic.set_tls_management(fn [allowed] (request executor.TlsManagementRequest) !string {
 					mut target := allowed[request.listener] or { return error('tls_activation_forbidden') }
+					if request.check_readiness {
+						target.mu.@lock()
+						ready := target.serving && !target.stopping
+						target.mu.unlock()
+						return ready.str()
+					}
 					if request.list_targets { return json.encode(target.named) }
 					target.activate(request.host)!
 					return ''
@@ -176,6 +183,7 @@ fn (mut target ManagedTlsListener) activate_prepared() ! {
 fn (mut target ManagedTlsListener) serve(mut app App) {
 	cfg := target.config
 	target.mu.@lock()
+	target.serving = true
 	mut existing := if target.named.len > 0 {
 		target.published.len > 0
 	} else {

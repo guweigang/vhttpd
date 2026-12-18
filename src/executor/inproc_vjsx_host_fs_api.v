@@ -1,5 +1,6 @@
 module executor
 
+import app_variables
 import os
 import vjsx
 
@@ -19,6 +20,9 @@ fn InProcVjsxHostApi.read_text_file_builder(mut state VjsxExecutorState, idx int
 			enable_fs = state.facade.config.enable_fs
 			state.mu.unlock()
 			if !enable_fs {
+				return ctx.js_string('')
+			}
+			if app_variables.private_path(path) || app_variables.private_path(os.real_path(path)) {
 				return ctx.js_string('')
 			}
 			content := os.read_file(path) or {

@@ -255,7 +255,9 @@ pub fn (spec BuiltinLogicExecutorSpec) resolve_vjsx_runtime_config(args []string
 			}
 		}
 	}
-	variables := if cfg.config_path != '' && cfg.vjsx.variable_engine != '' {
+	variables := if cfg.vjsx.acme_profile != '' {
+		app_variables.for_acme(cfg.config_path, cfg.vjsx.acme_provider, cfg.vjsx.acme_profile)!
+	} else if cfg.config_path != '' && cfg.vjsx.variable_engine != '' {
 		app_variables.for_engine(cfg.config_path, cfg.vjsx.variable_engine) or { app_variables.Store{} }
 	} else { app_variables.Store{} }
 	return VjsxRuntimeFacadeConfig{

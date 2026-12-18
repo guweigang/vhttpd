@@ -22,6 +22,7 @@ struct MatchedHttpPipelineRequest {
 fn (view HttpDispatchView) try_handle_matched_http(mut app App, mut ctx Context, rule RuntimeRouteRule, req MatchedHttpPipelineRequest, headers map[string]string) ?veb.Result {
 	header_name := route_required_headers_failure(rule, headers)
 	if header_name != '' {
+		ctx.observed_rejection = 'required_header'
 		log.warn('[http] ⇠ pipeline required header failed method=${req.method.to_upper()} path=${req.path} trace_id=${req.trace_id} request_id=${req.req_id} pipeline=${rule.pipeline_id} header=${header_name}')
 		mut terminal_adapter := dispatch.EgressAdapter(dispatch.reject_adapter('route/required_header',
 			403, header_name, 'route_required_header'))
@@ -31,6 +32,7 @@ fn (view HttpDispatchView) try_handle_matched_http(mut app App, mut ctx Context,
 	}
 	query_name := route_denied_query_failure(rule, req.query)
 	if query_name != '' {
+		ctx.observed_rejection = 'denied_query'
 		log.warn('[http] ⇠ pipeline denied query failed method=${req.method.to_upper()} path=${req.path} trace_id=${req.trace_id} request_id=${req.req_id} pipeline=${rule.pipeline_id} query=${query_name}')
 		mut terminal_adapter := dispatch.EgressAdapter(dispatch.reject_adapter('route/denied_query',
 			403, query_name, 'route_denied_query'))
@@ -39,6 +41,7 @@ fn (view HttpDispatchView) try_handle_matched_http(mut app App, mut ctx Context,
 			req.trace_id, req.start_ms, rule, mut terminal_adapter)
 	}
 	if rule.max_body_bytes > 0 && ctx.req.data.len > rule.max_body_bytes {
+		ctx.observed_rejection = 'body_limit'
 		log.warn('[http] ⇠ pipeline max body exceeded method=${req.method.to_upper()} path=${req.path} trace_id=${req.trace_id} request_id=${req.req_id} pipeline=${rule.pipeline_id} body_len=${ctx.req.data.len} max_body_bytes=${rule.max_body_bytes}')
 		mut terminal_adapter := dispatch.EgressAdapter(dispatch.reject_adapter('route/payload_too_large',
 			413, 'max_body_bytes', 'payload_too_large'))
@@ -49,10 +52,16 @@ fn (view HttpDispatchView) try_handle_matched_http(mut app App, mut ctx Context,
 	if result := run_http_route_transforms(mut app, mut ctx, rule, req, view.transform_dispatch_view()) {
 		return result
 	}
+	if rule.forward_listener != '' {
+		return forward_http(mut app, mut ctx, rule.forward_listener, req, view.scheme)
+	}
 	if rule.status > 0 {
 		mut outcome_headers := map[string]string{}
 		if rule.location != '' {
 			outcome_headers['location'] = rule.location
+			if rule.append_request_uri && req.path.starts_with('/') && !req.path.contains_any('\r\n') {
+				outcome_headers['location'] = rule.location + req.path
+			}
 		}
 		terminal_body := if rule.status in [301, 302, 307, 308] && rule.body == '' {
 			'Redirecting...'

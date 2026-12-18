@@ -3,11 +3,22 @@ module main
 import dispatch
 import executor
 import log
+import net
 import time
 import upstream.transport
 import veb
 
 struct HttpIngressRuntime {}
+
+// veb's TLS backend keeps the live socket in its takeover context rather
+// than ctx.conn or client_fd. Borrow the handle only during this request.
+fn http_client_address(ctx &Context) string {
+	if fd := https_socket_handle[veb.Context](&ctx.Context) {
+		addr := net.peer_addr_from_socket_handle(fd) or { return ctx.ip() }
+		return addr.str().all_before_last(':').trim('[]')
+	}
+	return ctx.ip()
+}
 
 struct HttpRouteRequest {
 	method string
@@ -37,7 +48,10 @@ fn HttpIngressRuntime.route(mut app App, mut ctx Context, method string, path st
 	observe := !is_websocket_upgrade(ctx.req)
 	observation_id := 'http-${time.now().unix_micro()}'
 	if observe { ctx.set_custom_header('x-vhttpd-observation-id', observation_id) or {} }
-	if observe { ctx.observed_timing = &executor.HttpRequestTiming{} }
+	if observe {
+		ctx.observed_start_ns = started
+		ctx.observed_timing = &executor.HttpRequestTiming{}
+	}
 	defer { if observe { app.complete_http_observation(ctx, started, observation_id) } }
 	view := app.http_dispatch_view()
 	if !observe {
@@ -73,9 +87,9 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 		return proxy_worker_websocket(mut app, mut ctx, method, path)
 	}
 	apply_data_plane_scheme(mut ctx, view.scheme)
-	remote_addr := if isnil(ctx.conn) { '' } else { ctx.conn.peer_ip() or { '' } }
-	req_id := resolve_request_id(ctx, path)
-	trace_id := resolve_trace_id(ctx, path)
+	remote_addr := http_client_address(&ctx)
+	req_id := if ctx.forward_depth > 0 { ctx.observed_request_id } else { resolve_request_id(ctx, path) }
+	trace_id := if ctx.forward_depth > 0 { ctx.observed_trace_id } else { resolve_trace_id(ctx, path) }
 	ctx.observed_request_id = req_id
 	ctx.observed_trace_id = trace_id
 
@@ -108,6 +122,19 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 	})
 	dispatch_plan := view.pipelines.http_dispatch_plan(matched_rule, path)
 	ctx.observed_pipeline = dispatch_plan.pipeline_id
+	if ctx.observed_timing != none {
+		if rule := matched_rule {
+			if ctx.forward_depth > 0 || rule.forward_listener != '' {
+				ctx.observed_hops << executor.AdminHttpRouteHop{
+					listener: view.pipelines.http.listener_id
+					pipeline: rule.pipeline_id
+					egress: rule.egress_ref
+				}
+			}
+		} else if ctx.forward_depth > 0 {
+			ctx.observed_hops << executor.AdminHttpRouteHop{ listener: view.pipelines.http.listener_id }
+		}
+	}
 	if result := prepare_proxy_upload(mut ctx, dispatch_plan.rule, view.plan.engines[dispatch_plan.executor].kind == 'proxy') {
 		return result
 	}
@@ -140,7 +167,7 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 		}
 		if ctx.req.header.contains(.upgrade) {
 			return proxy_upgrade(mut app, mut ctx, selected, view.pipelines.http_logic_dispatch_request(method,
-				path, dispatch_plan, ctx.req, ctx.ip(), trace_id, req_id))
+				path, dispatch_plan, ctx.req, remote_addr, trace_id, req_id))
 		}
 	}
 	if cached_hit := view.pipelines.http_response_cache_hit(mut app.transport.cache, dispatch_plan,
@@ -161,9 +188,8 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 		}
 	}
 	mut facade := app.as_facade()
-	peer := if engine_selection.executor_kind() == 'proxy' { ctx.ip() } else { remote_addr }
 	base_dispatch_req := view.pipelines.http_logic_dispatch_request(method, path, dispatch_plan, ctx.req,
-		peer, trace_id, req_id)
+		remote_addr, trace_id, req_id)
 	mut proxy_stream := ?&ProxyStream(none)
 	mut reader := ?&executor.ProxyResponse(none)
 	if selected is executor.ProxyExecutor {

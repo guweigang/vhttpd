@@ -53,6 +53,14 @@ pub:
 	app_build_cfg         AppRuntimeBuildConfig
 }
 
+pub fn (cfg ServerRuntimeConfig) is_internal_listener() bool {
+	return cfg.plan.listeners[cfg.plan_listener_id].transport == 'internal'
+}
+
+pub fn (cfg ServerRuntimeConfig) binds_data_socket() bool {
+	return cfg.serve_data_plane && !cfg.is_internal_listener()
+}
+
 pub fn ServerRuntimeConfig.resolve(args []string, cfg config.VhttpdConfig) !ServerRuntimeConfig {
 	plan := config.load_runtime_plan_or_compile_config(args, cfg)!
 	plan_listener_id := plan.first_listener_id_or_default()
@@ -130,7 +138,8 @@ fn resolve_server_runtime_target(args []string, cfg config.VhttpdConfig, listene
 	}
 	ssl_cert := config.CliArgs.string_or(args, '--ssl-cert', ssl.cert)
 	ssl_cert_key := config.CliArgs.string_or(args, '--ssl-key', ssl.cert_key)
-	ssl_enabled := ssl.enabled || (ssl_cert.trim_space() != '' && ssl_cert_key.trim_space() != '')
+	ssl_enabled := resolved_plan.listeners[plan_listener_id].transport != 'internal'
+		&& (ssl.enabled || (ssl_cert.trim_space() != '' && ssl_cert_key.trim_space() != ''))
 	provider_settings := provider.ProviderRuntimeSettings.resolve(args, cfg)
 	workdir := os.getwd()
 	socket_label := if listener_id != '' {

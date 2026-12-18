@@ -12,6 +12,10 @@ pub struct Store {
 	key          string
 	legacy_path  string
 	declarations map[string]app_meta.Variable
+	environment  string
+	manifest     app_meta.Manifest
+	builtin_id   string
+	builtin_type string
 }
 
 pub struct Entry {
@@ -29,6 +33,7 @@ pub:
 	entries                []Entry
 	can_import_credentials bool
 	scoped_credentials bool
+	catalog Catalog
 }
 
 pub struct CopyResponse {
@@ -38,6 +43,7 @@ pub:
 
 pub struct Request {
 pub:
+	builtin_entry string
 	app_id                string
 	installation_id       string
 	change                Change
@@ -51,6 +57,9 @@ pub:
 	value  string
 	secret bool
 	keep_value bool
+	profile Profile
+	custom_template app_meta.CredentialTemplate
+	expected        string
 }
 
 struct StoredValue {
@@ -64,6 +73,7 @@ mut:
 	credentials          bool // Legacy binding marker, cleared after migration.
 	imported_credentials bool
 	values               map[string]StoredValue
+	bindings             map[string]Binding
 }
 
 pub fn for_engine(config_path string, engine_id string) !Store {
@@ -72,7 +82,28 @@ pub fn for_engine(config_path string, engine_id string) !Store {
 }
 
 pub fn apply_for_engine(config_path string, engine_id string, request Request) !View {
+	if request.builtin_entry != '' {
+		if request.app_id != '' || request.installation_id != '' || engine_id == '@environment' {return error('application_variables_target_changed')}
+		env := environment_store(config_path)!
+		return env.builtin_profiles(config_path, engine_id, request.builtin_entry, request.change)
+	}
+	if request.change.action.starts_with('profile_') && engine_id == '@environment' && request.app_id == '' && request.installation_id == '' {
+		env := environment_store(config_path)!
+		if request.change.action == 'profile_create' && request.change.custom_template.fields.len > 0 {
+			meta := app_meta.Manifest{ credential_templates: {
+				request.change.profile.kind: request.change.custom_template
+			} }
+			meta.validate_credentials()!
+			scoped := Store{ ...env, manifest: meta }
+			return scoped.edit_profiles(request.change)
+		}
+		return env.environment_profiles(config_path, request.change)
+	}
 	store := request_store(config_path, engine_id, request)!
+	if request.change.action == 'profile_delete' {
+		return store.environment_profiles(config_path, request.change)
+	}
+	if request.change.action.starts_with('profile_') { return store.edit_profiles(request.change) }
 	change := if request.include_import_status && request.change.action in [
 		'managed_set',
 		'managed_delete',
@@ -109,11 +140,11 @@ fn with_engine_declarations(config_path string, engine_id string, identity app_b
 	mut directory := root
 	for directory != boundary {
 		if os.is_link(directory) || os.dir(directory) == directory {
-			return Store{ ...store, declarations: manifest.variables }
+			return Store{ ...store, manifest: manifest, declarations: manifest.variables }
 		}
 		directory = os.dir(directory)
 	}
-	return Store{ ...store, declarations: manifest.variables,
+	return Store{ ...store, manifest: manifest, declarations: manifest.variables,
 		legacy_path: os.join_path(root, '.runtime', 'credentials.json') }
 }
 
@@ -125,6 +156,7 @@ pub fn for_application(config_path string, identity app_bundle.ApplicationIdenti
 	if !app_meta.valid_id(key) { return error('application_variables_identity_required') }
 	config_file := os.abs_path(config_path)
 	return Store{
+		environment: os.join_path(os.dir(config_file), '.runtime')
 		root:        os.join_path(os.dir(config_file), '.runtime', app_bundle.private_variables_dir,
 			sha256.hexhash(os.file_name(config_file))[..16])
 		key:         key
@@ -176,13 +208,13 @@ fn (s Store) import_credentials(state StoredState) !StoredState {
 		values[name] = value
 	}
 	if values.len > 256 { return error('application_variables_limit') }
-	return StoredState{ imported_credentials: true, values: values }
+	return StoredState{ ...state, credentials: false, imported_credentials: true, values: values }
 }
 
 pub fn private_path(path string) bool {
 	normalized := path.replace('\\', '/').to_lower().split('/')
 	return app_bundle.private_variables_dir in normalized || ('.runtime' in normalized
-		&& normalized.last() == 'credentials.json')
+		&& (normalized.last() == 'credentials.json' || 'credentials' in normalized))
 }
 
 pub fn (s Store) lookup(name string) ?string {
@@ -225,10 +257,25 @@ pub fn (s Store) list() ![]Entry {
 
 // Preview the declared requirements against the destination installation.
 pub fn missing_requirements(config_path string, identity app_bundle.ApplicationIdentity, manifest app_meta.Manifest) ![]string {
-	if identity.app_id == '' || manifest.variables.len == 0 { return []string{} }
+	names, _ := deployment_requirements(config_path, identity, manifest)!
+	return names
+}
+
+pub fn deployment_requirements(config_path string, identity app_bundle.ApplicationIdentity, manifest app_meta.Manifest) !([]string, Catalog) {
+	if identity.app_id == '' || (manifest.variables.len == 0 && manifest.credentials.len == 0) {
+		return []string{}, Catalog{}
+	}
 	store := for_application(config_path, identity)!
-	with_declarations := Store{ ...store, declarations: manifest.variables }
-	return with_declarations.list()!.filter(it.required && !it.configured).map(it.name)
+	declared := Store{ ...store, manifest: manifest, declarations: manifest.variables }
+	mut missing := declared.list()!.filter(it.required && !it.configured).map(it.name)
+	if manifest.credentials.len == 0 { return missing, Catalog{} }
+	catalog := declared.catalog()!
+	for alias, req in manifest.credentials {
+		if req.required && !catalog.profiles.any(it.id == catalog.bindings[alias] && it.kind == req.kind) {
+			missing << 'credentials.' + alias
+		}
+	}
+	return missing, catalog
 }
 
 pub fn (s Store) apply(change Change) ![]Entry {

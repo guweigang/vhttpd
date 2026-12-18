@@ -13,7 +13,15 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 		return error('runtime_plan_unsupported_version:${cfg.version}')
 	}
 	mut listeners := map[string]runtime_plan.ListenerPlan{}
+	mut internal_count := 0
 	for id, spec in cfg.listeners {
+		if spec.transport == 'internal' {
+			internal_count++
+			if spec.protocol != 'http' || spec.host != '' || spec.port != 0
+				|| spec.tls != V2TlsSpec{} || cfg.control.listener.trim_space() == 'listener:' + id {
+				return error('invalid_internal_listener:' + id)
+			}
+		}
 		validate_v2_sni_names(id, spec.tls.certificates)!
 		if spec.tls.activation != '' || spec.tls.managed_by != '' {
 			named := spec.tls.certificates.len > 0
@@ -43,14 +51,21 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 	compile_v2_storage_resources(cfg.resources.storage, mut resources)
 	compile_v2_secret_resources(cfg.resources.secret, mut resources)
 
+	if internal_count > 0 && internal_count == listeners.len {
+		return error('internal_listener_requires_network_entry')
+	}
 	mut engines := map[string]runtime_plan.EnginePlan{}
 	for id, spec in cfg.engines {
+		mut resolved := spec
+		if spec.kind == 'proxy' && spec.upstream.starts_with('listener:') {
+			resolved.upstream = gateway_origin(cfg, spec.upstream)!
+		}
 		engines[id] = runtime_plan.EnginePlan{
 			id:           id
 			kind:         spec.kind
 			resources:    parse_ref_list(spec.resources, .resource)!
 			capabilities: spec.capabilities.clone()
-			options:      compile_v2_engine_options(spec)
+			options:      compile_v2_engine_options(resolved)
 		}
 	}
 	mut adapters := map[string]runtime_plan.AdapterPlan{}
@@ -711,11 +726,15 @@ fn validate_runtime_plan_references(plan runtime_plan.RuntimePlan) ! {
 	for _, relay in plan.relays {
 		if ingress := relay.ingress {
 			validate_plan_ref_exists(ingress, plan)!
+			if ingress.domain == .listener && plan.listeners[ingress.id].transport == 'internal' {
+				return error('internal_listener_relay_ingress:' + ingress.id)
+			}
 		}
 		if auth := relay.auth {
 			validate_plan_ref_exists(auth, plan)!
 		}
 	}
+	validate_http_forwards(plan)!
 	validate_adapter_semantics(plan)!
 	validate_relay_database_semantics(plan)!
 	validate_engine_semantics(plan)!

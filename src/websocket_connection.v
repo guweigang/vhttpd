@@ -4,7 +4,7 @@ import time
 import veb
 import ws
 
-fn https_websocket_socket[T](ctx &T) ?int {
+fn https_socket_handle[T](ctx &T) ?int {
 	$for method in T.methods {
 		$if method.name == 'tls_socket_handle' {
 			return ctx.$method()

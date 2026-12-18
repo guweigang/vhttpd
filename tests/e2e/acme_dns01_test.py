@@ -5,13 +5,16 @@ import hashlib
 import json
 from pathlib import Path
 import ssl
+import subprocess
+import uuid
 import socket
 import tomllib
 import tempfile
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from acme_http01_test import running
+from acme_http01_test import running, reserve_ports
+import http.client
 from tls_reload_test import connect_tls, fingerprint
 
 ZONE = "example.test"
@@ -27,9 +30,10 @@ class DNSFixture:
         self.queries = []
         self.state = folder / "acme-state"
         self.state.mkdir(mode=0o700)
-        creds = folder / "dns.json"
-        creds.write_text(json.dumps(dict(zone=ZONE, endpoint=f"https://localhost:{ca}",
-                                         username="local-user", password="local-password", subdomain="alias")))
+        creds = folder / ".runtime/credentials/cloudflare-prod.json"
+        creds.parent.mkdir(mode=0o700, parents=True)
+        creds.write_text(json.dumps(dict(type="acme-dns", values=dict(endpoint=f"https://localhost:{ca}",
+                                         username="local-user", password="local-password", subdomain="alias"))))
         creds.chmod(0o600)
         (folder / "site.mts").write_text('export function http(ctx) { return ctx.text("wildcard", 200); }')
         self.config = folder / "dns.toml"
@@ -41,7 +45,6 @@ class DNSFixture:
                   .replace("https://acme-staging-v02.api.letsencrypt.org/directory", f"https://localhost:{ca}/dir")
                   .replace("https://cloudflare-dns.com/dns-query", f"https://localhost:{ca}/resolve")
                   .replace('dns_provider = "cloudflare"', 'dns_provider = "acme-dns"')
-                  .replace("./secrets/cloudflare.json", "dns.json")
                   .replace("../vjsx/hello-handler.mts", "./site.mts")
                   .replace('dns_propagation_timeout_seconds = "120"',
                            'dns_propagation_timeout_seconds = "10"\ninterval_seconds = "1"\nrenew_before_seconds = "5"'))
@@ -52,7 +55,62 @@ class DNSFixture:
         assert options["directory"] == f"https://localhost:{ca}/dir"
         assert options["dns_resolver_url"] == f"https://localhost:{ca}/resolve"
         assert parsed["listeners"]["https"]["host"] == "127.0.0.1"
-        self.config.write_text(config)
+        if getattr(self, 'component', False):
+            application = folder / 'apps' / 'certs'
+            application.mkdir(parents=True)
+            self.state = application / '.runtime'
+            app_id = str(uuid.uuid4())
+            (application / 'app.json').write_text(json.dumps(dict(
+                schema_version=1, id=app_id, name='certs', version='1.0.0', entry='component.toml',
+                credentials={'dns': dict(type='acme-dns', required=True)})))
+            header = config.split('[listeners.https]', 1)[0]
+            site, api, self.redirect = reserve_ports(3)
+            # Re-entering the plain backend socket would reset the scheme to http.
+            header += """
+[policies.security.forwarded]
+required_headers.x-forwarded-proto = "https"
+required_headers.x-forwarded-for = "127.0.0.1"
+"""
+            for target, port in [('site', site), ('api', api)]:
+                header += f"""
+[listeners.{target}]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = {port}
+[adapters.{target}]
+kind = "fixed-response"
+options.status = "200"
+options.body = "{target}"
+[[pipelines]]
+id = "{target}.http"
+ingress = "listener:{target}"
+policies = ["policy:security/forwarded"]
+match.paths = ["*"]
+egress = "adapter:{target}"
+"""
+            instance = (Path(__file__).with_name("gateway.toml").read_text()
+                        .replace('18443', str(https)).replace('18080', str(self.redirect))
+                        .replace('https://acme-staging-v02.api.letsencrypt.org/directory', f'https://localhost:{ca}/dir')
+                        .replace('cert = ".runtime/tls.pem"', 'cert = ".runtime/wildcard.pem"')
+                        .replace('cert_key = ".runtime/tls.pem"', 'cert_key = ".runtime/wildcard.pem"')
+                        .replace('dns_provider = "acme-dns"', f"""dns_provider = "acme-dns"
+dns_resolver_url = "https://localhost:{ca}/resolve"
+interval_seconds = "1"
+renew_before_seconds = "5"
+dns_propagation_timeout_seconds = "10" """))
+            if self.names == (WILDCARD,):
+                instance = instance.replace('hosts = ["example.test", "*.example.test"]', 'hosts = ["*.example.test"]')
+            assert tomllib.loads(instance)['engines']['acme']['options']['directory'] == f'https://localhost:{ca}/dir'
+            (application / 'component.toml').write_text(instance)
+            config = 'include = ["apps/certs/component.toml"]\n' + header
+            self.config.write_text(config)
+            request = dict(app_id=app_id, include_import_status=True,
+                           change=dict(action='profile_bind', name='dns', value='cloudflare-prod'))
+            subprocess.run([self.binary, '--workbench-application-variables', self.config, 'acme'],
+                           input=json.dumps(request) + '\n', text=True, check=True, capture_output=True)
+        else:
+            self.config.write_text(config)
 
     def update(self, req, body):
         assert req.headers["X-Api-User"] == "local-user"
@@ -79,6 +137,27 @@ class DNSFixture:
         assert self.queries[-1] >= 2
         assert self.values[-1] == digest(f"token{number}.".encode() + thumbprint).decode()
 
+    def verify_routes(self, https):
+        def request(domain, path, expected_status, body):
+            with connect_tls(https, server_hostname=domain) as stream:
+                stream.sendall(f"GET {path} HTTP/1.1\r\nHost: {domain}:{https}\r\nX-Forwarded-For: forged\r\nX-Forwarded-Proto: http\r\nConnection: close\r\n\r\n".encode())
+                reply = http.client.HTTPResponse(stream)
+                reply.begin()
+                data = reply.read()
+                assert (reply.status, data) == (expected_status, body), (domain, path, reply.status, data)
+
+        request("one.example.test", "/", 200, b"api")
+        request("two.example.test", "/", 404, b"Not Found")
+        if ZONE in self.names:
+            request(ZONE, "/api/users?limit=2", 200, b"api")
+            request(ZONE, "/api", 200, b"api")
+            request(ZONE, "/apiary", 200, b"site")
+        conn = http.client.HTTPConnection("127.0.0.1", self.redirect, timeout=5)
+        conn.request("GET", "/path?q=1", headers={"Host": f"one.example.test:{self.redirect}"})
+        response = conn.getresponse()
+        assert response.status == 308 and response.getheader("Location") == f"https://one.example.test:{https}/path?q=1", response.getheaders()
+        conn.close()
+
     def verify(self, command, folder, env, https, domains, certs):
         from acme_sni_test import certificate, wait_certificate
         with running(command, folder, "dns.log", env) as process:
@@ -99,6 +178,8 @@ class DNSFixture:
                 second = wait_certificate(https, "one.example.test", first)
                 assert fingerprint(existing) == first
                 assert certificate(https, "two.example.test") == second
+            if getattr(self, 'component', False):
+                self.verify_routes(https)
             assert process.poll() is None and len(certs) == 2
             assert list(domains.values()) == [self.names, self.names]
             assert len(set(self.values)) == len(self.values) == len(self.names) + 1
@@ -126,7 +207,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("vhttpd", type=Path)
     parser.add_argument("--wildcard-only", action="store_true")
+    parser.add_argument("--component", action="store_true")
     args = parser.parse_args()
+    DNSFixture.component = args.component
+    DNSFixture.binary = args.vhttpd.resolve()
     fixture = WildcardOnly if args.wildcard_only else DNSFixture
     with tempfile.TemporaryDirectory(prefix="acme-dns-", dir="/tmp") as root:
         verify(args.vhttpd.resolve(), Path(root), dns_fixture=fixture)

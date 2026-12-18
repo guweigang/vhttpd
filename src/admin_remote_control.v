@@ -159,7 +159,7 @@ fn remote_process_ready() bool {
 		if !ready { return false }
 	}
 	for cfg in configs {
-		if !cfg.serve_data_plane { continue }
+		if !cfg.binds_data_socket() { continue }
 		host := if cfg.host in ['', '0.0.0.0'] {
 			'127.0.0.1'
 		} else if cfg.host == '::' {

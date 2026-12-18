@@ -234,6 +234,8 @@ pub:
 
 pub struct AdminListenerRuntimeSummary {
 pub:
+	protocol      string
+	transport     string
 	listener_id   string
 	site_id       string
 	host          string

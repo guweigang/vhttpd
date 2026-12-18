@@ -1,0 +1,33 @@
+version = 2
+
+[listeners.gateway]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 18080
+
+[listeners.api]
+protocol = "http"
+transport = "internal"
+
+[[pipelines]]
+id = "gateway.api"
+ingress = "listener:gateway"
+match.paths = ["/api", "/api/*"]
+egress = "listener:api"
+
+[policies.security.client]
+required_headers.x-client = "demo"
+
+[adapters.orders]
+kind = "fixed-response"
+options.status = "200"
+options.body = "local orders"
+
+[[pipelines]]
+id = "api.orders"
+ingress = "listener:api"
+match.methods = ["GET"]
+match.paths = ["/api/orders"]
+policies = ["policy:security/client"]
+egress = "adapter:orders"

@@ -40,8 +40,16 @@ pub fn engine_identity(config_path string, engine_id string) !ApplicationIdentit
 	for source in config.runtime_config_sources(config_path)! {
 		doc := toml.parse_text(os.read_file(source.path)!)!
 		if engine_id !in doc.value('engines').as_map() { continue }
+		// Inline builtin engines belong to the environment, never to an unrelated
+		// app.json next to its main config. Installed instances own a component.
+		engine := doc.value('engines').as_map()[engine_id]!.as_map()
+		entry := (engine['entry'] or {toml.Any('')}).string()
+		if entry.starts_with('builtin:') && os.abs_path(source.path)==os.abs_path(config_path) {
+			return ApplicationIdentity{}
+		}
 		root := application_source_root(source.path, os.dir(config_path))!
 		if root == '' { return ApplicationIdentity{} }
+		if entry.starts_with('builtin:') && root == os.abs_path(os.dir(config_path)) {return ApplicationIdentity{}}
 		meta := app_meta.read(root)!
 		open_app_id := app_meta.read_open_app_id(root)!
 		if os.exists(os.join_path(root, '.vhttpd-installation.json')) {

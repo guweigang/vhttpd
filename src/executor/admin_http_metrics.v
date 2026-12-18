@@ -22,13 +22,25 @@ pub:
 	metrics AdminHttpMetrics
 }
 
+pub struct AdminHttpRouteHop {
+pub:
+	start_us i64
+	duration_us i64
+	listener string
+	pipeline string
+	egress   string
+}
+
 pub struct AdminHttpObservationError {
 pub:
+	hops []AdminHttpRouteHop
+	rejection string
 	stages AdminHttpStages
 	pipeline_id string
 	observation_id string
 	method string
 	status int
+	duration_us i64
 	duration_ms i64
 	at_unix i64
 }

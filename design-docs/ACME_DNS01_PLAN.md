@@ -53,20 +53,22 @@ state_dir = "acme-state"
 listener = "https"
 challenge = "dns-01"
 dns_provider = "cloudflare"
-dns_credentials_file = "./secrets/cloudflare.json"
+dns_credentials = "cloudflare-prod"
+dns_zone = "example.com"
+dns_zone_id = "YOUR_ZONE_ID"
 ```
 
 该示例覆盖 `example.com` 和 `www.example.com`，不覆盖 `a.b.example.com`。根域和泛域名的授权使用同一个 `_acme-challenge.example.com`。引擎先核对全部授权的名称及 wildcard 标志，跳过已有效的授权，再逐个写入 TXT、等待传播、验证并清理。清理失败时不会用下一条记录覆盖待清理句柄。
 
 从单域证书迁移时，旧证书缺少任一指定 SAN 就会触发重新签发。只有整个配置块验证通过后才会一起激活，续期时也会一次更新全部 SNI 名称。若旧 PEM 不覆盖完整配置，冷启动时该组会等待新证书就绪。
 
-不需要 HTTP-01 路由、http_origin 或 80 端口。DNS-01 引擎作为 HTTPS 监听器的后台任务启动，删除旧配置中指向同一 ACME 引擎的 HTTP 挑战路由。每个引擎选择一个 Provider 和一份凭据。替换示例域名后，创建独占状态目录和 PEM 父目录（0700）。凭据文件相对 module_root 解析，使用私有普通文件（0600），禁止使用符号链接。Cloudflare 示例文件内容如下。
+不需要 HTTP-01 路由、http_origin 或 80 端口。DNS-01 引擎作为 HTTPS 监听器的后台任务启动，删除旧配置中指向同一 ACME 引擎的 HTTP 挑战路由。每个引擎选择一个 Provider 和一份凭据。替换示例域名后，创建独占状态目录和 PEM 父目录（0700）。[环境凭据库](CREDENTIAL_PROFILES.md)位于主配置目录中的 `.runtime/credentials/`（0700），使用私有普通文件（0600），禁止使用符号链接。Cloudflare 示例文件为 `cloudflare-prod.json`。
 
 ```json
-{"zone":"example.com","zoneId":"YOUR_ZONE_ID","token":"YOUR_SCOPED_DNS_TOKEN"}
+{"type":"cloudflare","values":{"token":"YOUR_SCOPED_DNS_TOKEN"}}
 ```
 
-只授予目标区域所需权限。Namecheap 会重写整个区域，只有确认独占写入并显式配置 `exclusiveZone: true` 后才能启用。其他服务商的标识和 JSON 字段见 [SDK 配置表](../vjsx-dns/README.md)。勿把凭据放进 TOML、日志、版本库或站点公开目录。acme-dns 需要预先完成注册和 CNAME 委托。使用 staging 和生产 CA 时分别配置状态目录和证书路径，避免复用不同 CA 的账户或测试证书。
+只授予目标区域所需权限。Namecheap 会重写整个区域，只有确认独占写入并显式配置 `dns_exclusive_zone = "true"` 后才能启用。其他服务商的标识和 JSON 字段见 [SDK 配置表](../vjsx-dns/README.md)。勿把凭据放进 TOML、日志、版本库或站点公开目录。acme-dns 需要预先完成注册和 CNAME 委托。使用 staging 和生产 CA 时分别配置状态目录和证书路径，避免复用不同 CA 的账户或测试证书。
 
 默认通过 Cloudflare DNS-over-HTTPS 查询挑战名称，会向该解析器发送记录名。可通过 dns_resolver_url 指定自己的 HTTPS DNS JSON 端点，需支持 name 和 type=TXT 参数以及 Status、Answer 字段。每两秒检查一次指定 TXT，支持 CNAME 链，超时由 dns_propagation_timeout_seconds 设置（默认 120 秒，范围 1–900 秒）。单个递归解析器可见不能保证所有权威节点均已同步。
 

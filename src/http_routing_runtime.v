@@ -15,6 +15,7 @@ pub mut:
 	pipeline_group                  string
 	ingress_id                      string
 	egress_ref                      string
+	forward_listener                string
 	policy_refs                     []string
 	transform_refs                  []string
 	upload_completed_transform_refs []string
@@ -47,6 +48,7 @@ pub mut:
 	upload_completed_engine_ids     []string
 	status                          int
 	location                        string
+	append_request_uri              bool
 	body                            string
 }
 
@@ -187,6 +189,20 @@ fn (r RuntimeRouteRule) matches_http_request(method string, path string, query m
 }
 
 fn (r RuntimeRouteRule) matches_compiled_http_request(method string, path string, query map[string]string, headers map[string]string) bool {
+	return r.http_match_result(method, path, query, headers) == .matched
+}
+
+enum HttpMatchResult {
+	matched
+	method
+	host
+	path
+	header
+	query
+}
+
+// The request path and Explain use the same short-circuit order.
+fn (r RuntimeRouteRule) http_match_result(method string, path string, query map[string]string, headers map[string]string) HttpMatchResult {
 	if r.match_method.len > 0 {
 		upper_method := method.to_upper()
 		mut method_matched := false
@@ -198,12 +214,12 @@ fn (r RuntimeRouteRule) matches_compiled_http_request(method string, path string
 			}
 		}
 		if !method_matched {
-			return false
+			return .method
 		}
 	}
 	if r.match_host.len > 0
 		&& !route_match_string_list(r.match_host, headers['host'] or { '' }, true) {
-		return false
+		return .host
 	}
 	mut path_matched := false
 	if r.match_path_regexps.len > 0 {
@@ -231,21 +247,21 @@ fn (r RuntimeRouteRule) matches_compiled_http_request(method string, path string
 		}
 	}
 	if !path_matched {
-		return false
+		return .path
 	}
 	for key, expected in r.match_headers {
-		actual := headers[key.to_lower()] or { return false }
+		actual := headers[key.to_lower()] or { return .header }
 		if !match_query(expected, actual) {
-			return false
+			return .header
 		}
 	}
 	for key, expected_values in r.match_query {
-		actual := query[key] or { return false }
+		actual := query[key] or { return .query }
 		if !match_query_values(expected_values, actual) {
-			return false
+			return .query
 		}
 	}
-	return true
+	return .matched
 }
 
 fn match_query_values(patterns []string, value string) bool {

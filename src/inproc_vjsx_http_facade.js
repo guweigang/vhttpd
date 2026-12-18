@@ -430,6 +430,9 @@ globalThis.__vhttpd_create_runtime = function(meta) {
           return fallbackValue;
         }
       },
+      credentials(alias) {
+        return globalThis.vhttpdHost?.credentials?.(alias);
+      },
       getVar(name, fallbackValue = undefined) {
         return globalThis.vhttpdHost?.getVar?.(name, fallbackValue) ?? fallbackValue;
       },
@@ -608,6 +611,10 @@ globalThis.__vhttpd_create_runtime = function(meta) {
           if (typeof hostname !== "string") throw new TypeError("hostname must be a string");
           hostApi.tlsActivate(listener, hostname);
         },
+        canActivate(listener) {
+          if (typeof listener !== "string" || !listener) throw new TypeError("listener ID required");
+          return hostApi.tlsActivate(listener, "", false, true) === "true";
+        },
         targets(listener) {
           if (typeof listener !== "string" || !listener) throw new TypeError("listener ID required");
           return JSON.parse(hostApi.tlsActivate(listener, "", true));
@@ -725,6 +732,9 @@ globalThis.__vhttpd_create_runtime = function(meta) {
       },
       config(fallbackValue = undefined) {
         return fallbackValue;
+      },
+      credentials(alias) {
+        return globalThis.vhttpdHost?.credentials?.(alias);
       },
       getVar(name, fallbackValue = undefined) {
         return globalThis.vhttpdHost?.getVar?.(name, fallbackValue) ?? fallbackValue;
@@ -1269,6 +1279,9 @@ globalThis.__vhttpd_create_websocket_runtime = function(meta) {
           return fallbackValue;
         }
       },
+      credentials(alias) {
+        return globalThis.vhttpdHost?.credentials?.(alias);
+      },
       getVar(name, fallbackValue = undefined) {
         return globalThis.vhttpdHost?.getVar?.(name, fallbackValue) ?? fallbackValue;
       },
@@ -1408,6 +1421,9 @@ globalThis.__vhttpd_create_websocket_runtime = function(meta) {
       },
       config(_fallbackValue = undefined) {
         return _fallbackValue;
+      },
+      credentials(alias) {
+        return globalThis.vhttpdHost?.credentials?.(alias);
       },
       getVar(name, fallbackValue = undefined) {
         return globalThis.vhttpdHost?.getVar?.(name, fallbackValue) ?? fallbackValue;
@@ -1554,6 +1570,9 @@ globalThis.__vhttpd_create_websocket_frame = function(bundle) {
       } catch (_) {
         return fallbackValue;
       }
+    },
+    credentials(alias) {
+      return globalThis.vhttpdHost?.credentials?.(alias);
     },
     getVar(name, fallbackValue = undefined) {
       return globalThis.vhttpdHost?.getVar?.(name, fallbackValue) ?? fallbackValue;

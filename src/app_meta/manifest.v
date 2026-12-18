@@ -23,6 +23,8 @@ pub:
 	icon           string
 	entry          string = 'component.toml'
 	variables      map[string]Variable
+	credentials map[string]CredentialRequirement
+	credential_templates map[string]CredentialTemplate
 }
 
 pub struct Variable {
@@ -78,6 +80,7 @@ pub fn (m Manifest) validate() ! {
 			return error('app_meta_invalid_url')
 		}
 	}
+	m.validate_credentials()!
 	if m.variables.len > 256 { return error('app_meta_variable_limit') }
 	for name, variable in m.variables {
 		if !valid_variable_name(name) { return error('app_meta_invalid_variable') }
@@ -95,7 +98,8 @@ pub fn parse(text string) !Manifest {
 	fields := json.decode[map[string]json.Any](text) or { return error('app_meta_invalid_json') }
 	for key, _ in fields {
 		if key !in ['schema_version', 'id', 'name', 'display_name', 'version', 'description', 'author',
-			'license', 'homepage', 'repository', 'keywords', 'icon', 'entry', 'variables'] {
+			'license', 'homepage', 'repository', 'keywords', 'icon', 'entry', 'variables', 'credentials',
+			'credential_templates'] {
 			return error('app_meta_unknown_field:' + key)
 		}
 	}
@@ -107,6 +111,8 @@ pub fn parse(text string) !Manifest {
 			if value !is int && value !is i64 && value !is i8 && value !is i16 && value !is i32 && value !is u8 && value !is u16 && value !is u32 && value !is u64 && value !is f64 && value !is f32 {
 				return error('app_meta_invalid_type')
 			}
+		} else if key in ['credentials', 'credential_templates'] {
+			validate_credential_json(key, value)!
 		} else if key == 'variables' {
 			if value !is map[string]json.Any { return error('app_meta_invalid_type') }
 			for _, declaration in value {

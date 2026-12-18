@@ -6,7 +6,7 @@ import upstream.transport
 import veb
 import ws
 
-// Only explicit HTTP proxy routes take precedence over built-in handlers and local WebSocket sessions.
+// Explicit proxy and forward routes take precedence over built-in handlers and local WebSocket sessions.
 fn (view HttpDispatchView) matches_proxy(ctx Context, method string, target string) bool {
 	if target == '' { return false }
 	path, query := transport.normalize_request_target(target)
@@ -17,7 +17,7 @@ fn (view HttpDispatchView) matches_proxy(ctx Context, method string, target stri
 		headers:           transport.header_map_from_request(ctx.req)
 		body:              ctx.req.data
 	}) or { return false }
-	return view.plan.engines[rule.engine_id].kind == 'proxy'
+	return rule.forward_listener != '' || view.plan.engines[rule.engine_id].kind == 'proxy'
 }
 
 fn proxy_upgrade(mut app App, mut ctx Context, proxy executor.ProxyExecutor, req executor.HttpLogicDispatchRequest) veb.Result {

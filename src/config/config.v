@@ -78,6 +78,8 @@ pub mut:
 pub struct VjsxConfig {
 pub mut:
 	variable_engine string @[skip]
+	acme_provider string @[skip]
+	acme_profile string @[skip]
 	app_entry         string   @[toml: 'app_entry']
 	module_root       string   @[toml: 'module_root']
 	build_root        string   @[toml: 'build_root']

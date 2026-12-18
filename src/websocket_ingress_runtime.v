@@ -507,7 +507,7 @@ fn reserve_inbound_websocket(mut app App, ctx Context) ?&ws.IngressRun {
 		run.attach(ctx.conn.sock.handle)
 	} else if ctx.client_fd >= 0 {
 		run.attach(ctx.client_fd)
-	} else if fd := https_websocket_socket[veb.Context](&ctx.Context) {
+	} else if fd := https_socket_handle[veb.Context](&ctx.Context) {
 		run.attach_tls(fd)
 	} else {
 		false

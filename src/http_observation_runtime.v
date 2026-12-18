@@ -42,22 +42,39 @@ fn http_metrics_record(previous HttpObservedMetrics, status int, duration_ms i64
 }
 
 fn (mut observations HttpObservations) record(pipeline string, method string, status int, duration_ms i64, observation_id string, at_unix i64) {
-	observations.record_staged(pipeline,method,status,duration_ms,observation_id,at_unix,executor.AdminHttpStages{})
+	observations.record_staged(pipeline,method,status,duration_ms,observation_id,at_unix,executor.AdminHttpStages{}, [], '', duration_ms * 1000)
 }
 
-fn (mut observations HttpObservations) record_staged(pipeline string, method string, status int, duration_ms i64, observation_id string, at_unix i64, stages executor.AdminHttpStages) {
+fn (mut observations HttpObservations) record_staged(pipeline string, method string, status int, duration_ms i64, observation_id string, at_unix i64, stages executor.AdminHttpStages, hops []executor.AdminHttpRouteHop, rejection string, duration_us i64) {
 	observations.total = http_metrics_record(observations.total, status, duration_ms, at_unix)
 	key := if pipeline in observations.routes || observations.routes.len < 512 { pipeline } else { '@overflow' }
 	previous := observations.routes[key] or { HttpObservedMetrics{} }
 	observations.routes[key] = http_metrics_record(previous, status, duration_ms, at_unix)
 	observations.record_window(key, status, duration_ms, at_unix)
+	if duration_ms < 1 && status < 400 { return }
+	mut path := hops.clone()
+	if path.len > 0 {
+		path[0] = executor.AdminHttpRouteHop{ ...path[0], duration_us: duration_us }
+	}
+	entry := executor.AdminHttpObservationError{
+		duration_us: duration_us
+		hops: path
+		rejection: rejection
+		stages: stages
+		pipeline_id: key
+		method: method
+		status: status
+		duration_ms: duration_ms
+		observation_id: observation_id
+		at_unix: at_unix
+	}
 	if duration_ms >= 1 {
 		mut samples := observations.requests[key] or { HttpObservationRing{} }
-		samples.append(executor.AdminHttpObservationError{stages:stages,pipeline_id: key, method: method, status: status, duration_ms: duration_ms, observation_id: observation_id, at_unix: at_unix}, 50)
+		samples.append(entry, 50)
 		observations.requests[key] = samples
 	}
 	if status >= 400 {
-		observations.errors.append(executor.AdminHttpObservationError{stages:stages,pipeline_id: key, method: method, status: status, duration_ms: duration_ms, observation_id: observation_id, at_unix: at_unix}, 20)
+		observations.errors.append(entry, 20)
 	}
 }
 
@@ -69,13 +86,17 @@ fn (mut app App) complete_http_observation(ctx &Context, started i64, observatio
 	duration_ms := total_ns / 1000000
 	stages := ctx.observed_stages(total_ns)
 	at_unix := time.now().unix()
+	// One completion belongs to the entry listener. Application logs still
+	// identify the last pipeline that handled the request.
+	entry_pipeline := if ctx.observed_hops.len > 0 { ctx.observed_hops[0].pipeline } else { ctx.observed_pipeline }
 	app.control_plane.mu.@lock()
-	pipeline := if ctx.observed_pipeline in app.control_plane.http_observations.routes || app.control_plane.http_observations.routes.len < 512 { ctx.observed_pipeline } else { '@overflow' }
-	app.control_plane.http_observations.record_staged(ctx.observed_pipeline, ctx.req.method.str(), status, duration_ms, observation_id, at_unix, stages)
+	pipeline := if entry_pipeline in app.control_plane.http_observations.routes || app.control_plane.http_observations.routes.len < 512 { entry_pipeline } else { '@overflow' }
+	app.control_plane.http_observations.record_staged(entry_pipeline, ctx.req.method.str(), status, duration_ms, observation_id, at_unix, stages, ctx.observed_hops, ctx.observed_rejection, total_ns / 1000)
 	app.control_plane.mu.unlock()
 	scope := app.control_plane.application_log_scope(ctx.observed_pipeline, app.app_build_cfg.plan_listener_id)
 	mut application_log := application_logs.shared()
 	application_log.append(scope, application_logs.Record{
+		observation_id: observation_id
 		pipeline_id:ctx.observed_pipeline
 		request_id:if ctx.observed_request_id != '' { ctx.observed_request_id } else { observation_id }
 		trace_id:ctx.observed_trace_id

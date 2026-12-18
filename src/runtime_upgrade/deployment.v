@@ -45,6 +45,7 @@ pub:
 	config_path string
 	files       []app_bundle.FileView
 	missing_variables []string
+	credential_catalog app_variables.Catalog
 	preserved   []string
 	revision    string
 }
@@ -239,12 +240,14 @@ pub fn prepare_deployment(path string) !DeploymentPreview {
 		}
 	}
 	installation := app_bundle.payload_installation(payload)!
-	missing_variables := if installation.app_id == '' || component_id == '' { []string{} } else {
-		app_variables.missing_requirements(r.config_path, app_bundle.ApplicationIdentity{
+	mut missing_variables := []string{}
+	mut credential_catalog := app_variables.Catalog{}
+	if installation.app_id != '' && component_id != '' {
+		missing_variables,credential_catalog = app_variables.deployment_requirements(r.config_path, app_bundle.ApplicationIdentity{
 			app_id: installation.app_id, installation_id: installation.id
 		}, app_bundle.component_manifest(payload)!)!
 	}
-	preview := DeploymentPreview{ installation: installation, missing_variables: missing_variables, id: r.id, config_path: r.config_path, files: views, preserved: preserved, revision: deployment_revision(target_sources) }
+	preview := DeploymentPreview{ installation: installation, credential_catalog: credential_catalog, missing_variables: missing_variables, id: r.id, config_path: r.config_path, files: views, preserved: preserved, revision: deployment_revision(target_sources) }
 	private_write(os.join_path(dir, 'plan.json'), json.encode(DeploymentPlan{ preview: preview, files: files, configs: payload.configs, previous_manifest: previous_manifest, component_id: component_id }))!
 	private_write(os.join_path(dir, 'preview.json'), json.encode(preview))!
 	return preview

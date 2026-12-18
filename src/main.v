@@ -12,7 +12,11 @@ pub struct Context {
 	veb.Context
 	request_id.RequestIdContext
 mut:
+	forward_depth int
 	observed_pipeline string
+	observed_start_ns i64
+	observed_hops []executor.AdminHttpRouteHop
+	observed_rejection string
 	observed_request_id string
 	observed_trace_id string
 	// Request-owned observation state; absent for unobserved/upgrade requests.

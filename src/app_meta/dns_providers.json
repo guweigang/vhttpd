@@ -1,0 +1,91 @@
+{
+  "cloudflare": {
+    "type": "cloudflare",
+    "resources": [
+      "zoneId"
+    ]
+  },
+  "aliyun": {
+    "type": "aliyun"
+  },
+  "tencentcloud": {
+    "type": "tencentcloud"
+  },
+  "route53": {
+    "type": "route53",
+    "resources": [
+      "zoneId"
+    ]
+  },
+  "acme-dns": {
+    "type": "acme-dns"
+  },
+  "huaweicloud": {
+    "type": "huaweicloud",
+    "resources": [
+      "zoneId",
+      "projectId"
+    ]
+  },
+  "volcengine": {
+    "type": "volcengine",
+    "resources": [
+      "zoneId"
+    ]
+  },
+  "baiducloud": {
+    "type": "baiducloud"
+  },
+  "rainyun": {
+    "type": "rainyun",
+    "resources": [
+      "domainId"
+    ]
+  },
+  "westcn": {
+    "type": "westcn"
+  },
+  "godaddy": {
+    "type": "godaddy"
+  },
+  "namecheap": {
+    "type": "namecheap",
+    "resources": [
+      "exclusiveZone"
+    ]
+  },
+  "namecom": {
+    "type": "namecom"
+  },
+  "namesilo": {
+    "type": "namesilo"
+  },
+  "porkbun": {
+    "type": "porkbun"
+  },
+  "vercel": {
+    "type": "vercel",
+    "resources": [
+      "teamId?"
+    ]
+  },
+  "spaceship": {
+    "type": "spaceship"
+  },
+  "dynadot": {
+    "type": "dynadot"
+  },
+  "ovh": {
+    "type": "ovh",
+    "resources": [
+      "region?"
+    ]
+  },
+  "aliesa": {
+    "type": "aliyun",
+    "resources": [
+      "siteId",
+      "region?"
+    ]
+  }
+}

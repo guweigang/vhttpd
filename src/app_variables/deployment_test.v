@@ -5,7 +5,7 @@ import app_meta
 import os
 
 fn test_deployment_provisions_only_missing_values_and_rolls_back_its_own_changes() {
-	root := fixture_root() + '-provision'
+	root := os.join_path(os.temp_dir(), 'vhttpd-vars-' + os.getpid().str()) + '-provision'
 	defer { os.rmdir_all(root) or {} }
 	config_path := os.join_path(root, 'vhttpd.toml')
 	identity := app_bundle.ApplicationIdentity{
@@ -51,7 +51,7 @@ fn test_deployment_provisions_only_missing_values_and_rolls_back_its_own_changes
 }
 
 fn test_stale_variable_preview_does_not_change_the_store() {
-	root := fixture_root() + '-stale'
+	root := os.join_path(os.temp_dir(), 'vhttpd-vars-' + os.getpid().str()) + '-stale'
 	defer { os.rmdir_all(root) or {} }
 	config_path := os.join_path(root, 'vhttpd.toml')
 	identity := app_bundle.ApplicationIdentity{

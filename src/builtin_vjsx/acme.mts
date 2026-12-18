@@ -253,7 +253,7 @@ const propagationSeconds = Number(appConfig.dns_propagation_timeout_seconds || 1
 function settings(runtime) {
   if (!runtime.moduleRoot || !appConfig.state_dir || !appConfig.listener ||
       (!dnsMode && (challengeType !== "http-01" || !appConfig.http_origin)) ||
-      (dnsMode && (!appConfig.dns_provider || !appConfig.dns_credentials_file ||
+      (dnsMode && (!appConfig.dns_provider || !appConfig.dns_zone ||
         !Number.isSafeInteger(propagationSeconds) || propagationSeconds < 1 || propagationSeconds > 900)) ||
       !Number.isSafeInteger(interval) || interval < 1 ||
       !Number.isSafeInteger(renewBefore) || renewBefore < 1) {
@@ -283,9 +283,7 @@ function settings(runtime) {
   }
   const bundles = new Set();
   const account = resolve(state, "account.json");
-  const credentials = dnsMode ? resolve(runtime.moduleRoot, appConfig.dns_credentials_file) : "";
   const pending = resolve(state, "dns-cleanup.json");
-  if (credentials === account || credentials === pending) throw new Error("DNS credentials conflict with ACME state");
   for (const target of targets) {
     for (const domain of target.domains) {
       const wildcard = domain.startsWith("*.");
@@ -296,13 +294,13 @@ function settings(runtime) {
       }
     }
     target.bundle = resolve(target.bundle);
-    if (bundles.has(target.bundle) || target.bundle === account || target.bundle === credentials || (dnsMode && target.bundle === pending)) {
+    if (bundles.has(target.bundle) || target.bundle === account || (dnsMode && target.bundle === pending)) {
       throw new Error("each ACME certificate block needs its own PEM file");
     }
     bundles.add(target.bundle);
   }
   return { readiness: readiness ? readiness.origin + readyPath : "", ca: ca.origin, state, account, targets,
-    resolver: resolver?.href, credentials, pending };
+    resolver: resolver?.href, pending };
 }
 
 async function checkPrivateDirectory(path: string) {
@@ -341,11 +339,12 @@ async function readPrivate(path: string) {
   return fs.readFileSync(path, "utf8");
 }
 
-async function dnsProvider(runtime, opts) {
-  const raw = await readPrivate(opts.credentials);
-  let config;
-  try { config = JSON.parse(raw); } catch { throw new Error("missing or invalid DNS credentials file"); }
-  return createDNS({...config, provider: appConfig.dns_provider}, fromRuntime(runtime));
+function dnsProvider(runtime) {
+  const credentials = runtime.credentials("dns");
+  if (!credentials) throw new Error("DNS credential profile missing, unsafe or incompatible");
+  const resources = JSON.parse(appConfig.dns_resources || "{}");
+  if (appConfig.dns_provider === "namecheap") resources.exclusiveZone = resources.exclusiveZone === "true";
+  return createDNS({...credentials, ...resources, zone:appConfig.dns_zone, provider:appConfig.dns_provider}, fromRuntime(runtime));
 }
 
 async function waitForTxt(runtime, resolver, name, value) {
@@ -440,7 +439,7 @@ async function renewCertificate(runtime, opts, {domains, bundle, hostname}) {
     }
     // A stale handle must not block activation of a saved certificate above.
     if (dnsMode && fs.existsSync(opts.pending)) return;
-    const dns = dnsMode ? await dnsProvider(runtime, opts) : null;
+    const dns = dnsMode ? dnsProvider(runtime) : null;
     const request = async (method, url, body = "") => {
       if (new URL(url).origin !== opts.ca) throw new Error("ACME request left the configured directory origin");
       const result = await runtime.httpFetch({
@@ -497,11 +496,13 @@ export const jobs = {
     if (dnsMode && fs.existsSync(opts.pending)) {
       try {
         const handle = JSON.parse(await readPrivate(opts.pending));
-        await cleanupDns(await dnsProvider(runtime, opts), opts.pending, handle);
+        await cleanupDns(dnsProvider(runtime), opts.pending, handle);
       } catch {
         runtime.error("[acme] DNS cleanup still pending, check credentials and dns-cleanup.json");
       }
     }
+    // Startup jobs can run while other engines are still warming up.
+    if (dnsMode && !runtime.tls.canActivate(appConfig.listener)) return;
     for (const target of opts.targets) await renewCertificate(runtime, opts, target);
   }
 };

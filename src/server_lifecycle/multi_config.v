@@ -98,22 +98,33 @@ pub fn resolve_multi_server_runtime_config(args []string, cfg config.VhttpdConfi
 fn resolve_plan_multi_server_runtime_config(args []string, cfg config.VhttpdConfig, plan runtime_plan.RuntimePlan) !MultiServerRuntimeConfig {
 	mut listener_ids := plan.listeners.keys()
 	listener_ids.sort()
+	network_ids := listener_ids.filter(plan.listeners[it].transport != 'internal')
+	if network_ids.len == 0 {
+		return error('internal_listener_requires_network_entry')
+	}
 	requested_admin_owner := if control_listener := plan.control.listener {
 		if control_listener.domain == .listener {
 			control_listener.id
 		} else {
 			''
 		}
-	} else if listener_ids.len > 0 {
-		listener_ids[0]
 	} else {
-		''
+		network_ids[0]
 	}
 	admin_owner_listener_id := plan.listener_app_owner_id(requested_admin_owner, listener_ids)
 	mut used_bindings := map[string]bool{}
 	mut targets := []MultiServerResolveTarget{cap: listener_ids.len}
 	for listener_id in listener_ids {
 		listener := plan.listeners[listener_id]
+		// Internal listeners still need an App and executor, but own no bind address.
+		if listener.transport == 'internal' {
+			targets << MultiServerResolveTarget{
+				id: listener_id
+				site_id: listener_id
+				cfg: cfg
+			}
+			continue
+		}
 		host := if listener.host.trim_space() == '' { '127.0.0.1' } else { listener.host }
 		if listener.port <= 0 {
 			return error('runtime_plan_listener_missing_port:${listener_id}')

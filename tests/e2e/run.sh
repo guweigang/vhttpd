@@ -15,6 +15,9 @@ php "${SCRIPT_DIR}/../protocol/feishu-message-update.php"
 php "${SCRIPT_DIR}/../protocol/feishu-one-shot-reply.php"
 node --test "${SCRIPT_DIR}/../protocol/feishu-one-shot-reply.test.mjs"
 python3 "${SCRIPT_DIR}/proxy_test.py"
+python3 "${SCRIPT_DIR}/http_forward_test.py"
+python3 "${SCRIPT_DIR}/internal_listener_test.py"
+python3 "${SCRIPT_DIR}/pipeline_explain_test.py"
 if [[ "${VHTTPD_E2E_HEADSCALE:-0}" == 1 ]]; then
   bash "${SCRIPT_DIR}/headscale_proxy_test.sh"
 fi

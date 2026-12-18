@@ -1,5 +1,7 @@
 module executor
 
+import app_meta
+import app_bundle
 import config
 import json2 as json
 import os
@@ -318,11 +320,54 @@ fn resolve_builtin_acme(input config.VhttpdConfig, engine runtime_plan.EnginePla
 	cfg.vjsx.signature_include = []
 	cfg.vjsx.signature_exclude = []
 	cfg.vjsx.runtime_profile = 'node'
-	cfg.vjsx.thread_count = if cfg.vjsx.thread_count < 2 { 2 } else { cfg.vjsx.thread_count }
+	// HTTP-01 needs a second lane to answer challenges during issuance.
+	if engine.options.strings['challenge'] != 'dns-01' && cfg.vjsx.thread_count < 2 {
+		cfg.vjsx.thread_count = 2
+	}
 	cfg.vjsx.enable_fs = true
 	cfg.vjsx.enable_network = true
 	cfg.vjsx.enable_process = false
-	options := json.encode(engine.options.strings, escape_unicode: true)
+	mut settings := engine.options.strings.clone()
+	if 'dns_credentials_file' in settings {
+		return error('use dns_credentials instead of dns_credentials_file')
+	}
+	if settings['challenge'] == 'dns-01' {
+		providers := app_meta.dns_providers()!
+		provider := settings['dns_provider']
+		spec := providers[provider] or { return error('unknown_dns_provider') }
+		cfg.vjsx.acme_provider = provider
+		cfg.vjsx.acme_profile = settings['dns_credentials']
+		if cfg.vjsx.acme_profile == '' {
+			// A component resolves its binding from the target installation.
+			// Keep profile IDs and secrets out of its portable TOML.
+			manifest := app_bundle.engine_manifest(cfg.config_path,engine.id)!
+			if manifest.credentials['dns'].kind != spec.kind || !manifest.credentials['dns'].required {
+				return error('invalid_builtin_dns_declaration')
+			}
+		} else if !app_meta.valid_profile_id(cfg.vjsx.acme_profile) {
+			return error('invalid_dns_credentials_or_zone')
+		}
+		if settings['dns_zone'].trim_space() == '' {
+			return error('invalid_dns_credentials_or_zone')
+		}
+		if settings['state_dir']=='.runtime' {
+			state := os.join_path(cfg.vjsx.module_root,'.runtime')
+			if os.is_link(state) {return error('unsafe_acme_state_dir')}
+			if !os.exists(state) {os.mkdir(state,mode:0o700)!}
+		}
+		mut resources := map[string]string{}
+		for field in spec.resources {
+			key := field.trim_right('?')
+			option := app_meta.dns_option(field)
+			if settings[option] == '' {
+				if field.ends_with('?') { continue }
+				return error('missing_acme_option:' + option)
+			}
+			resources[key] = settings[option]
+		}
+		settings['dns_resources'] = json.encode(resources)
+	}
+	options := json.encode(settings, escape_unicode: true)
 	write_builtin_dns_modules(directory.path)!
 	os.write_file(cfg.vjsx.app_entry, builtin_acme_source.to_string())!
 	os.write_file(os.join_path(directory.path, 'acme-config.mjs'), 'export default ${options};\n')!

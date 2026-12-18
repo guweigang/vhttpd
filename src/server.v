@@ -120,6 +120,8 @@ fn (r &ActiveRuntimeRegistry) listener_summaries() []executor.AdminListenerRunti
 		errors := app.control_plane.http_observations.errors.snapshot()
 		app.control_plane.mu.unlock()
 		summaries << executor.AdminListenerRuntimeSummary{
+			protocol: cfg.plan.listeners[cfg.plan_listener_id].protocol
+			transport: cfg.plan.listeners[cfg.plan_listener_id].transport
 			listener_id: cfg.plan_listener_id
 			site_id:     cfg.site_id
 			host:        cfg.host
@@ -458,6 +460,7 @@ fn main() {
 		println(result)
 		return
 	}
+	if os.args.len == 2 && os.args[1] == '--workbench-credentials-version' { println('1'); return }
 	if os.args.len == 2 && os.args[1] == '--workbench-component-version' { println('4'); return }
 	if os.args.len == 2 && os.args[1] == '--workbench-deploy-version' { println('1'); return }
 	if os.args.len == 3 && os.args[1] == '--workbench-deploy-prepare' {

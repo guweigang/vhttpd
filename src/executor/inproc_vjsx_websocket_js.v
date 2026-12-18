@@ -90,6 +90,9 @@ fn InProcVjsxWebSocketJs.runtime(ctx &vjsx.Context, runtime_meta InProcVjsxRunti
 	host_api := ctx.js_global('vhttpdHost')
 	defer { host_api.free() }
 	if host_api.is_object() {
+		credentials := host_api.get('credentials')
+		defer { credentials.free() }
+		if credentials.is_function() { runtime.set('credentials', credentials) }
 		get_var := host_api.get('getVar')
 		defer { get_var.free() }
 		if get_var.is_function() { runtime.set('getVar', get_var) }

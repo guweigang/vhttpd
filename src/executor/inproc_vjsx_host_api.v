@@ -48,6 +48,9 @@ fn InProcVjsxHostApi.builder(mut state VjsxExecutorState, idx int, mut cache con
 		name:  'sessionStore'
 		value: InProcVjsxHostApi.session_store_builder(mut state, idx)
 	}, vjsx.HostObjectField{
+		name: 'credentials'
+		value: InProcVjsxHostApi.credentials_builder(state.facade.config.variables)
+	}, vjsx.HostObjectField{
 		name:  'getVar'
 		value: InProcVjsxHostApi.variable_builder(state.facade.config.variables)
 	}, vjsx.HostObjectField{
