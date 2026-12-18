@@ -1761,8 +1761,14 @@ fn test_builtin_logic_executor_spec_exposes_runtime_models() {
 
 fn test_admin_logic_executor_specs_snapshot_lists_builtin_executors() {
 	mut app := App{}
-	snapshot := app.admin_logic_executor_specs_snapshot()
-	assert snapshot.len == 4
+	specs := app.admin_logic_executor_specs_snapshot()
+	assert specs.map(it.kind) == ['proxy', 'none', 'php', 'php-cgi', 'vjsx']
+	assert specs[0].logic_provider == 'proxy'
+	assert specs[0].logic_executor_lifecycle == 'proxy'
+	assert specs[0].logic_executor_model == 'embedded'
+	assert specs[0].worker_backend_mode == 'disabled'
+	assert specs[0].config_surface.section == 'proxy'
+	snapshot := specs[1..]
 	assert snapshot[0].kind == 'none'
 	assert snapshot[0].logic_provider == 'none'
 	assert snapshot[0].logic_executor_lifecycle == 'disabled'
@@ -1805,8 +1811,11 @@ fn test_internal_admin_executors_returns_builtin_executor_specs() {
 		path:   '/admin/executors'
 	})
 	assert resp.status == 200
-	snapshot := json.decode[[]executor.AdminLogicExecutorSpecSnapshot](resp.body) or { panic(err) }
-	assert snapshot.len == 4
+	specs := json.decode[[]executor.AdminLogicExecutorSpecSnapshot](resp.body) or { panic(err) }
+	assert specs.map(it.kind) == ['proxy', 'none', 'php', 'php-cgi', 'vjsx']
+	assert specs[0].logic_provider == 'proxy'
+	assert specs[0].config_surface.section == 'proxy'
+	snapshot := specs[1..]
 	assert snapshot[0].kind == 'none'
 	assert snapshot[0].logic_provider == 'none'
 	assert snapshot[0].logic_executor_lifecycle == 'disabled'
