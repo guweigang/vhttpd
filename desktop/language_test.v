@@ -127,9 +127,9 @@ fn test_about_text_uses_selected_language_and_desktop_release_metadata() {
  app:=Workshop{runtime_info:host.RuntimeInfo{ready:true,version:'0.9.1'}}
  workbench_language='en'
  english:=app.workbench_about_text()
- assert english.split_into_lines().len == 4
+ assert english.split_into_lines().len == 5
  assert english.starts_with('vhttpd workbench ' + desktop_version + '\nReleased on ')
- assert english.contains('Powered by vlang & ui\n© Bullsoft.org')
+ assert english.contains('vhttpd.dev\nPowered by vlang & ui\n© Bullsoft.org')
  assert !english.contains('vhttpd 0.9.1')
  workbench_language='zh-CN'
  assert app.workbench_about_text().contains('发布于 ' + desktop_release_date())

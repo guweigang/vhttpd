@@ -30,6 +30,7 @@ fn configured_workspace(path string) RuntimeWorkspace {
 			identity = found
 		}
 		groups << RuntimeApplication{
+			builtin_entry: app.builtin_entry
 			id:             app.id
 			label:          app.label
 			status:         'configured'
@@ -39,7 +40,7 @@ fn configured_workspace(path string) RuntimeWorkspace {
 				app_bundle.ApplicationIdentity{}
 			}
 			identity_error: identity_error
-			listeners:      app.listeners.map(ApplicationListener{ id: it.id, protocol: it.protocol, host: it.host, port: it.port, tls: it.tls, control: it.control })
+			listeners:      app.listeners.map(ApplicationListener{ id: it.id, transport: it.transport, protocol: it.protocol, host: it.host, port: it.port, tls: it.tls, control: it.control })
 			engines:        app.engines.map(ApplicationItem{ id: it.id, kind: it.kind })
 			pipelines:      app.pipelines.map(ApplicationPipeline{ id: it.id, ingress: it.ingress, engine: it.engine, egress: it.egress, resources: it.resources })
 			resources:      app.resources.map(ApplicationItem{ id: it.id, kind: it.kind })
@@ -48,7 +49,7 @@ fn configured_workspace(path string) RuntimeWorkspace {
 	}
 	mut applications := []RuntimeApplication{}
 	for app in groups {
-		if app.listeners.any(!it.control) || app.pipelines.any(it.engine != '') {
+		if app.builtin_entry != '' || app.listeners.any(!it.control) || app.pipelines.any(it.engine != '') {
 			applications << application_with_bindings(app, groups)
 		}
 	}

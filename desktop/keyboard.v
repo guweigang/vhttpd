@@ -68,7 +68,7 @@ fn collect_focus_targets(element ui.Element, scroll string, x f64, y f64, mut ta
 fn all_focus_targets(root ui.Element) []FocusTarget {
 	mut targets := []FocusTarget{}
 	for child in root.children {
-		if child.id in [deployment_connection_modal_id, remote_connection_edit_modal_id, server_metrics_modal_id] {
+		if child.id in [profile_modal_id, deployment_connection_modal_id, remote_connection_edit_modal_id, server_metrics_modal_id] {
 			collect_focus_targets(child, '', 0, 0, mut targets)
 			return targets
 		}
@@ -116,6 +116,11 @@ fn workbench_key(raw_key string) {
 	$if macos { if raw_key == 'escape' && C.vhttpd_workbench_menu_tracking() != 0 { return } }
 	key := if os.user_os() != 'macos' { raw_key.replace('ctrl+', 'cmd+') } else { raw_key }
 	mut app := unsafe { workshop }
+	if app.variable_editor.profiles.editing && key == 'escape' {
+		handle_event('profile_cancel')
+		ui.consume_key()
+		return
+	}
 	if app.server_monitor_open() && key == 'escape' {
 		handle_event('server_metrics_close')
 		ui.consume_key()

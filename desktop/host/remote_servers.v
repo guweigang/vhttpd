@@ -60,9 +60,10 @@ pub fn save_remote_servers(items []RemoteServer) ! {
 	os.mv(temp, path)!
 }
 
-pub enum ServerAction { metrics application_variables takeover_auto  uninstall_application remove_environment remove_runtime relay_probe mcp_ordinary_relay mcp_package mcp_lifecycle mcp_inspect mcp_shared_config mcp_runtime_upgrade mcp_release mcp_hub relay_logs relay_load relay_save relay_delete connect trust disconnect inspect install create start upgrade prepare_deploy deploy discard_deploy shutdown }
+pub enum ServerAction { metrics application_variables takeover_auto  uninstall_application remove_environment remove_runtime relay_probe mcp_ordinary_relay mcp_package mcp_lifecycle mcp_inspect mcp_shared_config mcp_runtime_upgrade mcp_release mcp_hub mcp_public_ingress relay_logs relay_load relay_save relay_delete connect trust disconnect inspect install create start upgrade prepare_deploy deploy discard_deploy shutdown }
 pub struct ServerCommand {
 pub:
+	build_frontend bool
 	metrics_session string
 	metrics_reply chan ServerMetricsReply
 	resolve_target_installation bool
@@ -77,6 +78,7 @@ pub:
 	mcp_inspect McpInspectRequest
 	mcp_shared_config McpSharedConfigRequest
 	mcp_hub McpHubRequest
+	mcp_public_ingress_reply chan McpPublicIngress
 	mcp_release McpReleaseRequest
 	mcp_runtime_upgrade McpUpgradeRequest
 	rollback_from string
@@ -534,7 +536,12 @@ fn server_supervise(w ServerWorker, ssh_executable string) {
 				if id != '' {
 					s = sessions[id] or { &ServerSession{job: w.job, server: command.server, ssh_executable: ssh_executable} }
 					sessions[id] = s
-					selected = id
+					if command.action != .mcp_public_ingress { selected = id }
+				}
+				if command.action == .mcp_public_ingress {
+					result := s.inspect_mcp_public_ingress(command) or { McpPublicIngress{error: err.msg()} }
+					command.mcp_public_ingress_reply <- result
+					continue
 				}
 				if command.action == .mcp_ordinary_relay {
 					s.handle_ordinary_relay(command.mcp_ordinary_relay, w)
@@ -660,7 +667,7 @@ fn server_supervise(w ServerWorker, ssh_executable string) {
 							}}
 						}
 					}
-					.metrics, .takeover_auto, .relay_probe, .mcp_ordinary_relay, .mcp_package, .mcp_lifecycle, .mcp_inspect, .mcp_hub, .mcp_release, .mcp_runtime_upgrade, .mcp_shared_config {}
+					.metrics, .takeover_auto, .relay_probe, .mcp_ordinary_relay, .mcp_package, .mcp_lifecycle, .mcp_inspect, .mcp_hub, .mcp_release, .mcp_runtime_upgrade, .mcp_shared_config, .mcp_public_ingress {}
 					.relay_logs {s.read_relay_logs(command) or {s.state = ServerSnapshot{...s.state, relay_logs_error:'远端进程日志暂时不可用。'}}}
 					.relay_load, .relay_save, .relay_delete {s.relay_catalog_operation(command) or {failure = err.msg()}}
 					.connect { s.connect(command.server, command.password) or { s.close(); failure = err.msg() } }

@@ -3,10 +3,10 @@ module main
 import host
 import ui
 
-fn (mut app Workshop) deployment_command(action host.ServerAction) {
+fn (mut app Workshop) deployment_command(action host.ServerAction, build_frontend bool) {
 	if app.deployment_local < 0 || app.deployment_local >= app.projects.len { return }
 	next := app.server_sequence + 1
-	command := host.ServerCommand{ sequence: next, action: action, server: app.server_snapshot.server, project_id: app.deployment_remote, local_project: app.projects[app.deployment_local], deployment_id: app.server_snapshot.deployment_preview.id }
+	command := host.ServerCommand{ sequence: next, action: action, build_frontend: build_frontend, server: app.server_snapshot.server, project_id: app.deployment_remote, local_project: app.projects[app.deployment_local], deployment_id: app.server_snapshot.deployment_preview.id }
 	select {
 		app.server_worker.commands <- command {
 			app.server_sequence = next
@@ -39,7 +39,7 @@ fn (mut app Workshop) handle_deployment_event(event string) bool {
 	if event == 'deploy_close' {
 		if !app.server_busy {
 			if app.server_snapshot.deployment_preview.id != '' {
-				app.deployment_command(.discard_deploy)
+				app.deployment_command(.discard_deploy, false)
 			}
 			app.show_deployment = false
 		}
@@ -49,15 +49,15 @@ fn (mut app Workshop) handle_deployment_event(event string) bool {
 	if event.starts_with('deploy_local_') {
 		app.deployment_local = event.all_after('deploy_local_').int()
 		if app.server_snapshot.deployment_preview.id != '' {
-			app.deployment_command(.discard_deploy)
+			app.deployment_command(.discard_deploy, false)
 		}
 	} else if event.starts_with('deploy_target_') {
 		app.deployment_remote = event.all_after('deploy_target_')
 		if app.server_snapshot.deployment_preview.id != '' {
-			app.deployment_command(.discard_deploy)
+			app.deployment_command(.discard_deploy, false)
 		}
-	} else if event == 'deploy_prepare' {
-		app.deployment_command(.prepare_deploy)
+	} else if event in ['deploy_prepare', 'deploy_build_prepare'] {
+		app.deployment_command(.prepare_deploy, event == 'deploy_build_prepare')
 	} else if event == 'deploy_connect' {
 		for p in app.remote_profiles {
 			if p.id == app.deployment_remote {
@@ -74,7 +74,7 @@ fn (mut app Workshop) handle_deployment_event(event string) bool {
 		preview := app.server_snapshot.deployment_preview
 		selected := app.remote_profiles.filter(it.id == app.deployment_remote)
 		if preview.id != '' && selected.len == 1 && preview.config_path == selected[0].config_path && ui_confirm('部署并重启应用', '将把整个工程（包含全部应用、静态资源和 include）一起部署到 ' + selected[0].name + '。远端端口与认证保持不变；目标运行环境中的全部应用会短暂中断，失败时恢复原工程。') {
-			app.deployment_command(.deploy)
+			app.deployment_command(.deploy, false)
 		}
 	}
 	return true
@@ -132,7 +132,14 @@ fn application_deployment_view(app &Workshop, width f64) []ui.Element {
 		rows << state_notice('deploy_busy', '正在处理部署操作', '正在准备预览或提交部署，请稍候；执行结果会同步到这里。', ui.rect(0, y, width, 88), 'info')
 		y += 106
 	}
-	rows << button('deploy_prepare', '预览并校验部署', 0, y, 175, true, enabled && app.projects.len > 0 && targets.len == 1)
+	source_selected := app.deployment_local >= 0 && app.deployment_local < app.projects.len
+	can_preview := enabled && source_selected && targets.len == 1
+	if source_selected && host.has_frontend_build(app.projects[app.deployment_local].workdir) {
+		rows << button('deploy_build_prepare', '构建前端并预览', 0, y, 180, true, can_preview)
+		rows << button('deploy_prepare', '直接预览', 192, y, 112, false, can_preview)
+	} else {
+		rows << button('deploy_prepare', '预览并校验部署', 0, y, 175, true, can_preview)
+	}
 	y += 52
 	if app.server_snapshot.error {
 		rows << state_notice('deploy_error', '预检或操作未完成', app.server_snapshot.message, ui.rect(0, y, width, 110), 'danger')

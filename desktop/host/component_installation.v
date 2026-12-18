@@ -38,10 +38,15 @@ pub fn (mut m Manager) preview_component_target(source Project, component string
 pub const component_target_missing = '目标运行环境的配置文件不存在。请导入移动后的配置，或新建运行环境后再安装。'
 
 pub fn (mut m Manager) preview_component_mode(source Project, component string, installation_id string, adopt_engines []string) ! {
+	m.preview_component_with_build(source, component, installation_id, adopt_engines, false)!
+}
+
+fn (mut m Manager) preview_component_with_build(source Project, component string, installation_id string, adopt_engines []string, build_frontend bool) ! {
 	m.component_preview = ApplicationDeploymentPreview{}
 	m.pending_component = none
 	if !os.is_file(m.project.config_path) { return error(component_target_missing) }
 	if m.phase in [.starting, .stopping] { return error('请等待运行环境操作完成。') }
+	prepare_application_frontend(source, build_frontend, RuntimeJob{})!
 	id := new_remote_id()!
 	p := if adopt_engines.len > 0 {app_bundle.collect_component_adoption(source.workdir,source.config_path,id,component,adopt_engines)!} else if installation_id == '' { app_bundle.collect_component(source.workdir, source.config_path, id, component)! } else { app_bundle.collect_component_update(source.workdir, source.config_path, id, component,installation_id)! }
 	composed := app_bundle.compose_component(p, m.project.config_path)!
@@ -79,8 +84,10 @@ pub fn (mut m Manager) preview_component_mode(source Project, component string, 
 		}
 	}
 	installation := app_bundle.payload_installation(composed)!
-	missing_variables := if installation.app_id == '' { []string{} } else {
-		app_variables.missing_requirements(m.project.config_path, app_bundle.ApplicationIdentity{
+	mut missing_variables := []string{}
+	mut credential_catalog := app_variables.Catalog{}
+	if installation.app_id != '' {
+		missing_variables,credential_catalog = app_variables.deployment_requirements(m.project.config_path, app_bundle.ApplicationIdentity{
 			app_id: installation.app_id, installation_id: installation.id
 		}, app_bundle.component_manifest(p)!)!
 	}
@@ -90,7 +97,7 @@ pub fn (mut m Manager) preview_component_mode(source Project, component string, 
 		installation: installation
 		config_path: m.project.config_path
 		files:       views
-		missing_variables: missing_variables
+		credential_catalog: credential_catalog, missing_variables: missing_variables
 		preserved:   [
 			'environment',
 			'resources',

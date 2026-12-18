@@ -52,12 +52,18 @@ mut:
 	development_relay_id             string
 	development_relay_url            string
 	development_remote_hub           host.McpHubTarget
+	development_ingress_reply chan host.McpPublicIngress = chan host.McpPublicIngress{cap: 1}
+	development_ingress_pending bool
+	development_ingress host.McpPublicIngress
 	development_relay_catalog_serials map[string]u64
 	development_pending              bool
 	development_results              chan DevelopmentConnectionResult = chan DevelopmentConnectionResult{cap: 1}
 	component_adopt_engines          []string
 	component_installation_id        string
 	component_new                    bool
+	component_gateway                host.Gateway
+	gateway_editor                   host.GatewayEditor
+	gateway_redirect                 string = '0'
 	component_template               string = 'vjsx-http'
 	component_port                   string = '0'
 	development_message              string
@@ -691,6 +697,16 @@ fn (mut app Workshop) launch_with_browser(open_browser bool) {
 
 fn handle_event(event string) {
 	mut dialog_app := unsafe { workshop }
+	if dialog_app.variable_editor.profiles.editing && event !in ['quit','tray:quit','menu:quit']
+		&& !event.starts_with('menu:edit_') && !event.starts_with('pointer:down:windows_field_profile_')
+		&& !event.starts_with('pointer:up:windows_field_profile_') {
+		if event in ['profile_cancel', 'profile_save', 'profile_id', 'profile_title', 'profile_type']
+			|| event.starts_with('profile_field_') {
+			dialog_app.handle_profile_event(event)
+			ui.refresh()
+		}
+		return
+	}
 	if dialog_app.handle_server_monitor_event(event) {
 		ui.refresh()
 		return
@@ -752,6 +768,11 @@ fn handle_event(event string) {
 		if handle_windows_field_event(event) { return }
 	}
 	mut app := unsafe { workshop }
+	if url := brand_url(event) {
+		host.open_local(url) or { app.notice = err.msg() }
+		ui.refresh()
+		return
+	}
 	if event == 'about_back' { app.about_open = false; ui.refresh(); return }
 	if app.handle_desktop_update_event(event) { return }
 	if event == 'form_submit' {
@@ -1111,17 +1132,21 @@ fn label(id string, text string, x f64, y f64, width f64, size f64, color u32) u
 // Keep text independent of NSButton's disabled-title drawing, while retaining
 // a real native button over the entire frame for clicks, keyboard and AX actions.
 fn painted_button(id string, title string, frame ui.Rect, box ui.BoxStyle, color u32, enabled bool, align ui.Align, inset f64) ui.Element {
+	return painted_button_with_size(id, title, frame, box, color, enabled, align, inset, 13)
+}
+
+fn painted_button_with_size(id string, title string, frame ui.Rect, box ui.BoxStyle, color u32, enabled bool, align ui.Align, inset f64, size f64) ui.Element {
 	mut app := unsafe { workshop }
 	app.button_feedback.paint(id, box.bg, color, enabled)
 	focus_box := if enabled && workbench_focused_id() == id { ui.BoxStyle{...box, border_color: workbench_colors.focus, border_left: 2, border_right: 2, border_top: 2, border_bottom: 2} } else { box }
 	caption := ui.label('${id}_caption', title, ui.rect(inset, 0, frame.width - inset * 2, frame.height), ui.TextStyle{
-		size:  13
+		size:  size
 		color: color
 		align: align
 	})
 	hit := ui.button(id, '', ui.rect(0, 0, frame.width, frame.height), ui.BoxStyle{
 		transparent: true
-	}, ui.TextStyle{ size: 13 })
+	}, ui.TextStyle{ size: size })
 	return ui.view('${id}_container', frame, focus_box, [caption, ui.Element{
 		...hit
 		enabled:             enabled
@@ -1205,8 +1230,10 @@ fn build_window() ui.Element {
 fn build_window_tree() ui.Element {
 	root := build_window_content()
 	app := unsafe { workshop }
-	if app.server_monitor_open() || app.component_deploy_connection_active() || app.remote_connection_edit_active() {
-		modal := if app.server_monitor_open() {
+	if app.variable_editor.profiles.editing || app.server_monitor_open() || app.component_deploy_connection_active() || app.remote_connection_edit_active() {
+		modal := if app.variable_editor.profiles.editing {
+			profile_dialog(app.variable_editor, workbench_bounds()) or { return root }
+		} else if app.server_monitor_open() {
 			server_monitor_view(app, workbench_bounds()) or { return root }
 		} else if app.remote_connection_edit_active() {
 			remote_connection_edit_view(app, workbench_bounds()) or { return root }
@@ -1266,19 +1293,21 @@ fn build_window_content() ui.Element {
 	// Content keeps its inset; page scroll viewports extend to the window edge.
 	cw := w - content_x - 30
 	mut side := [
-		sidebar_brand(app.brand_mark),
+		sidebar_brand(app.brand_mark, sidebar_width),
 		app.environment_selector(),
 		sidebar_section_heading('project_label', '运行环境', 192),
 	]
-	if environments := app.sidebar_environments_view(ui.rect(12, 225, sidebar_width - 24, h - 396)) {
+	footer_y := h - 54
+	if environments := app.sidebar_environments_view(ui.rect(12, 225, sidebar_width - 24, footer_y - 364)) {
 		side << environments
 	}
 	side << sidebar_button('new', '+ 新建', ui.rect(16, 143, (sidebar_width - 44) / 2, 34), true, false, app.can_open_new_project(), .center)
 	side << sidebar_button('import', '导入…', ui.rect(26 + (sidebar_width - 44) / 2, 143, (sidebar_width - 44) / 2, 34), false, false, app.can_import_project(), .center)
-	side << sidebar_button('server_home', '连接与服务器', ui.rect(16, h - 125, sidebar_width - 34, 34), false, app.server_page_selected(), !app.creating, .left)
-	side << sidebar_section_heading('env_label', '管理', h - 163)
-	side << sidebar_button('runtime', '运行包', ui.rect(16, h - 83, sidebar_width - 34, 34), false, app.show_runtime, !app.creating, .left)
-	side << label('binary_label', app.environment_version_label(), 22, h - 32, sidebar_width - 44, 11, workbench_colors.muted)
+	side << sidebar_button('server_home', '连接与服务器', ui.rect(16, footer_y - 93, sidebar_width - 34, 34), false, app.server_page_selected(), !app.creating, .left)
+	side << sidebar_section_heading('env_label', '管理', footer_y - 131)
+	side << sidebar_button('runtime', '运行包', ui.rect(16, footer_y - 51, sidebar_width - 34, 34), false, app.show_runtime, !app.creating, .left)
+	side << label('binary_label', app.environment_version_label(), 22, footer_y, sidebar_width - 44, 11, workbench_colors.muted)
+	side << brand_link('sidebar_copyright', ui.rect(22, footer_y + 25, 112, 24), .left)
 	mut children := [ui.view('workbench_sidebar', ui.rect(0, 0, sidebar_width, h), ui.BoxStyle{
 		bg:           workbench_colors.sidebar
 		border_color: workbench_colors.line

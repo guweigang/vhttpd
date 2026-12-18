@@ -8,7 +8,8 @@ import time
 import ui
 
 const sidebar_default_width = 214.0
-const sidebar_min_width = 200.0
+// Keep the logo, product name and English website link on a single row.
+const sidebar_min_width = 214.0
 const sidebar_max_width = 340.0
 // Preserve the existing 488-point content width at the 760-point window minimum.
 const sidebar_content_min_width = 488.0

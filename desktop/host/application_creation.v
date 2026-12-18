@@ -23,7 +23,7 @@ pub fn application_templates() []ApplicationTemplate {
 	]
 }
 
-pub fn create_application_source(name string, template_id string, port int) !Project {
+pub fn create_application_source(name string, template_id string, port int, gateways ...Gateway) !Project {
 	if !app_bundle.valid_component_id(name) {
 		return error('应用名称需为 1–64 位字母、数字、短横线或下划线。')
 	}
@@ -35,7 +35,11 @@ pub fn create_application_source(name string, template_id string, port int) !Pro
 		if item.id == template_id && item.id != 'environment' { template = item }
 	}
 	options := application_templates().filter(it.id == template_id)
-	if options.len != 1 { return error('unknown_application_template') }
+	if template_id == 'gateway' {
+		if gateways.len != 1 { return error('gateway_configuration_required') }
+	} else if options.len != 1 {
+		return error('unknown_application_template')
+	}
 	mut actual_port := port
 	if actual_port == 0 {
 		mut listener := net.listen_tcp(.ip, '127.0.0.1:0')!
@@ -49,6 +53,16 @@ pub fn create_application_source(name string, template_id string, port int) !Pro
 	mut created := false
 	defer {
 		if !created { os.rmdir_all(root) or {} }
+	}
+	if template_id == 'gateway' {
+		text,requirement:=gateways[0].component(name,actual_port)!
+		meta:=app_meta.Manifest{id:app_meta.new_id()!,name:name,entry:'component.toml',version:'0.1.0',credentials:{'dns':requirement}}
+		meta.validate()!
+		os.write_file(root+'/component.toml',text)!
+		os.write_file(root+'/app.json',json.encode(meta,prettify:true))!
+		project:=project_from_file(root+'/component.toml',root)!
+		created=true
+		return project
 	}
 	component := match template_id {
 		'pipeline' { $embed_file('../examples/pipeline-component/component.toml').to_string() }

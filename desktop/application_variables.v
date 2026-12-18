@@ -8,6 +8,7 @@ import ui
 struct ApplicationVariableEditor {
 mut:
 	application            host.RuntimeApplication
+	profiles               ProfileEditor
 	entries                []app_variables.Entry
 	can_import_credentials bool
 	pending_action         string
@@ -24,21 +25,34 @@ fn (mut app Workshop) open_application_variables(id string) {
 		if application.id != id || !can_manage_application_variables(application) { continue }
 		app.variable_editor = ApplicationVariableEditor{ application: application }
 		app.workspace_page = .variables
-		app.apply_application_variable('list')
+		if application.builtin_entry != '' && application.identity.app_id == '' {
+			app.variable_editor.profiles.active = true
+			app.apply_application_variable('profile_list')
+		} else {
+			app.apply_application_variable('list')
+		}
 		return
 	}
 }
 
 fn can_manage_application_variables(application host.RuntimeApplication) bool {
-	return application.identity.app_id != '' && application.identity_error == ''
+	return (application.builtin_entry != '' || application.identity.app_id != '') && application.identity_error == ''
 		&& application.engines.any(it.kind == 'vjsx')
 }
 
 fn (mut app Workshop) apply_application_variable(action string) {
-	if app.workspace_page != .variables || app.variable_editor.sequence > 0 { return }
+	deploying := app.variable_editor.profiles.deployment != ''
+	if (app.workspace_page != .variables && !deploying) || app.variable_editor.sequence > 0 {
+		return
+	}
+	if deploying && (!app.show_component_install || app.component_target != app.variable_editor.profiles.target
+		|| app.active_component_preview().id != app.variable_editor.profiles.deployment || action != 'profile_create') {
+		return
+	}
 	editor := app.variable_editor
 	engines := editor.application.engines.filter(it.kind == 'vjsx')
-	if engines.len == 0 { return }
+	if engines.len == 0 && !editor.profiles.environment { return }
+	engine_id := if editor.profiles.environment { '@environment' } else { engines[0].id }
 	if action in ['set', 'delete'] && !app_variables.valid_name(editor.name) {
 		app.variable_editor.message = '请输入有效的变量名。'
 		return
@@ -49,39 +63,56 @@ fn (mut app Workshop) apply_application_variable(action string) {
 	change_action := if changing_to_plain { 'set_with_secret' } else { action }
 	request := host.ApplicationVariableRequest{
 		include_import_status: true
+		builtin_entry: if editor.application.identity.app_id == '' {editor.application.builtin_entry} else {''}
 		app_id:                editor.application.identity.app_id
 		installation_id:       editor.application.identity.installation_id
-		change:                app_variables.Change{
-			action: change_action
-			name:   editor.name
-			value:  if action == 'set' {
-				editor.value
-			} else {
-				''
+		change: if action.starts_with('profile_') {
+			editor.profiles.change(action)
+		} else {
+			app_variables.Change{
+				action: change_action
+				name: editor.name
+				value: if action == 'set' { editor.value } else { '' }
+				secret: editor.secret
+				keep_value: changing_to_plain && editor.value == ''
 			}
-			secret: editor.secret
-			keep_value: changing_to_plain && editor.value == ''
 		}
 	}
-	if app.environment_id == '' {
+	if deploying && !app.component_remote() {
+		view := host.edit_application_variables(app.component_target, engine_id, request) or {
+			app.variable_editor.message = profile_error(err.msg())
+			return
+		}
+		app.apply_application_variable_view(view, action)
+		return
+	}
+	if !deploying && app.environment_id == '' {
 		if app.selected < 0 || app.selected >= app.projects.len { return }
 		if action == 'copy' {
 			value := app_variables.copy_for_engine(app.projects[app.selected].config_path,
-				engines[0].id, request) or {
+				engine_id, request) or {
 				app.variable_editor.message = '无法读取已保存的变量值，请刷新后重试。'
 				return
 			}
 			app.copy_application_variable_to_clipboard(value)
 			return
 		}
-		view := host.edit_application_variables(app.projects[app.selected].config_path, engines[0].id, request) or {
-			app.variable_editor.message = '本地变量操作失败，请检查应用安装和运行目录权限。'
+		view := host.edit_application_variables(app.projects[app.selected].config_path, engine_id, request) or {
+			app.variable_editor.message = if action.starts_with('profile_') {
+				profile_error(err.msg())
+			} else {
+				'本地变量操作失败，请检查应用安装和运行目录权限。'
+			}
 			return
 		}
 		app.apply_application_variable_view(view, action)
 		return
 	}
-	if !app.server_snapshot.connected || app.server_snapshot.server_id != app.environment_id {
+	if !app.server_snapshot.connected || app.server_snapshot.server_id != (if deploying {
+		editor.profiles.server
+	} else {
+		app.environment_id
+	}) {
 		app.variable_editor.message = '请先在连接与服务器页连接当前服务器。'
 		return
 	}
@@ -90,9 +121,9 @@ fn (mut app Workshop) apply_application_variable(action string) {
 		app.server_worker.commands <- host.ServerCommand{
 			action:                .application_variables
 			sequence:              next
-			name:                  engines[0].id
+			name:                  engine_id
 			server:                app.server_snapshot.server
-			project_id:            app.remote_id
+			project_id:            if deploying {editor.profiles.target} else {app.remote_id}
 			application_variables: request
 			application_variable_copy_reply: editor.copy_result
 		} {
@@ -136,13 +167,48 @@ fn (mut app Workshop) receive_application_variables(result host.ApplicationVaria
 		|| app.variable_editor.pending_action == 'copy' { return }
 	app.variable_editor.sequence = 0
 	app.variable_editor.message = result.error
-	if result.error == '' {
-		app.apply_application_variable_view(result.view, app.variable_editor.pending_action)
-	}
+	action := app.variable_editor.pending_action
 	app.variable_editor.pending_action = ''
+	if result.error == '' {
+		app.apply_application_variable_view(result.view, action)
+	}
 }
 
 fn (mut app Workshop) apply_application_variable_view(view app_variables.View, action string) {
+	if action.starts_with('profile_') {
+		p := app.variable_editor.profiles
+		if p.deployment != '' {
+			if app.show_component_install && app.active_component_preview().id == p.deployment && app.component_target == p.target && view.catalog.profiles.any(it.id == p.id && it.kind == p.kind) {
+				app.component_variable_values['credentials.' + p.alias] = p.id
+			}
+			app.variable_editor = ApplicationVariableEditor{}
+			return
+		}
+		create_binding := action == 'profile_create' && p.alias != ''
+		alias := p.alias
+		created := p.id
+		expected := p.catalog.bindings[alias]
+		app.variable_editor.profiles.receive(view.catalog, action)
+		if create_binding {
+			current := app.variable_editor.profiles
+			if current.alias != alias || current.selected != created || current.catalog.bindings[alias] != expected {
+				app.variable_editor.message = '凭据已创建，绑定目标有变化，请重新选择。'
+			} else if expected == created {
+				app.variable_editor.message = '凭据已创建，当前引用已可用。'
+			} else {
+				app.apply_application_variable('profile_bind')
+			}
+			return
+		}
+		app.variable_editor.message = if action == 'profile_list' {
+			''
+		} else if action == 'profile_bind' && app.variable_editor.application.builtin_entry != '' && app.variable_editor.application.identity.app_id == '' {
+			'已保存引用，重启运行环境后生效。'
+		} else {
+			'凭据配置已保存。'
+		}
+		return
+	}
 	app.variable_editor.entries = view.entries
 	app.variable_editor.can_import_credentials = view.can_import_credentials
 	if action == 'set' {
@@ -163,6 +229,7 @@ fn (mut app Workshop) apply_application_variable_view(view app_variables.View, a
 }
 
 fn (mut app Workshop) handle_application_variable_event(event string) bool {
+	if app.handle_profile_event(event) { return true }
 	if event.starts_with('workspace_app_variables_') {
 		app.open_application_variables(event.all_after('workspace_app_variables_'))
 		return true
@@ -223,24 +290,17 @@ fn (editor &ApplicationVariableEditor) value_placeholder(focused bool) string {
 
 fn application_variables_view(app &Workshop, width f64) []ui.Element {
 	editor := app.variable_editor
+	if editor.profiles.active { return profile_view(editor, width) }
 	ready := editor.sequence == 0
 	name := editor.name
 	configured := editor.entries.any(it.name == name && it.configured)
 	secret_required := editor.entries.any(it.name == name && it.secret_required)
-	title := if editor.application.label == '' {
-		editor.application.id
-	} else {
-		editor.application.label
-	}
-	mut rows := [
-		label('application_variables_title', title + ' · ' + ui_text('应用变量'), 0, 166, width - 130, 22, workbench_colors.ink),
-		back_button('application_variable_back', '返回应用', width - 110, 162, 110, true),
-		ui.label('application_variables_subtitle', ui_text('变量只作用于当前应用。密钥不会回显，可复制已保存的值。'),
-			ui.rect(0, 205, width, 42), ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 2}),
-	]
+	mut rows := variable_header(editor, width)
+	rows << ui.label('application_variables_subtitle', ui_text('变量只作用于当前应用。密钥不会回显，可复制已保存的值。'),
+		ui.rect(0, 252, width, 38), ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 2})
 	columns := width >= 680
 	list_width := if columns { 280.0 } else { width }
-	list_y := 255.0
+	list_y := 296.0
 	list_title := ui_text('变量列表') + ' · ' + editor.entries.len.str()
 	mut selector := [
 		label('application_variables_list_title', list_title, 10, 14, list_width - 104, 12, workbench_colors.muted),

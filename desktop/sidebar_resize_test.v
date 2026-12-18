@@ -9,7 +9,8 @@ fn test_sidebar_window_shrink_keeps_preference_and_content_readable() {
 	assert sidebar_visible_width(preferred, 760) == 214
 	assert 760 - sidebar_visible_width(preferred, 760) - sidebar_content_insets >= sidebar_content_min_width
 	assert sidebar_visible_width(preferred, 980) == 340
-	assert sidebar_visible_width(200, 760) == 200
+	assert sidebar_visible_width(200, 760) == sidebar_min_width
+	assert sidebar_visible_width(200, 980) == sidebar_min_width
 }
 
 fn sidebar_pointer(phase string, x f64) ui.PointerEvent {

@@ -30,6 +30,14 @@ fn development_connect(worker host.Worker, existing &devmcp.Service, projects []
 }
 
 fn (mut app Workshop) poll_development() {
+	select {
+		result := <-app.development_ingress_reply {
+			app.development_ingress = result
+			app.development_ingress_pending = false
+			ui.refresh()
+		}
+		else {}
+	}
 	if !app.development_pending && !isnil(app.development_service) {
 		app.development_service.use_default_relay(app.default_relay)
 	}
@@ -62,6 +70,24 @@ fn (mut app Workshop) poll_development() {
 		}
 		else {
 		}
+	}
+}
+
+fn (mut app Workshop) inspect_development_ingress() {
+	if app.development_ingress_pending { return }
+	profile := app.default_relay_environment() or { return }
+	connection := app.default_relay_connection() or { return }
+	session := app.server_sessions[profile.server_id] or { app.server_snapshot }
+	if !session.connected || session.server_id != profile.server_id {
+		app.development_ingress = host.McpPublicIngress{error: '请先连接绑定的远端主机，再读取网关回源地址。'}
+		return
+	}
+	select {
+		app.server_worker.commands <- host.ServerCommand{action: .mcp_public_ingress, server: session.server, project_id: profile.id, shared_relay: connection, mcp_public_ingress_reply: app.development_ingress_reply} {
+			app.development_ingress = host.McpPublicIngress{}
+			app.development_ingress_pending = true
+		}
+		else { app.development_ingress = host.McpPublicIngress{error: '服务器正在处理其他操作，请稍后重试。'} }
 	}
 }
 
@@ -142,6 +168,7 @@ fn (app &Workshop) workspace_mcp_button(width f64, y f64) ui.Element {
 fn (mut app Workshop) handle_development_event(event string) bool {
 	match event {
 		'mcp_bind_default_relay' { app.bind_default_relay() }
+		'mcp_inspect_ingress' { app.inspect_development_ingress() }
 		'workspace_mcp' {
 			if app.development_pending { return true }
 			target := app.workspace_mcp_target() or { return true }
@@ -157,6 +184,14 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 		'mcp_settings', 'mcp_refresh' {
 			app.show_development = true
 			app.refresh_development_apps()
+			if event == 'mcp_settings' && app.environment_id == '' {
+				if profile := app.default_relay_environment() {
+					session := app.server_sessions[profile.server_id] or { app.server_snapshot }
+					if session.connected && session.server_id == profile.server_id {
+						app.inspect_development_ingress()
+					}
+				}
+			}
 		}
 		'mcp_application' {
 			value := ui.text(event)
@@ -332,14 +367,38 @@ fn development_mcp_view(app &Workshop, width f64) []ui.Element {
 			ui_text('请选择 Relay')
 		}
 		choices_relay := app.development_relay_choices.map(development_relay_title(it))
-		if isnil(app.default_relay) {
+		if app.default_relay_binding.target_id == '' {
 			rows << form_select('mcp_relay_target', target_title, choices_relay, ui.rect(0, details_y, width - 150, 36), !busy && choices_relay.len > 0)
 			rows << button('mcp_relay_refresh', '加载已保存的 Relay 连接', width - 135, details_y, 135, false, !busy)
 		} else {
-			rows << label('mcp_default_hub', app.default_relay.connection.name, 0, details_y, width, 13, workbench_colors.ink)
+			if profile := app.default_relay_environment() {
+				rows << label('mcp_default_hub', ui_text('远端环境') + ' · ' + profile.name + ' · ' + profile.ssh_host, 0, details_y, width, 13, workbench_colors.ink)
+				details_y += 27
+			}
+			if connection := app.default_relay_connection() {
+				rows << label('mcp_default_hub_id', 'Relay Hub · ' + connection.relay_id, 0, details_y, width, 13, workbench_colors.ink)
+				details_y += 27
+				rows << label('mcp_default_hub_wss', connection.url, 0, details_y, width, 12, workbench_colors.muted)
+				details_y += 30
+				rows << button('mcp_inspect_ingress', if app.development_ingress_pending { '正在读取回源地址…' } else { '读取远端回源地址' }, 0, details_y, 200, false, !app.development_ingress_pending)
+				details_y += 42
+				ingress := app.development_ingress
+				if ingress.error != '' {
+					rows << ui.label('mcp_ingress_error', ui_text(ingress.error), ui.rect(0, details_y, width, 44), ui.TextStyle{size: 12, lines: 2, color: workbench_colors.muted})
+					details_y += 46
+				} else if ingress.mcp_origin != '' {
+					rows << label('mcp_ingress_origins_title', '远端主机上的网关回源地址', 0, details_y, width, 12, workbench_colors.muted)
+					rows << workspace_text('mcp_ingress_origins', '/mcp → ' + ingress.mcp_origin + '\n' + 'WebSocket → ' + ingress.relay_origin, details_y + 26, width, 72)
+					details_y += 100
+				}
+			} else {
+				rows << label('mcp_default_hub_missing', '找不到绑定的 Relay 连接。', 0, details_y, width, 12, workbench_colors.muted)
+				details_y += 27
+			}
 		}
-		rows << input('mcp_relay_url', app.development_relay_url, if app.default_public_mcp_url() == '' { '公网 HTTPS MCP 地址' } else { app.default_public_mcp_url() }, 0, details_y + 46, width, !busy)
-		details_y += 94
+		if app.default_relay_binding.target_id == '' { details_y += 46 }
+		rows << input('mcp_relay_url', app.development_relay_url, if app.default_public_mcp_url() == '' { '公网 HTTPS MCP 地址' } else { app.default_public_mcp_url() }, 0, details_y, width, !busy)
+		details_y += 48
 		rows << label('mcp_public_setup_title', '公网域名怎么配置', 0, details_y, width, 13, workbench_colors.ink)
 		details_y += 27
 		for i, tip in [
@@ -351,8 +410,8 @@ fn development_mcp_view(app &Workshop, width f64) []ui.Element {
 				ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 3})
 			details_y += 60
 		}
-		can_publish := !busy && selected.len == 1 && if !isnil(app.default_relay) {
-			app.default_relay_state == 'registered'
+		can_publish := !busy && selected.len == 1 && if app.default_relay_binding.target_id != '' {
+			!isnil(app.default_relay) && app.default_relay_state == 'registered'
 		} else {
 			app.development_remote_hub.project_id == '' && targets.len == 1 && app.development_relay_url != ''
 		}

@@ -83,8 +83,9 @@ fn (mut app Workshop) handle_workspace_event(event string) bool {
   }
   return true
  }
- if event.starts_with('workspace_app_update_') {
-  id := event.all_after('workspace_app_update_')
+ if event.starts_with('workspace_app_update_') || event.starts_with('workspace_gateway_') {
+  editing_routes := event.starts_with('workspace_gateway_')
+  id := if editing_routes {event.all_after('workspace_gateway_')} else {event.all_after('workspace_app_update_')}
   for application in app.workspace_data().applications {
    if application.id != id {continue}
    binding := app.workspace_application_binding(application) or {app.notice=host.application_identity_hint(err.msg());return true}
@@ -94,6 +95,11 @@ fn (mut app Workshop) handle_workspace_event(event string) bool {
    app.component_installation_id=binding.installation_id
    app.component_file=source.config_path
    app.component_name=binding.component
+   if editing_routes {
+    app.gateway_editor=host.read_gateway(source.config_path,binding.component) or {app.component_error=err.msg();return true}
+    app.component_gateway.routes=app.gateway_editor.routes.clone()
+    app.component_gateway.zone=app.gateway_editor.zone
+   }
    return true
   }
   return true
@@ -322,7 +328,8 @@ fn runtime_workspace_view(mut app Workshop, width f64, height f64) []ui.Element 
 				rows << button('admin', 'Admin UI ↗', 0, 338, 136, false, ready)
 				rows << button('folder', '打开工程目录', 148, 338, 150, false, true)
 			}
-			rows << workspace_environment_details(app, data, width, 382, remote)
+			rows << button('profile_environment', '环境凭据…', width - 126, 386, 126, false, !remote || app.server_snapshot.connected)
+			rows << workspace_environment_details(app, data, width, 434, remote)
 		}
 		.applications { rows << workspace_applications_view(app,data,width,height,remote) }
 		.variables { rows << application_variables_view(app, width) }
@@ -469,9 +476,9 @@ fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width 
   ports := application.listeners.filter(!it.control).map(
    (if it.protocol == 'websocket' { 'WS' } else { it.protocol }) + ' :' + it.port.str()).join(' · ')
   title := if application.label != '' {application.label} else {application.id}
-  items << ui.ListItem{id: 'workspace_application_'+application.id, title: title, description: ports}
+  items << ui.ListItem{id: 'workspace_application_'+application.id, title: title, description: if application.builtin_entry=='builtin:acme' && (application.engines.any(it.kind=='proxy') || application.pipelines.any(it.egress.starts_with('listener:'))) {ui_text('HTTPS 网关')} else if application.builtin_entry != '' {application.builtin_entry} else {ports}}
  }
- mut selector := [label('workspace_apps_count',if data.applications_available() {'已安装应用 · '+data.applications.len.str()} else {'已安装应用 · 未确认'},10,14,list_width-20,12,workbench_colors.muted),
+ mut selector := [label('workspace_apps_count',if data.applications_available() {'应用实例 · '+data.applications.len.str()} else {'应用实例 · 未确认'},10,14,list_width-20,12,workbench_colors.muted),
   button('application_new_open','新建应用…',10,pane_height-94,list_width-20,true,!app.server_busy),
   button('component_open','安装已有应用…',10,pane_height-48,list_width-20,false,!app.server_busy)]
  if items.len > 0 {
@@ -492,10 +499,15 @@ fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width 
    if application.id != selected {continue}
    title := if application.label!='' {application.label} else {application.id}
    mut header_actions := [button('workspace_app_variables_'+application.id,ui_text('变量管理…'),0,0,76,false,can_manage_application_variables(application))]
-   if !remote {
+   if !remote && (application.builtin_entry == '' || application.identity.app_id != '') {
     header_actions << button('workspace_app_deploy_'+application.id,ui_text('部署…'),0,0,76,true,application.identity.app_id != '' && application.identity_error == '' && !app.server_busy && !app.server_snapshot.busy && !app.deployment_running())
+    if application.builtin_entry == '' {
     header_actions << button('takeover_open',ui_text('本地接管…'),0,0,76,false,application.engines.any(it.kind == 'vjsx') && !app.removal_busy())
     header_actions << button('takeover_database_open',ui_text('数据库 Relay…'),0,0,112,false,application.engines.any(it.kind == 'vjsx') && !app.removal_busy())
+    }
+   }
+   if application.builtin_entry=='builtin:acme' && (application.engines.any(it.kind=='proxy') || application.pipelines.any(it.egress.starts_with('listener:'))) {
+    header_actions << button('workspace_gateway_'+application.id,ui_text('编辑路由…'),0,0,92,false,application.identity.installation_id!='' && !app.removal_busy())
    }
    header_actions << button('workspace_app_logs_'+application.id,ui_text('日志'),0,0,76,false,true)
    heading := label('workspace_application_name',title,0,0,detail_width,22,workbench_colors.ink)
@@ -520,24 +532,35 @@ fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width 
     lines << ['',ui_text('应用身份：')+application.identity.app_id,ui_text('安装身份：')+application.identity.installation_id,ui_text('已部署版本：')+application.identity.version]
    }
    if application.identity_error != '' {lines << ['',ui_text('应用身份读取失败，请检查 app.json 和安装记录。')]}
-   if binding.installation_id != '' {
+   if application.builtin_entry != '' {lines << ['',ui_text('内置模块')+' · '+application.builtin_entry]}
+   if application.builtin_entry != '' && application.identity.app_id == '' {
+    lines << ui_text('此实例由环境配置管理。请在变量管理中配置凭据。')
+   } else if binding.installation_id != '' {
     lines << [ui_text('本地源码：')+binding.source.workdir]
    } else {lines << ['',ui_text('此应用尚未关联本地源码。')]}
-   lines << ['',ui_text('监听入口')]
-   for l in application.listeners {if !l.control {lines << '${l.protocol} · ${l.host}:${l.port} · ${l.id}'}}
+   if application.builtin_entry == '' || application.listeners.len > 0 {lines << ['',ui_text('监听入口')]}
+   for l in application.listeners {
+       if l.control { continue }
+       endpoint := if l.transport == 'internal' { 'internal' } else { '${l.host}:${l.port}' }
+       lines << '${l.protocol} · ${endpoint} · ${l.id}'
+   }
    lines << ['',ui_text('执行器')]
    for e in application.engines {lines << e.id+' · '+e.kind}
    lines << ['',ui_text('资源绑定')]
    for r in application.resources {lines << r.id+' · '+r.kind}
    if application.resources.len==0 {lines << ui_text('未声明资源绑定')}
-   lines << ['',ui_text('请求管线')]
+   if application.builtin_entry == '' || application.pipelines.len > 0 {lines << ['',ui_text('请求管线')]}
    for p in application.pipelines {lines << p.id+' · '+p.ingress+' → '+p.egress}
    footer_actions := [
     button('workspace_app_update_'+application.id,ui_text('更新应用…'),0,0,76,false,binding.installation_id != ''),
     button(if application.identity.installation_id == '' {'workspace_app_adopt_'+application.id} else {'workspace_app_source_'+application.id},ui_text(if application.identity.installation_id == '' {'迁移旧安装身份…'} else if binding.installation_id == '' {'关联本地源码…'} else {'更换源码位置…'}),0,0,76,false,true),
     button('workspace_uninstall_'+application.id,ui_text(if app.removal_sequence > 0 {'正在处理…'} else {'卸载应用…'}),0,0,76,false,!app.removal_busy() && application.identity.installation_id != '' && application.identity_error == ''),
    ]
-   footer_row, footer_height := workspace_action_row(footer_actions, detail_width, 0, 0)
+   mut footer_row := []ui.Element{}
+   mut footer_height := 0.0
+   if application.builtin_entry == '' || application.identity.installation_id != '' {
+    footer_row, footer_height = workspace_action_row(footer_actions, detail_width, 0, 0)
+   }
    content_y := math.max(80.0, header_bottom + 14)
    content_height := math.max(180.0, pane_height - content_y - footer_height - 58)
    details << workspace_text('workspace_application_details',lines.join('\n'),content_y,detail_width,content_height)

@@ -36,6 +36,7 @@ pub enum Action {
 
 pub struct Command {
 pub:
+	build_frontend bool
 	deployment_variables map[string]string
 	attach_reply chan SharedRelayAttachResult = chan SharedRelayAttachResult{cap:1}
  default_relay &DefaultRelay = unsafe { nil }
@@ -269,7 +270,9 @@ fn supervise(w Worker) {
                     .preview_component, .install_component {
                         notice = ''
                         if command.action == .preview_component {
-                            manager.preview_component_mode(command.component_source,command.component_id,command.target_installation_id,command.adopt_engines) or { notice = application_identity_hint(err.msg()) }
+							manager.preview_component_with_build(command.component_source,
+								command.component_id, command.target_installation_id, command.adopt_engines,
+								command.build_frontend) or { notice = application_identity_hint(err.msg()) }
                         } else {
                             manager.install_component(command.version_id, command.binary, command.deployment_variables) or { notice = err.msg() }
                         }

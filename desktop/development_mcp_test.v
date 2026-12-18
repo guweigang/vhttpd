@@ -64,6 +64,21 @@ fn test_mcp_connection_configuration_uses_the_current_appearance() {
 	}
 }
 
+fn test_public_mcp_uses_the_saved_remote_hub_before_the_agent_connects() {
+	app := Workshop{
+		development_service: &devmcp.Service{url: 'http://127.0.0.1:12345/mcp', token: 'fixture-only'}
+		default_relay_binding: host.DefaultRelayBinding{target_id: 'bodytest-id', connection_id: 'saved-relay'}
+		remote_profiles: [host.RemoteProfile{id: 'bodytest-id', name: 'bodytest', ssh_host: 'fixture.example.test'}]
+		shared_relays: [host.SharedRelay{id: 'saved-relay', relay_id: 'edge', url: 'wss://mcp.example.test/vhttpd/relay'}]
+	}
+	page := development_mcp_view(&app, 510)
+	assert page.any(it.id == 'mcp_default_hub')
+	assert page.any(it.id == 'mcp_default_hub_id')
+	assert page.any(it.id == 'mcp_default_hub_wss')
+	assert !page.any(it.id == 'mcp_relay_target')
+	assert app.default_public_mcp_url() == 'https://mcp.example.test/mcp'
+}
+
 fn test_mcp_environment_switch_refreshes_catalog_and_clears_missing_config_error() ! {
 	root := os.join_path(os.real_path(os.temp_dir()), 'mcp-catalog-${os.getpid()}-${time.sys_mono_now()}')
 	os.mkdir(root)!

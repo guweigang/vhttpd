@@ -51,6 +51,12 @@ fn (mut s ServerSession) prepare_application(input ServerCommand) ! {
         if command.adopt_engines.len > 0 && version.trim_space() !in ['3','4'] {return error('旧应用身份迁移需要新版运行包，请先升级运行环境。')}
         if (command.target_installation_id != '' || os.exists(os.join_path(command.local_project.workdir,'app.json'))) && version.trim_space() !in ['2','3','4'] { return error('应用身份与更新部署需要新版运行包，请先升级目标运行环境。') }
 		manifest := app_meta.read(command.local_project.workdir) or { app_meta.Manifest{} }
+		if manifest.credentials.len > 0 || manifest.credential_templates.len > 0 {
+			capability := s.shell(shell_quote(runtime.path + '/vhttpd') + ' --workbench-credentials-version', 8000) or {
+				return error('请升级目标运行包以支持凭据组。')
+			}
+			if capability.trim_space() != '1' { return error('请升级目标运行包以支持凭据组。') }
+		}
 		if manifest.variables.len > 0 && version.trim_space() != '4' {
 			return error('目标运行包需要升级后才能部署声明了变量的应用。')
 		}
@@ -77,6 +83,9 @@ fn (mut s ServerSession) prepare_application(input ServerCommand) ! {
 		inventory := json.decode[ApplicationsResponse](response.body)!
 		installation_id := target_deployment_installation(inventory.apps, command.component_id, meta.id)!
 		command = ServerCommand{...command, target_installation_id: installation_id}
+	}
+	if command.rollback_from == '' {
+		prepare_application_frontend(command.local_project, command.build_frontend, s.job)!
 	}
 	id := new_remote_id()!
 	dir := os.join_path(os.dir(p.config_path), '.desktop-deployments', id)

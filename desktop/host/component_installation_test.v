@@ -49,6 +49,52 @@ fn test_stopped_environment_installation_and_stale_preview() ! {
 	assert inspect_project(project)!.config_token == before_token
 }
 
+fn test_desktop_component_preview_builds_before_collecting_assets() ! {
+	$if !windows {
+		root := os.join_path(os.real_path(os.temp_dir()), 'frontend-preview-' + new_remote_id()!)
+		os.mkdir(root)!
+		defer { os.rmdir_all(root) or {} }
+		project := create_project(CreateProjectOptions{ name: 'environment', parent_dir: root, template: 'environment' })!
+		mut manager := new_manager()
+		manager.select_project(project)!
+		source, _ := installation_source(root, 'studio')!
+		os.mkdir(os.join_path(source.workdir, 'web'))!
+		builder := os.join_path(root, 'frontend-builder')
+		os.write_file(builder, '#!/bin/sh\nprintf "%s" "$1" > ../frontend.mjs\n')!
+		os.chmod(builder, 0o700)!
+		old_path := os.getenv('PATH')
+		os.setenv('PATH', root, true)
+		defer { os.setenv('PATH', old_path, true) }
+
+		manager.preview_component(source, 'studio')!
+		assert !manager.component_preview.files.any(it.path.ends_with('/frontend.mjs'))
+		os.write_file(os.join_path(source.workdir, frontend_build_config), json.encode(FrontendBuildConfig{
+			command: ['frontend-builder', 'generated with spaces']
+			cwd: 'web'
+			outputs: ['frontend.mjs']
+		}))!
+		manager.preview_component(source, 'studio') or {
+			assert err.msg().contains('frontend.mjs')
+			assert manager.component_preview.id == ''
+		}
+		assert manager.component_preview.id == ''
+		manager.preview_component_with_build(source, 'studio', '', [], true)!
+		assert os.read_file(os.join_path(source.workdir, 'frontend.mjs'))! == 'generated with spaces'
+		assert manager.component_preview.files.any(it.path.ends_with('/frontend.mjs'))
+		assert !manager.component_preview.files.any(it.path.ends_with(frontend_build_config))
+
+		os.write_file(builder, '#!/bin/sh\necho frontend-fixture-error >&2\nexit 1\n')!
+		manager.preview_component(source, 'studio')!
+		assert manager.component_preview.files.any(it.path.ends_with('/frontend.mjs'))
+		manager.preview_component_with_build(source, 'studio', '', [], true) or {
+			assert err.msg().contains('frontend-fixture-error')
+			assert manager.component_preview.id == ''
+			return
+		}
+		return error('failed build produced a deployment preview')
+	}
+}
+
 fn test_real_empty_runtime_two_app_install_and_failed_warmup_rollback() ! {
 	binary := os.getenv('VHTTPD_COMPONENT_TEST_BIN')
 	if binary == '' { return }

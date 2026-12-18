@@ -11,6 +11,7 @@ import application_logs
 // Applications use the same plan projection offline and through /admin/apps.
 pub struct RuntimeApplication {
 pub:
+	builtin_entry string
 	identity app_bundle.ApplicationIdentity
  identity_error string
  id        string
@@ -25,6 +26,7 @@ pub:
 
 pub struct ApplicationListener {
 pub:
+	transport string
 	id       string
 	protocol string
 	host     string
@@ -161,7 +163,7 @@ fn fetch_workspace_with_timeout(base string, token string, relay RelayLiveStatus
 	mut applications := []RuntimeApplication{}
 	for app in data.apps {
 		// Management-only and resource-only groups are not deployable applications.
-		if app.listeners.any(!it.control) || app.pipelines.any(it.engine != '') {
+		if app.builtin_entry != '' || app.listeners.any(!it.control) || app.pipelines.any(it.engine != '') {
 			applications << application_with_bindings(app, data.apps)
 		}
 	}

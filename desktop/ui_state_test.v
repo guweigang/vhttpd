@@ -1690,3 +1690,53 @@ fn test_switching_hosts_restores_their_own_ssh_and_runtime_views() {
 	}
 	assert cleanup_seen
 }
+
+fn test_brand_links_in_sidebar_and_about() ! {
+	mut app := unsafe { workshop }
+	saved := *app
+	defer { unsafe { *app = saved } }
+	unsafe { *app = Workshop{} }
+	for prefix in ['sidebar', 'about'] {
+		app.about_open = prefix == 'about'
+		tree := build_window()
+		ui.validate_element_tree(tree)!
+		for key, url in {'website': 'https://vhttpd.dev/', 'copyright': 'https://bullsoft.org/'} {
+			id := prefix + '_' + key
+			link := failure_test_element(tree.children, id)!
+			assert link.enabled
+			expected := match id {
+				'sidebar_website' { ui_text('官网 ↗') }
+				'about_website' { 'vhttpd.dev ↗' }
+				else { '© Bullsoft.org' }
+			}
+			assert link.accessibility_label == expected
+			assert (brand_url(id) or { "" }) == url
+		}
+	}
+}
+
+fn test_sidebar_website_stays_on_product_line() ! {
+	previous := workbench_language
+	defer { workbench_language = previous }
+	for lang, title in {'zh-CN': '官网 ↗', 'en': 'Website ↗'} {
+		workbench_language = lang
+		for width in [sidebar_min_width, 260.0, sidebar_max_width] {
+			brand := workbench_text_layout(localize_element(workbench_font_layout(sidebar_brand('', width))))
+			name := failure_test_element(brand.children, 'brand')!
+			version := failure_test_element(brand.children, 'local_label')!
+			link := failure_test_element(brand.children, 'sidebar_website_container')!
+			caption := failure_test_element(link.children, 'sidebar_website_caption')!
+			assert name.text == 'vhttpd'
+			assert !version.text.contains('\n')
+			assert caption.text == title
+			for item in [name, caption, version] {
+				assert workbench_label_width(item.text, item.text_style) + 2 <= item.frame.width
+			}
+			assert link.frame.x >= name.frame.x + name.frame.width
+			assert link.frame.x + link.frame.width == brand.frame.width
+			assert link.frame.y + link.frame.height <= version.frame.y
+			assert link.frame.y + link.frame.height > name.frame.y
+			assert link.frame.y < name.frame.y + name.frame.height
+		}
+	}
+}

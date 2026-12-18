@@ -45,6 +45,10 @@ pub fn project_details(project Project) !ProjectDetails {
 	listener_ids.sort()
 	for id in listener_ids {
 		listener := plan.listeners[id]
+		if listener.transport == 'internal' {
+			listeners << '${id} · ${listener.protocol}/internal'
+			continue
+		}
 		listeners << '${id} · ${listener.protocol}/${listener.transport} · ${url_host(listener.host)}:${listener.port}'
 	}
 	mut pipelines := []string{}

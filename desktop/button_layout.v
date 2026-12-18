@@ -33,7 +33,7 @@ fn workbench_action_frame(element ui.Element, frame ui.Rect) ui.Element {
 fn workbench_button_rows(element ui.Element) ui.Element {
 	if element.frame.width <= 0 || element.children.len == 0 || workbench_painted_action(element) { return element }
 	// Navigation and selector rows have a fixed column; their labels may truncate.
-	if element.id in ['workbench_sidebar', 'server_selector', 'shared_selector']
+	if element.id in ['workbench_sidebar', 'sidebar_brand', 'server_selector', 'shared_selector']
 		|| element.id.ends_with('_selector') || element.id.ends_with('_list') { return element }
 	available := element.frame.width - if element.kind == .scroll && element.id.ends_with('_page') { 30.0 } else { 0.0 }
 	mut children := element.children.clone()

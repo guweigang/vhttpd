@@ -196,7 +196,7 @@ Mac 下载采用[tag 发布流程](../.github/workflows/workbench-macos-runtime.
 
 [开发版发布工作流](../.github/workflows/development-release.yml)监听 Mac 工作台和运行程序 CI 的成功结果，按同一个完整源码提交收集经过 macOS 15/26 验收的 Mac 下载包与 Linux amd64/arm64 完整运行包。两边都成功且产物未过期后才发布。发布端从默认分支读取受信任的发布脚本，下载的产物只按数据校验，不执行其中程序；PR、外部仓库及失败结果不能进入发布。维护者在本仓库分支手动运行时，需要两套 CI 都在同一提交完成构建；只有单边结果会等待另一边。
 
-Desktop 独立读取 [`desktop/version.txt`](./version.txt)，当前为 `0.1.0`；vhttpd 继续读取根目录 `v.mod`，当前为 `0.9.0`。两者均在编译时嵌入版本，安装后不需要源码。侧栏品牌区显示 Desktop 版本，“关于”显示完整 Desktop 版本及当前环境的实际 vhttpd 版本；运行环境仍以程序 `--version` 为准。Desktop 正式发布使用 `desktop-vX.Y.Z` 标签；显式 `VHTTPD_WORKBENCH_VERSION` 可用于本地打包。既有 `vX.Y.Z` 标签仍可触发联合发布，但不会覆盖 Desktop 的独立版本。开发版的运行包标签为 `v0.9.0-dev.g<提交前12位>`，其中 Desktop 包独立命名为 `vhttpd-workbench-macos-arm64-0.1.0-dev.g<提交前12位>.zip`。发布器从已验收制品读取各自版本，不依赖发布时默认分支的版本文件。CI 自动发布 Pre-release；不用手工打正式版本 tag。该标签绑定完整提交，校验 CI Artifact 的 SHA256、Mac 验收来源、平台、App 版本、Linux ELF 架构及内层包校验文件。先上传到带来源标记的 Draft，全部上传成功后才公开，上传失败保留 Draft 供重试；标签变化、无关 Draft 或已公开附件变化会被拒绝。已公开开发版不可覆盖。开发版不设置为 latest，不改变稳定版发布路径。实现与失败回归见[发布器](./ci/development_release.py)、[发布测试](./ci/test_development_release.py)及[版本解析](./workbench_version.py)。
+Desktop 独立读取 [`desktop/version.txt`](./version.txt)，当前为 `0.1.0`；vhttpd 继续读取根目录 `v.mod`，当前为 `0.9.0`。两者均在编译时嵌入版本，安装后不需要源码。侧栏顶部的 [官网 ↗](https://vhttpd.dev/) 与 vhttpd 同行，第二行显示 Workbench 版本。底部显示当前环境信息和 [© Bullsoft.org](https://bullsoft.org/) 版权链接。“关于”页显示完整 Workbench 版本、发布日期和同一组链接。点击链接会打开系统默认浏览器。运行环境版本以程序 `--version` 为准。Desktop 正式发布使用 `desktop-vX.Y.Z` 标签；显式 `VHTTPD_WORKBENCH_VERSION` 可用于本地打包。既有 `vX.Y.Z` 标签仍可触发联合发布，但不会覆盖 Desktop 的独立版本。开发版的运行包标签为 `v0.9.0-dev.g<提交前12位>`，其中 Desktop 包独立命名为 `vhttpd-workbench-macos-arm64-0.1.0-dev.g<提交前12位>.zip`。发布器从已验收制品读取各自版本，不依赖发布时默认分支的版本文件。CI 自动发布 Pre-release；不用手工打正式版本 tag。该标签绑定完整提交，校验 CI Artifact 的 SHA256、Mac 验收来源、平台、App 版本、Linux ELF 架构及内层包校验文件。先上传到带来源标记的 Draft，全部上传成功后才公开，上传失败保留 Draft 供重试；标签变化、无关 Draft 或已公开附件变化会被拒绝。已公开开发版不可覆盖。开发版不设置为 latest，不改变稳定版发布路径。实现与失败回归见[发布器](./ci/development_release.py)、[发布测试](./ci/test_development_release.py)及[版本解析](./workbench_version.py)。
 
 新增的 `workflow_run` 工作流需要先进入仓库默认分支，之后主分支源码变更会自动构建并发布。它使用发布任务自带的 `GITHUB_TOKEN`（contents: write、actions: read），不需要新增用户下载凭据。公开附件包含 Mac 完整包、安装说明、验收记录、Linux 两种架构包与校验文件，以及 `runtime-release.json` 来源记录和总 SHA256SUMS。普通用户在 Desktop 中选择或指定公开版本即可；首次新 CI 发布前没有版本时，界面保持空状态并保留本地包入口。
 
@@ -254,7 +254,10 @@ desktop/bin/vhttpd-workbench.app/Contents/MacOS/vhttpd-workbench --runtime-smoke
 
 ```bash
 v -enable-globals -path "$PWD/desktop|$PWD/src|@vlib|@vmodules" test desktop/host
-v -enable-globals -path "$PWD/desktop|$PWD/src|$PWD/.deps|@vlib|@vmodules" test desktop/ui_state_test.v
+modules="$(mktemp -d)"
+bash desktop/prepare-ui.sh "$modules/ui"
+VJS_QUICKJS_PATH="$PWD/.deps/quickjs" v -gc boehm -d use_bundled_libgc -d build_quickjs -enable-globals \
+  -path "$PWD/desktop|$PWD/src|$modules|$PWD/.deps|@vlib|@vmodules" test desktop/ui_state_test.v
 node --test tests/admin-ui/*.test.cjs
 ```
 

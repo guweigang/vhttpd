@@ -1,7 +1,10 @@
 module main
 
 import app_bundle
+import app_meta
+import app_variables
 import host
+import os
 import ui
 
 fn test_completed_installation_selects_new_application_once_and_preserves_manual_switches() {
@@ -46,6 +49,36 @@ fn test_pending_or_failed_installation_does_not_consume_automatic_selection() {
 fn component_action(element ui.Element, id string) bool {
 	if element.id == id || element.action_id == id { return element.enabled }
 	return element.children.any(component_action(it, id))
+}
+
+fn test_frontend_preview_choices_queue_the_selected_mode() ! {
+	root := os.join_path(os.temp_dir(), 'workbench-preview-choice-${os.getpid()}')
+	os.mkdir(root)!
+	defer { os.rmdir_all(root) or {} }
+	config := os.join_path(root, 'component.toml')
+	os.write_file(config, '')!
+	os.write_file(os.join_path(root, '.desktop-frontend-build.json'), '{"command":["npm","run","build"]}')!
+	for route in ['component_build_prepare', 'component_prepare'] {
+		mut app := Workshop{
+			component_file: config
+			component_name: 'studio'
+			component_target: config
+			component_installation_id: 'fixture'
+			snapshot: host.Snapshot{project: config}
+			worker: host.Worker{}
+		}
+		tree := ui.screen(workbench_colors.paper, component_installation_view(app, 488))
+		assert component_action(tree, 'component_build_prepare')
+		assert component_action(tree, 'component_prepare')
+		assert app.handle_component_event(route)
+		select {
+			command := <-app.worker.commands {
+				assert command.action == .preview_component
+				assert command.build_frontend == (route == 'component_build_prepare')
+			}
+			else { assert false, 'preview did not queue the selected build mode' }
+		}
+	}
 }
 
 fn component_text(element ui.Element) string {
@@ -210,6 +243,8 @@ fn test_local_application_deploy_keeps_source_and_guides_target_connection() ! {
 	app.server_snapshot = host.ServerSnapshot{
 		server_id: server.id, server: server, connected: true, root: '/srv/vhttpd', projects: [profile]
 	}
+	// Match the server worker, which caches connected sessions before switching hosts.
+	app.remember_server_session(server.id, app.server_snapshot)
 	app.sync_component_deploy_connection()
 	assert !app.component_deploy_connection_active()
 	assert app.handle_component_event('component_deploy_target_' + profile.id)
@@ -242,4 +277,123 @@ fn test_local_application_deploy_keeps_source_and_guides_target_connection() ! {
 		else { assert false, 'deployment did not queue a remote preview' }
 	}
 
+}
+
+fn test_credential_profile_editor_filters_by_type_and_requires_complete_pair() ! {
+	catalog := app_variables.Catalog{
+		templates: app_meta.Manifest{}.templates()!
+		requirements: {'storage': app_meta.CredentialRequirement{kind: 'aliyun', required: true}}
+		profiles: [
+			app_variables.ProfileInfo{id: 'ali-prod', kind: 'aliyun'},
+			app_variables.ProfileInfo{id: 'cf-prod', kind: 'cloudflare'},
+		]
+		bindings: {'storage': 'ali-prod'}
+	}
+	mut app := Workshop{workspace_page: .variables}
+	app.variable_editor.profiles.active = true
+	app.variable_editor.profiles.receive(catalog, 'profile_list')
+	assert app.variable_editor.profiles.alias == 'storage'
+	assert app.variable_editor.profiles.selected == 'ali-prod'
+	assert app.handle_profile_event('profile_new')
+	app.variable_editor.profiles.id = 'ali-test'
+	app.variable_editor.profiles.fields['accessKeyId'] = 'test'
+	for complete in [false, true] {
+		if complete { app.variable_editor.profiles.fields['accessKeySecret'] = 'test' }
+		mut rows := profile_view(app.variable_editor, 488)
+		assert !component_action(ui.screen(workbench_colors.paper,rows), 'profile_edit')
+		rows << profile_dialog(app.variable_editor,ui.rect(0,0,954,650))!
+		tree := ui.screen(workbench_colors.paper, rows)
+		assert !focus_targets(tree).any(it.id=='profile_refresh')
+		ui.validate_element_tree(tree)!
+		assert component_action(tree, 'profile_save') == complete
+	}
+	assert app.handle_profile_event('profile_cancel')
+	assert app.variable_editor.profiles.fields.len == 0
+	assert app.variable_editor.profiles.change('profile_bind').value == 'ali-prod'
+}
+
+fn test_profile_modal_creates_and_binds_without_leaving_variables() ! {
+	id := app_meta.new_id()!
+	root := os.join_path(os.temp_dir(), 'workbench-modal-' + id)
+	os.mkdir_all(root)!
+	defer { os.rmdir_all(root) or {} }
+	path := os.join_path(root, 'vhttpd.toml')
+	os.write_file(path, '[engines.site]\nkind="vjsx"\nentry="main.mts"\n')!
+	os.write_file(os.join_path(root,'app.json'), '{"schema_version":1,"id":"' + id + '","name":"site","version":"1.0.0","entry":"vhttpd.toml","credentials":{"storage":{"type":"aliyun","required":true}}}')!
+	mut app := Workshop{
+		workspace_page: .variables
+		projects: [host.Project{config_path:path}]
+		variable_editor: ApplicationVariableEditor{
+			application: host.RuntimeApplication{
+				id: 'site'
+				engines: [host.ApplicationItem{id:'site',kind:'vjsx'}]
+				identity: app_bundle.ApplicationIdentity{app_id:id}
+			}
+		}
+	}
+	assert app.handle_profile_event('profile_open')
+	assert app.variable_editor.profiles.alias == 'storage'
+	for width in [488.0,708.0] {
+		tree := ui.screen(workbench_colors.paper, application_variables_view(&app,width))
+		ui.validate_element_tree(tree)!
+		assert component_action(tree,'profile_new')
+		assert !component_action(tree,'profile_select')
+		assert !component_action(tree,'profile_bind')
+	}
+	assert app.handle_profile_event('profile_new')
+	app.variable_editor.profiles.id = 'ali-test'
+	app.variable_editor.profiles.fields = {'accessKeyId':'demo','accessKeySecret':'dummy'}
+	assert app.handle_profile_event('profile_save')
+	assert !app.variable_editor.profiles.editing
+	assert app.variable_editor.profiles.catalog.bindings['storage'] == 'ali-test'
+	assert app.variable_editor.profiles.fields.len == 0
+	assert app.handle_profile_event('profile_variables')
+	assert !app.variable_editor.profiles.active
+	app.workspace_page = .environment
+	assert app.handle_profile_event('profile_environment')
+	assert app.handle_profile_event('profile_new')
+	assert app.variable_editor.profiles.editing
+	dialog := profile_dialog(app.variable_editor,ui.rect(0,0,954,650))!
+	assert component_action(dialog,'profile_type')
+	assert app.handle_profile_event('profile_cancel')
+	assert app.variable_editor.profiles.selected == 'ali-test'
+}
+
+fn test_builtin_instance_uses_shared_application_editor_and_environment_inventory() ! {
+	mut app:=Workshop{component_new:true,show_component_install:true,component_target:@FILE,component_name:'gateway-prod',component_template:'gateway',component_gateway:host.Gateway{routes:[host.GatewayRoute{}]}}
+	app.snapshot=host.Snapshot{workspace:host.RuntimeWorkspace{applications:[host.RuntimeApplication{id:'site',listeners:[
+		host.ApplicationListener{id:'site',protocol:'http',host:'127.0.0.1',port:9090},
+		host.ApplicationListener{id:'api',protocol:'http',transport:'internal'},
+		host.ApplicationListener{id:'admin',protocol:'http',host:'127.0.0.1',port:9091,control:true}
+	],pipelines:[host.ApplicationPipeline{ingress:'listener:site'},host.ApplicationPipeline{ingress:'listener:api'},host.ApplicationPipeline{ingress:'listener:admin'}]}]}}
+	assert app.gateway_choices() == {'site · site :9090': 'site', 'site · api · internal': 'api'}
+	assert app.handle_component_event('component_gateway_add')
+	assert app.component_gateway.routes.len==2
+	for width in [488.0,708.0] {
+		tree:=ui.screen(workbench_colors.paper,component_installation_view(&app,width))
+		ui.validate_element_tree(tree)!
+		assert component_action(tree,'component_template_gateway')
+		assert component_action(tree,'component_dns_zone')
+		assert component_action(tree,'component_dns_provider')
+		assert component_action(tree,'component_gateway_target_0')
+		assert component_action(tree,'component_gateway_domain_1')
+		assert component_action(tree,'component_gateway_path_1')
+		assert component_action(tree,'component_gateway_remove_0')
+	}
+	app.component_gateway.routes[1].external=true
+	app.component_new=false
+	app.gateway_editor=host.GatewayEditor{source:@FILE,zone:'example.test',port:443}
+	app.component_installation_id='installation'
+	edit_tree:=ui.screen(workbench_colors.paper,component_installation_view(&app,488))
+	ui.validate_element_tree(edit_tree)!
+	assert component_action(edit_tree,'component_gateway_domain_0')
+	assert component_action(edit_tree,'component_gateway_upstream_1')
+	assert !component_action(edit_tree,'component_file')
+	assert !component_action(edit_tree,'component_name')
+	app.show_component_install=false
+	app.workspace_page=.environment
+	app.handle_profile_event('profile_environment')
+	env:=ui.screen(workbench_colors.paper,application_variables_view(&app,708))
+	assert !component_action(env,'profile_acme')
+	assert !component_action(env,'profile_bind')
 }

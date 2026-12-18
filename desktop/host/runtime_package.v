@@ -70,10 +70,17 @@ fn (job RuntimeJob) command(executable string, args []string, limit_ms i64) !str
 }
 
 fn (job RuntimeJob) command_with_environment(executable string, args []string, limit_ms i64, environment map[string]string) !string {
+	return job.command_in_folder(executable, args, limit_ms, environment, '')
+}
+
+fn (job RuntimeJob) command_in_folder(executable string, args []string, limit_ms i64, environment map[string]string, directory string) !string {
 	mut child := os.new_process(executable)
 	child.set_args(args)
  if environment.len > 0 { child.set_environment(environment) }
  $if windows { child.create_no_window = true; if 'VHTTPD_SSH_ASKPASS_SOCKET' in environment { child.set_work_folder(os.dir(os.executable())) } }
+	if directory != '' {
+		child.set_work_folder(directory)
+	}
 	child.set_redirect_stdio_merged()
 	child.use_pgroup = true
 	child.run()
@@ -119,6 +126,9 @@ fn (job RuntimeJob) command_with_environment(executable string, args []string, l
 		if output.len > 4194304 { return error('工具输出过大。') }
 	}
 	if child.code != 0 {
+		if directory != '' && output.trim_space() != '' {
+			return error(output.trim_space().limit(2000))
+		}
 		return error(os.file_name(executable) + ' 执行失败（退出码 ' + child.code.str() + '）。')
 	}
 	return output.trim_space()

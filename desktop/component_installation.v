@@ -10,7 +10,7 @@ fn (app &Workshop) component_target_missing() bool {
 	return !app.component_remote() && !os.is_file(app.component_target)
 }
 
-fn (mut app Workshop) component_command(commit bool) {
+fn (mut app Workshop) component_command(commit bool, build_frontend bool) {
 	if app.component_target_missing() {
 		app.component_error = host.component_target_missing
 		return
@@ -41,6 +41,7 @@ fn (mut app Workshop) component_command(commit bool) {
 		next := app.server_sequence + 1
 		select {
 			app.server_worker.commands <- host.ServerCommand{
+				build_frontend: build_frontend
 				sequence:      next
 				action:        if commit {
 					.deploy
@@ -80,6 +81,7 @@ fn (mut app Workshop) component_command(commit bool) {
 		next := app.sequence + 1
 		select {
 			app.worker.commands <- host.Command{
+				build_frontend: build_frontend
 				sequence:         next
 				action:           if commit {
 					.install_component
@@ -111,7 +113,11 @@ fn (mut app Workshop) component_command(commit bool) {
 }
 
 fn (mut app Workshop) handle_component_event(event string) bool {
-	if event in ['component_open','application_new_open'] {
+	if app.show_component_install && app.variable_editor.profiles.deployment != '' && event.starts_with('profile_') {
+		return app.handle_profile_event(event)
+	}
+	if event in ['component_open', 'application_new_open'] {
+		app.variable_editor = ApplicationVariableEditor{}
 		app.component_deploy = false
 		app.component_deploy_connection_open = false
 		app.component_deploy_server = ''
@@ -119,6 +125,9 @@ fn (mut app Workshop) handle_component_event(event string) bool {
         app.component_adopt_engines=[]string{}
         app.component_installation_id = ''
         app.component_new = event == 'application_new_open'
+        app.component_gateway = host.Gateway{routes:[host.GatewayRoute{}]}
+        app.gateway_editor = host.GatewayEditor{}
+        app.gateway_redirect = '0'
         app.component_template = 'vjsx-http'
         app.component_port = '0'
 		app.show_component_install = true
@@ -147,6 +156,34 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 	busy := app.server_busy || app.server_snapshot.busy || app.snapshot.sequence < app.sequence || app.deployment_running()
 	if busy { return true }
 	if app.handle_component_deployment_target(event) { return true }
+	if event.starts_with('component_gateway_') {
+        app.gateway_event(event)
+        return true
+    }
+    if event.starts_with('component_resource_dns_') {
+		app.component_gateway.resources[event.all_after('component_resource_')]=ui.text(event)
+		app.reset_component_preview()
+		return true
+	}
+	if event.starts_with('component_new_profile_') && app.component_preview_ready() {
+		preview := app.active_component_preview()
+		alias := event.all_after('component_new_profile_')
+		if 'credentials.' + alias !in preview.missing_variables { return true }
+		app.variable_editor = ApplicationVariableEditor{
+			profiles: ProfileEditor{
+				active:      true
+				environment: true
+				editing:     true
+				deployment:  preview.id
+				server:      app.server_snapshot.server_id
+				target:      app.component_target
+				catalog:     preview.credential_catalog
+				alias:       alias
+				kind:        preview.credential_catalog.requirements[alias].kind
+			}
+		}
+		return true
+	}
 	if event.starts_with('component_variable_') {
 		name := event.all_after('component_variable_')
 		if app.component_preview_ready() && name in app.active_component_preview().missing_variables {
@@ -156,8 +193,14 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 	}
 	match event {
 		'component_template_http', 'component_template_api', 'component_template_pipeline',
-		'component_template_wechat', 'component_template_codexbot' {
+		'component_template_wechat', 'component_template_codexbot', 'component_template_gateway' {
+			if event == 'component_template_gateway' && app.component_template != 'gateway' {
+				app.component_port='443'
+			} else if app.component_template=='gateway' && event!='component_template_gateway' {
+				app.component_port='0'
+			}
 			app.component_template = match event {
+				'component_template_gateway' { 'gateway' }
 				'component_template_http' { 'vjsx-http' }
 				'component_template_api' { 'vjsx-api' }
 				'component_template_pipeline' { 'pipeline' }
@@ -166,6 +209,12 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 			}
 			app.reset_component_preview()
 		}
+        'component_dns_zone' {app.component_gateway.zone=ui.text(event);app.reset_component_preview()}
+        'component_dns_provider' {
+            app.component_gateway.provider=ui.text(event)
+            app.component_gateway.resources.clear()
+            app.reset_component_preview()
+        }
         'component_port' {app.component_port=ui.text(event);app.reset_component_preview()}
         'component_close' {
 			app.show_component_install = false
@@ -195,16 +244,34 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 				app.reset_component_preview()
 			}
 		}
-		'component_prepare' {
+		'component_prepare', 'component_build_prepare' {
 			if app.component_deploy && !app.component_deploy_targets().any(it.id == app.component_target) { return true }
 			app.component_variable_values.clear()
             if app.component_target_missing() {
                 app.component_error = host.component_target_missing
                 return true
             }
+            if !app.component_deploy && (app.gateway_editor.source != '' || (app.component_new && app.component_template=='gateway')) {
+                available:=app.gateway_choices().values()
+                if app.component_gateway.routes.any(!it.external && it.target !in available) {app.component_error='请为每条路由选择可用的目标应用。';return true}
+            }
+            if app.gateway_editor.source != '' && !app.component_deploy {
+                app.gateway_editor.save(app.component_gateway.routes) or {app.component_error=err.msg();return true}
+                app.gateway_editor=host.read_gateway(app.component_file,app.component_name) or {app.component_error=err.msg();return true}
+            }
             if app.component_new {
-                if app.component_port == '' || !app.component_port.bytes().all(it.is_digit()) {app.component_error='请填写有效的应用端口。';return true}
-                source := host.create_application_source(app.component_name,app.component_template,app.component_port.int()) or {app.component_error=host.application_identity_hint(err.msg());return true}
+                if app.component_template=='gateway' {
+                    if app.gateway_redirect.len>5 || app.gateway_redirect=='' || !app.gateway_redirect.bytes().all(it.is_digit()) {
+                        app.component_error='请填写有效的 HTTP 跳转端口。'
+                        return true
+                    }
+                    app.component_gateway.redirect_port=app.gateway_redirect.int()
+                }
+                if app.component_port.len>5 || app.component_port == '' || !app.component_port.bytes().all(it.is_digit()) {app.component_error='请填写有效的应用端口。';return true}
+                source := host.create_application_source(app.component_name,app.component_template,app.component_port.int(),app.component_gateway) or {
+                    app.component_error=if app.component_template=='gateway' {err.msg()} else {host.application_identity_hint(err.msg())}
+                    return true
+                }
                 app.component_file=source.config_path
             }
 			app.component_error = ''
@@ -219,7 +286,7 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 			}
 			app.component_prepared_name = app.component_name
 			app.component_prepared_file = app.component_file
-			app.component_command(false)
+			app.component_command(false, event == 'component_build_prepare')
 		}
 		'component_commit' {
 			if !app.component_preview_ready() || !app.component_variables_ready() { return true }
@@ -240,12 +307,12 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 				if targets.len == 1 && preview.config_path == targets[0].config_path
 					&& ui_confirm('部署应用', ui_text('部署目标：') + app.remote_name + ' / ' + targets[0].name + '\n'
 						+ ui_text('目标运行环境会短暂重启，失败时自动恢复。')) {
-					app.component_command(true)
+					app.component_command(true, false)
 				}
 				return true
 			}
 			if ui_confirm(if app.component_adopt_engines.len > 0 {'迁移旧安装身份'} else if app.component_installation_id != '' {'更新应用'} else {'独立安装应用'}, if app.component_adopt_engines.len > 0 {'将所选旧应用整理为独立组件并增加身份记录；保留私有配置、数据库、存储和其他应用，原代码不删除。运行环境将短暂重启，失败时恢复。是否继续？'} else if app.component_installation_id != '' {'只更新已绑定应用的代码及配置，保留目标环境、共享资源和其他应用。运行中的环境将短暂重启，失败时恢复。是否继续？'} else {'只增加此应用的代码及主配置 include，保留其他应用和共享资源。若运行环境正在运行，将短暂停止并重启其中所有应用；启动失败会恢复。是否继续？'}) {
-				app.component_command(true)
+				app.component_command(true, false)
 			}
 		}
 		else {}
@@ -262,11 +329,14 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
 	}
 	busy := app.server_busy || app.server_snapshot.busy || app.snapshot.sequence < app.sequence || app.deployment_running()
 	mut rows := [
-		label('component_title', if app.component_deploy {'部署应用'} else if app.component_adopt_engines.len > 0 {'迁移旧安装身份'} else if app.component_installation_id != '' {'更新应用'} else if app.component_new {'新建应用'} else {'安装独立应用'}, 0, 30, width - 130, 24, workbench_colors.ink),
+		label('component_title', if app.component_deploy {'部署应用'} else if app.gateway_editor.source!='' {'编辑网关路由'} else if app.component_adopt_engines.len > 0 {'迁移旧安装身份'} else if app.component_installation_id != '' {'更新应用'} else if app.component_new {'新建应用'} else {'安装独立应用'}, 0, 30, width - 130, 24, workbench_colors.ink),
 		back_button('component_close', '返回应用', width - 110, 29, 110, !busy),
 	]
 	mut deploy_name_top := 0.0
-	if app.component_deploy {
+	editing_routes := !app.component_deploy && app.gateway_editor.source != ''
+	if editing_routes {
+		rows << label('component_gateway_instance',app.component_name+' · '+app.gateway_editor.zone+' · HTTPS :'+app.gateway_editor.port.str(),0,82,width,14,workbench_colors.ink)
+	} else if app.component_deploy {
 		rows << label('component_deploy_source', ui_text('本机应用：') + app.component_file, 0, 80, width, 12, workbench_colors.muted)
 		target_rows, end_y := component_deployment_target_view(app, width, 120, busy)
 		rows << target_rows
@@ -301,17 +371,18 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
 	                ui.RadioOption{value: 'pipeline', label: 'TOML Pipeline'},
 	                ui.RadioOption{value: 'wechat-cloud-functions', label: ui_text('微信云函数')},
 	                ui.RadioOption{value: 'codexbot', label: 'Codex Bot'},
+                    ui.RadioOption{value: 'gateway', label: ui_text('HTTPS 网关')},
 	            ]
 	            selected: app.component_template
 	            orientation: .horizontal
 	            enabled: !busy
 	            accessibility_label: ui_text('选择应用模板')
 	        }, ['component_template_http', 'component_template_api', 'component_template_pipeline',
-	            'component_template_wechat', 'component_template_codexbot']) {
+	            'component_template_wechat', 'component_template_codexbot', 'component_template_gateway']) {
 	            rows << templates
 	        }
 	        port_top := 336.0
-	        rows << label('component_port_label', '应用端口（0 自动选择）', 0, port_top + 7, width - 120, 12, workbench_colors.muted)
+	        rows << label('component_port_label', if app.component_template=='gateway' {'HTTPS 端口（0 自动选择）'} else {'应用端口（0 自动选择）'}, 0, port_top + 7, width - 120, 12, workbench_colors.muted)
 	        rows << input('component_port', app.component_port, '0', width - 100, port_top, 100, !busy)
 	    } else {
 		rows << label('component_file_label', '应用工程中的 app.json 或组件配置', 0, 250, width, 13, workbench_colors.ink)
@@ -320,14 +391,32 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
 
 	    }
 	}
-	name_top := if app.component_deploy { deploy_name_top } else if app.component_new { 383.0 } else { 332.0 }
+	mut name_top := if editing_routes {122.0} else if app.component_deploy { deploy_name_top } else if app.component_new { 383.0 } else { 332.0 }
+	if app.component_new && app.component_template=='gateway' {
+		name_top=acme_instance_fields(app.component_gateway,width,name_top,!busy,mut rows)
+        name_top=gateway_options(app,width,name_top,!busy,mut rows)
+	}
+    if !app.component_deploy && ((app.component_new && app.component_template=='gateway') || app.gateway_editor.source!='') {
+        name_top=gateway_routes_view(app,width,name_top,!busy,mut rows)
+    }
+	if !editing_routes {
 	rows << label('component_name_label', '安装目录名（1–64 位字母、数字、短横线、下划线）', 0, name_top, width, 13, workbench_colors.ink)
 	rows << input('component_name', app.component_name, 'my-app', 0, name_top + 28, width, !busy && app.component_installation_id == '')
-	rows << button('component_prepare', if busy {
-		'正在处理…'
+	} else { name_top -= 74 }
+	has_build := app.component_has_frontend_build()
+	can_preview := !busy && !app.component_target_missing()
+		&& (app.component_new || app.component_file != '') && app.component_name != ''
+	if has_build {
+		rows << button('component_build_prepare', if busy { '正在处理…' } else { '构建前端并预览' },
+			0, name_top + 82, 180, true, can_preview)
+		rows << button('component_prepare', '直接预览', 192, name_top + 82, 112, false, can_preview)
 	} else {
-		if app.component_deploy {'预览部署'} else if app.component_installation_id != '' {'预览更新'} else {'预览并检查安装'}
-	}, 0, name_top + 82, 180, true, !busy && !app.component_target_missing() && (app.component_new || app.component_file != '') && app.component_name != '')
+		rows << button('component_prepare', if busy {
+			'正在处理…'
+		} else {
+			if app.component_deploy {'预览部署'} else if app.gateway_editor.source!='' {'保存路由并预览更新'} else if app.component_installation_id != '' {'预览更新'} else {'预览并检查安装'}
+		}, 0, name_top + 82, 180, true, can_preview)
+	}
 	mut y := name_top + 140
 	title, message, tone := app.component_feedback()
 	if message != '' {
@@ -342,6 +431,26 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
 			rows << label('component_required_variables', '填写目标环境的必填变量', 0, y, width, 14, workbench_colors.ink)
 			y += 34
 			for name in preview.missing_variables {
+				if name.starts_with('credentials.') {
+					alias := name.all_after('credentials.')
+					requirement := preview.credential_catalog.requirements[alias]
+					mut choices := preview.credential_catalog.profiles.filter(it.kind == requirement.kind).map(it.id)
+					selected_profile := app.component_variable_values[name]
+					if selected_profile != '' && selected_profile !in choices {
+						choices << selected_profile
+					}
+					rows << label('component_credential_label_' + alias, alias + ' · ' + requirement.kind + '  ' + requirement.description, 0, y, width, 12, workbench_colors.muted)
+					rows << form_select('component_variable_' + name, if choices.len == 0 {
+						'请新建凭据组'
+					} else if selected_profile == '' {
+						'选择凭据组'
+					} else {
+						selected_profile
+					}, choices, ui.rect(0, y + 24, width - 102, 36), !busy && choices.len > 0)
+					rows << button('component_new_profile_' + alias, '新建…', width - 92, y + 24, 92, false, !busy)
+					y += 72
+					continue
+				}
 				rows << label('component_variable_label_' + name, name, 0, y, width, 12, workbench_colors.muted)
 				rows << ui.Element{...input('component_variable_' + name, app.component_variable_values[name],
 					'目标环境变量值', 0, y + 24, width, !busy), secure: true}
@@ -371,6 +480,12 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
 		y += 74
 	}
 	return rows
+}
+
+fn (app &Workshop) component_has_frontend_build() bool {
+	if app.component_deploy { return host.has_frontend_build(app.component_deploy_source.workdir) }
+	if app.component_file == '' { return false }
+	return host.has_frontend_build(os.dir(os.real_path(app.component_file)))
 }
 
 fn (app &Workshop) component_feedback() (string, string, string) {
@@ -472,7 +587,7 @@ fn (mut app Workshop) apply_completed_component_selection() {
 	}
 	_, _, tone := app.component_feedback()
 	if tone == 'good' {
-		app.workspace_application = app.component_name
+		app.workspace_application = if app.component_template=='gateway' {'builtin:'+app.component_name} else {app.component_name}
 		app.component_selection_applied = true
 	}
 }

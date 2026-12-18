@@ -90,7 +90,7 @@ fn (app &Workshop) default_relay_caption() string {
 }
 
 fn (mut app Workshop) bind_default_relay() {
-	if !isnil(app.default_relay) || app.default_relay_pending { return }
+	if !isnil(app.default_relay) || app.default_relay_pending || app.development_ingress_pending { return }
 	targets := app.environment_profiles().filter(it.id == app.remote_id)
 	eligible := app.shared_relays.filter(it.is_native() && it.url.starts_with('wss://') && it.token != '')
 	relays := if app.development_relay_id == '' { eligible } else { eligible.filter(it.id == app.development_relay_id) }
@@ -103,10 +103,26 @@ fn (mut app Workshop) bind_default_relay() {
 	host.save_default_relay_binding(binding) or { app.development_message = err.msg(); return }
 	app.default_relay_binding = binding
 	app.default_relay_check = 0
+	app.development_ingress = host.McpPublicIngress{}
 }
 
 fn (app &Workshop) default_public_mcp_url() string {
-	if isnil(app.default_relay) { return '' }
-	carrier := urllib.parse(app.default_relay.connection.url) or { return '' }
+	connection := app.default_relay_connection() or { return '' }
+	carrier := urllib.parse(connection.url) or { return '' }
 	return 'https://' + carrier.host + '/mcp'
+}
+
+fn (app &Workshop) default_relay_connection() ?host.SharedRelay {
+	if !isnil(app.default_relay) { return app.default_relay.connection }
+	for connection in app.shared_relays {
+		if connection.id == app.default_relay_binding.connection_id { return connection }
+	}
+	return none
+}
+
+fn (app &Workshop) default_relay_environment() ?host.RemoteProfile {
+	for profile in app.remote_profiles {
+		if profile.id == app.default_relay_binding.target_id { return profile }
+	}
+	return none
 }

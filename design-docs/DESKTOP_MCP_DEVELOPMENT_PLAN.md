@@ -41,6 +41,8 @@ DSH 使用实际 Desktop 界面签发的 Bearer，在同一次会话中用两个
 
 Desktop 提供一条「本机 Relay」。首次绑定选择已登记的远端环境和连接库中对应的带认证 WebSocket Relay。绑定持久化，Desktop 启动后由随包 vhttpd 主动连接远端 Hub，断线后自动重连。当前安装绑定到既有的 `bodytest` 实例，沿用端口 `58595` 和 WebSocket 路径 `/vhttpd/relay/desktop-mcp`。公网客户端的入口为 HTTPS `/mcp`，采用 Streamable HTTP。
 
+公网 MCP 设置显示本机 Relay 已绑定的远端主机、运行环境、Relay ID 和 WSS 地址。主机已连接时可读取远端生效配置，分别显示 `/mcp` 和 WebSocket 的网关回源，支持同一监听器和分别监听的配置。对 `bodytest`，远端 Hub 是 `edge`，两条路径均走 `mcp_web` 的 `127.0.0.1:58595`。
+
 Desktop 在公网 URL 输入框下方显示设置指引。先在远端 vhttpd 配置带认证的 Hub 和 `/mcp` 转发，将域名 A 或 AAAA 记录指向公网网关，由网关配置 TLS 并反代这两条路径。WebSocket 路径需要允许 Upgrade。填入与 WSS 同主机名的 HTTPS MCP 地址后，使用发布按钮签发 MCP 授权。DNS 和反代由域名与网关管理员配置。
 
 应用接管租约与公网 MCP 授权共用载体。应用接管按安装、账号和期限授权，释放只结束该租约。公网 MCP 签发自己的限权 Bearer，撤销后关闭该访问入口。数据库 Relay 沿用独立的自动创建流程。
