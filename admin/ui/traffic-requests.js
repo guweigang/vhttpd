@@ -10,7 +10,7 @@
   function select(snapshot,focus,seconds,threshold,now=Date.now()/1000){
     const available=!!snapshot && !!focus && snapshot.listener===focus[0] && snapshot.pipeline===focus[1] && snapshot.window_seconds===seconds && snapshot.at_unix<=now+5 && now-snapshot.at_unix<=15 && Array.isArray(snapshot.requests);
     if(!available)return {available:false,requests:[],retained:0};
-    const requests=snapshot.requests.filter(item=>item.request && item.request.duration_ms>=threshold && item.request.at_unix>=snapshot.at_unix-seconds && item.request.at_unix<=snapshot.at_unix).map(item=>({observation_id:item.request.observation_id,method:item.request.method,status:item.request.status,duration_ms:item.request.duration_ms,at_unix:item.request.at_unix,stages:stages(item.request.stages),log_line:item.log_line})).sort((a,b)=>b.at_unix-a.at_unix);
+    const requests=snapshot.requests.filter(item=>item.request && item.request.duration_ms>=threshold && item.request.at_unix>=snapshot.at_unix-seconds && item.request.at_unix<=snapshot.at_unix).map(item=>({hops:item.request.hops,rejection:item.request.rejection,observation_id:item.request.observation_id,method:item.request.method,status:item.request.status,duration_ms:item.request.duration_ms,at_unix:item.request.at_unix,stages:stages(item.request.stages),log_line:item.log_line})).sort((a,b)=>b.at_unix-a.at_unix);
     return {available:true,requests,retained:snapshot.retained};
   }
   root.TrafficRequests={select,stages};

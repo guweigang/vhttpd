@@ -40,7 +40,7 @@
         const source=sources.find(file=>array(file.pipeline_ids).includes(id));
         return {id,listener:listener.listener_id,label:id==='@overflow'?'其余历史路由':id || '默认处理 / 协议入口',match:route?[array(route.methods).join(', ') || '*',array(route.paths).join(', ') || '*'].join(' '):'',active:!!route,metrics:value,latency:latency(value),source:source?.path || '',issue:!!value && value.errors_total>0};
       });
-      return {id:listener.listener_id,address:listener.host+':'+listener.port,metrics,latency:latency(metrics),routes,failures:array(listener.recent_errors).map(error=>({...error,listener:listener.listener_id}))};
+      return {id:listener.listener_id,address:listener.transport==='internal'?'internal':listener.host+':'+listener.port,metrics,latency:latency(metrics),routes,failures:array(listener.recent_errors).map(error=>({...error,listener:listener.listener_id}))};
     });
     const available=usable && listeners.length>0 && listeners.every(listener=>listener.metrics);
     const total=emptyMetrics();
@@ -108,7 +108,16 @@
         const detail=item.domain==='listener' ? [item.kind,meta.host && meta.host+':'+meta.port].filter(Boolean).join(' · ') : item.kind || '引用未解析';
         return {ref,label:({listener:'输入监听',relay:'Relay',pipeline:'路由 / Pipeline',adapter:'出口 Adapter',engine:'执行器',transform:'转换'})[item.domain] || '组件', name:item.label || item.id,detail};
       });
-      return {label:node.label || node.id,match:[node.metadata?.methods,node.metadata?.paths].filter(Boolean).join(' · ') || '全部匹配',steps};
+      const ingress = incoming.find(edge=>edge.from.startsWith('listener:'));
+      const listener = ingress ? ingress.from.slice('listener:'.length) : '';
+      for (const step of steps) {
+        if (step.ref.startsWith('listener:')) {
+          const live = registered.find(item=>item.listener_id===step.ref.slice('listener:'.length));
+          if (live?.transport==='internal') step.detail = 'HTTP · internal';
+          if (outgoing.some(edge=>edge.to===step.ref)) step.label='Forward 目标';
+        }
+      }
+      return {id:node.id,listener,label:node.label || node.id,match:[node.metadata?.methods,node.metadata?.paths].filter(Boolean).join(' · ') || '全部匹配',steps};
     });
     return {project,path,graphAvailable,states,notices,chains,business,
       metrics:[{label:'项目累计已完成请求',value:business.total?.requests_total ?? '—',detail:'本次进程累计 · 不含管理接口和 WebSocket'},

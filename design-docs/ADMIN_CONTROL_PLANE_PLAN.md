@@ -12,6 +12,8 @@ updated: 2026-07-05
 ---
 # Admin Control Plane Plan
 
+See [Admin UI 信息架构与 Trace 数据模型](ADMIN_UI_TRACE_DESIGN.md) for navigation, runtime evidence and sampling.
+
 ## Purpose
 
 vhttpd now has a V2 configuration model with stable domains for `listeners`, `control`, `observability`, `resources`, `engines`, `adapters`, `transforms`, `pipelines`, and `relays` in [Configuration Model V2](./CONFIGURATION_MODEL_V2.md). The admin control plane should expose those same domains as editable and observable runtime objects instead of inventing a separate site-specific UI model.

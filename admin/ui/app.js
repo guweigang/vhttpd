@@ -91,6 +91,9 @@ const endpoints = {
       $("stateDot").className = "state-dot";
       const authenticated = await checkBrowserSession();
       if (!authenticated && !$("adminToken").value.trim()) {
+        state.trafficSamples=null;
+        state.trafficFocus=null;
+        ++state.trafficSampleSequence;
         state.data = {}; state.errors = {}; state.authRequired = true;
         state.refreshing = false; $("refresh").disabled = false;
         render(); return;
@@ -156,29 +159,29 @@ const endpoints = {
       const heading='<h4>最近慢请求（≥ '+esc(state.trafficSlowMs)+' ms）</h4><details class="stage-definition"><summary>分阶段耗时口径</summary><p>排队：等待内嵌 vjsx 执行槽；vjsx：HTTP JS 入口、Promise 解析、结果归一化及清理，包含 JS 内部等待；出口：终端交付、响应处理及上游 / 流等待。其他处理包含路由、初始化和未细分部分。各阶段不是 CPU 耗时；不支持的阶段显示未采集。</p></details>';
       if(!model.available)return heading+'<p>'+esc(state.trafficSampleError || '慢请求明细正在读取或已过期。')+'</p><button class="button" data-traffic-reload>刷新明细</button><span id="trafficCopyStatus" role="status"></span>';
       return heading+'<p>最近 '+state.trafficWindow/60+' 分钟，找到 '+model.requests.length+' 条保留的慢请求。每路由保留最近 50 条处理耗时 ≥ 1 ms 的已完成请求，明细不是全量记录；重启后清空。明细按完成时间精确筛选，趋势按 10 秒桶聚合。'+(model.retained>=50?'已达保留上限，较早请求可能已被淘汰。':'')+'</p>'+
-        (model.requests.length?model.requests.map(item=>'<article class="request-sample"><div><strong>'+esc(new Date(item.at_unix*1000).toLocaleString())+'</strong><span>'+esc(item.method)+' · HTTP '+esc(item.status)+' · <strong>'+esc(item.duration_ms)+' ms</strong></span></div>'+renderRequestStages(item.stages)+'<p>定位编号：<button class="button" data-traffic-locate="'+esc(item.observation_id)+'" title="在宿主工作台筛选此请求日志">'+esc(item.observation_id)+'</button> <button class="button" data-traffic-copy="'+esc(item.observation_id)+'">复制编号</button></p><details '+(state.trafficLogFocus===item.observation_id?'open':'')+'><summary data-traffic-log="'+esc(item.observation_id)+'">查看关联完成日志</summary><pre>'+esc(item.log_line)+'</pre><small>此处只展示已采集的请求完成日志。可在宿主日志中搜索相同编号。</small></details></article>').join(''):'<p>保留的请求中没有符合当前时间和阈值的样本；这不表示未发生过慢请求。</p>')+'<button class="button" data-traffic-reload>刷新明细</button><span id="trafficCopyStatus" role="status"></span>';
+        (model.requests.length?model.requests.map(item=>'<article class="request-sample"><div><strong>'+esc(new Date(item.at_unix*1000).toLocaleString())+'</strong><span>'+esc(item.method)+' · HTTP '+esc(item.status)+' · <strong>'+esc(item.duration_ms)+' ms</strong></span></div>'+renderTrace(item)+renderRequestStages(item.stages)+'<p>定位编号：<button class="button" data-traffic-locate="'+esc(item.observation_id)+'" title="在宿主工作台筛选此请求日志">'+esc(item.observation_id)+'</button> <button class="button" data-traffic-copy="'+esc(item.observation_id)+'">复制编号</button></p><details '+(state.trafficLogFocus===item.observation_id?'open':'')+'><summary data-traffic-log="'+esc(item.observation_id)+'">查看关联完成日志</summary><pre>'+esc(item.log_line)+'</pre><small>此处只展示已采集的请求完成日志。可在宿主日志中搜索相同编号。</small></details></article>').join(''):'<p>保留的请求中没有符合当前时间和阈值的样本；这不表示未发生过慢请求。</p>')+'<button class="button" data-traffic-reload>刷新明细</button><span id="trafficCopyStatus" role="status"></span>';
     }
     function selectView(name) {
       state.activeView = name;
-      if (["editor", "graph", "schema", "drafts", "raw"].includes(name)) $("advancedNav").open = true;
+      if (["editor", "schema", "drafts", "raw"].includes(name)) $("advancedNav").open = true;
       for (const button of document.querySelectorAll(".nav button")) {
-        button.setAttribute("aria-selected", button.dataset.view === name ? "true" : "false");
+        if (button.dataset.view === name) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
       }
       for (const view of document.querySelectorAll(".view")) {
         view.classList.toggle("hidden", view.id !== "view-" + name);
       }
-      $("viewTitle").textContent = {
-        dashboard: "运行总览",
-        observability: "流量与指标",
-        graph: "运行计划图",
-        relay: "Relay",
-        apps: "项目配置",
-        editor: "源码编辑",
-        schema: "配置参考",
-        drafts: "配置草稿",
-        events: "操作记录",
-        raw: "原始快照"
-      }[name] || name;
+      const view = $("view-" + name);
+      const header = view.querySelector(".topbar");
+      // Reuse the controls and their handlers without duplicating IDs across views.
+      header.append($("viewActions"));
+      header.after($("status"));
+      document.title = view.querySelector(".section-title").textContent + " · vhttpd Admin";
+      document.querySelector('.main').scrollTop = 0;
+      if (window.matchMedia("(max-width: 860px)").matches && document.activeElement.closest(".nav")) {
+        view.scrollIntoView({block:"start"});
+      }
+      diagnostics.open(name);
     }
     function renderStatus() {
       const runtimeOK = !!state.data.runtime && !state.errors.runtime && !state.authRequired;
@@ -311,9 +314,10 @@ const endpoints = {
           const node = byRef[ref] || { ref, label: ref, domain: column.domain, kind: "" };
           const y = 18 + index * rowHeight;
           const w = column.domain === "pipeline" ? 220 : 150;
-          positions[ref] = { x: column.x, y, w, h: 30 };
+          const positionKey = column.domain === 'adapter' ? 'out:' + ref : ref;
+          positions[positionKey] = { x: column.x, y, w, h: 30 };
           const label = String(node.label || node.id || ref).slice(0, column.domain === "pipeline" ? 28 : 18);
-          const sub = String(node.kind || node.domain || "").slice(0, 18);
+          const sub = column.domain === 'adapter' && node.domain === 'listener' ? 'Forward' : String(node.kind || node.domain || "").slice(0, 18);
           nodeParts.push('<g class="flow-node ' + esc(column.domain) + '" data-node-ref="' + esc(ref) + '" tabindex="0" role="button" transform="translate(' + column.x + ',' + y + ')">' +
             '<rect width="' + w + '" height="30" rx="6"></rect><text x="9" y="14">' + esc(label) + '</text><text class="sub" x="9" y="25">' + esc(sub) + '</text></g>');
         });
@@ -331,8 +335,10 @@ const endpoints = {
         linkParts.push('<path class="flow-link ' + (kind === "ingress" || kind === "egress" ? "hot" : "") + '" d="M' + x1 + ' ' + y1 + ' C' + mx + ' ' + y1 + ' ' + mx + ' ' + y2 + ' ' + x2 + ' ' + y2 + '"></path>');
       }
       for (const edge of edges) {
-        if (positions[edge.from] && positions[edge.to]) {
-          addLink(edge.from, edge.to, edge.kind);
+        const from = edge.kind === 'adapter_uses_engine' ? 'out:' + edge.from : edge.from;
+        const to = edge.kind === 'egress' ? 'out:' + edge.to : edge.to;
+        if (positions[from] && positions[to]) {
+          addLink(from, to, edge.kind);
         }
       }
       if (!nodeParts.length) return '<div class="value-text">No topology data</div>';
@@ -355,7 +361,15 @@ const endpoints = {
       $("metrics").innerHTML = model.metrics.map(item => metric(item.label, item.value, item.detail)).join("");
       renderExecutorOverview();
       renderBusinessTraffic(model.business);
-      $("overviewChains").innerHTML = model.chains.length ? model.chains.map(chain => '<article class="request-chain"><div class="chain-heading"><strong>' + esc(chain.label) + '</strong><span class="value-text">' + esc(chain.match) + '</span></div><div class="chain-steps">' + chain.steps.map(step => '<button class="chain-step" data-node-ref="' + esc(step.ref) + '"><small>' + esc(step.label) + '</small><strong>' + esc(step.name) + '</strong><span>' + esc(step.detail) + '</span></button>').join('<span class="chain-arrow" aria-hidden="true">→</span>') + '</div></article>').join("") : '<p class="value-text">' + esc(model.graphAvailable ? '尚无请求链路，前往项目配置添加监听和路由。' : '无法读取运行计划，恢复管理连接后重试。') + '</p>';
+      diagnostics.update(state.authRequired || state.errors.runtime ? null : {...model.business, at_unix:state.data.traffic?.at_unix});
+      const chainActions = chain => {
+        if (!chain.listener) return '';
+        const simulate = asArray(state.data.runtime?.listeners).some(item => item.listener_id===chain.listener && item.protocol==='http' && !item.is_control);
+        const route = model.business.routes.some(item => item.listener===chain.listener && item.id===chain.id);
+        return '<div class="trace-actions">'+(simulate ? '<button class="button" data-simulate="'+esc(chain.listener)+'">模拟入口</button>' : '')+
+          (route ? '<button class="button" data-trace-route="'+esc(JSON.stringify([chain.listener,chain.id]))+'">查看 Trace →</button>' : '')+'</div>';
+      };
+      $("overviewChains").innerHTML = model.chains.length ? model.chains.map(chain => '<article class="request-chain"><div class="chain-heading"><strong>' + esc(chain.label) + '</strong><span class="value-text">' + esc(chain.match) + '</span></div><div class="chain-steps">' + chain.steps.map(step => '<button class="chain-step" data-node-ref="' + esc(step.ref) + '"><small>' + esc(step.label) + '</small><strong>' + esc(step.name) + '</strong><span>' + esc(step.detail) + '</span></button>').join('<span class="chain-arrow" aria-hidden="true">→</span>') + '</div>'+chainActions(chain)+'</article>').join("") : '<p class="value-text">' + esc(model.graphAvailable ? '尚无请求链路，前往项目配置添加监听和路由。' : '无法读取运行计划，恢复管理连接后重试。') + '</p>';
       $("overviewEvents").innerHTML = model.events.length ? table(["时间", "操作", "对象"], model.events.map(event => [esc(event.time), esc(event.type), esc(event.target)])) : '<p class="value-text">' + (state.errors.events ? '操作记录暂不可用。' : '暂无操作记录。此处记录配置操作，不是业务请求日志。') + '</p>';
       $("overviewSources").innerHTML = model.sources.length ? model.sources.map(file => '<div class="overview-source"><span class="pill gray">' + esc(file.role === 'main' ? '主配置' : 'Include') + '</span><span title="' + esc(file.path) + '">' + esc(file.label) + '</span><button class="button" data-overview-source="' + esc(file.path) + '">编辑</button></div>').join('') : '<p class="value-text">配置来源暂不可用。</p>';
     }
@@ -388,7 +402,12 @@ const endpoints = {
       const circles=points.map((point,i)=>point[key]===null?'':'<circle cx="'+x(i)+'" cy="'+y(point[key])+'" r="2"><title>'+esc(new Date(point.at*1000).toLocaleTimeString()+' · '+point[key].toFixed(2)+' '+unit+' · '+point.count+' 次 / '+point.span+' 秒')+'</title></circle>').join('');
       return '<article class="traffic-chart"><h4>'+esc(title)+'</h4><svg viewBox="0 0 320 125" role="img" aria-label="'+esc(title+'，最多 '+max.toFixed(1)+' '+unit)+'"><text x="20" y="15">'+esc(max.toFixed(1)+' '+unit)+'</text><path class="trend-line" d="'+line(key)+'"/>'+(secondKey?'<path class="trend-max" d="'+line(secondKey)+'"/>':'')+circles+'<text x="20" y="117">'+esc(new Date(points[0].at*1000).toLocaleTimeString())+'</text><text x="300" y="117" text-anchor="end">'+esc(new Date(points[points.length-1].at*1000).toLocaleTimeString())+'</text></svg>'+(secondKey?'<small>实线：平均 · 虚线：最大；空白表示无请求</small>':'<small>悬停采样点查看时间与请求数</small>')+'</article>';
     }
+    function renderTrace(sample) {
+      const path = PipelineExplain.trace(sample);
+      return path ? '<small class="route-trace">实际路径 · ' + esc(path) + '</small>' : '';
+    }
     function renderBusinessTraffic(business) {
+      updateExplain(state.authRequired ? [] : asArray(state.data.runtime?.listeners));
       if (business.available && state.trafficListener && !business.listeners.some(listener=>listener.id===state.trafficListener)) state.trafficListener='';
       const options='<option value="">全部监听</option>'+business.listeners.map(listener=>'<option value="'+esc(listener.id)+'">'+esc(listener.id)+' · '+esc(listener.address)+'</option>').join('');
       if (business.available && $('trafficListener').innerHTML !== options) $('trafficListener').innerHTML=options;
@@ -414,12 +433,14 @@ const endpoints = {
         '<strong>'+esc(route.label)+'</strong><br><small>'+esc(route.match || (route.id?'历史路由 / 已移除':'无编译路由'))+'</small>',esc(route.listener),value(route.recent,'requests_total'),value(route.recent,'errors_total')+' / '+value(route.metrics,'errors_total'),latencyCell(route.recent),esc(route.status),'<button class="button" data-traffic-route="'+esc(JSON.stringify([route.listener,route.id]))+'">'+(route.slow?'查看慢请求':route.recentIssue || route.historicalIssue?'定位异常':'查看详情')+'</button>'
       ])):'<p class="value-text">此范围没有符合条件的路由。没有请求或读取失败不表示故障已恢复。</p>';
       const focus=state.trafficFocus,route=focus && model.allRows.find(route=>route.listener===focus[0] && route.id===focus[1]);
-      $('trafficDetails').classList.toggle('hidden',!route);if(!route)return;
+      $('trafficDetails').classList.toggle('hidden',!route);
+      if(!route) { $('trafficDetails').replaceChildren(); return; }
       const failures=business.failures.filter(error=>error.listener===route.listener && error.pipeline_id===route.id);
       $('trafficDetails').innerHTML='<div class="panel-header"><h4>'+esc(route.listener+' → '+route.label)+'</h4><button class="button" data-traffic-close>关闭详情</button></div><p>'+esc(route.status)+'；近期错误 '+value(route.recent,'errors_total')+' 次，历史累计 '+value(route.metrics,'errors_total')+' 次。</p>'+
+        '<button class="button primary" data-trace-route="'+esc(JSON.stringify([route.listener,route.id]))+'">查看 Trace →</button>'+
         (route.source?'<p class="value-text">配置来源：'+esc(route.source)+'</p><button class="button" data-traffic-source="'+esc(route.source)+'" data-traffic-pipeline="'+esc(route.id)+'">编辑此路由来源</button>':'<p class="value-text">未找到当前配置来源，请检查默认处理或历史路由。</p>')+
         renderRouteExecutor(route)+renderSlowRequests(route)+'<details><summary>最近错误样本（每监听最多 20 条）</summary>'+
-        (failures.length?table(['时间','范围','状态码','处理耗时','日志定位编号'],failures.map(error=>[esc(new Date(error.at_unix*1000).toLocaleString()),model.available && error.at_unix>=state.data.traffic.start_unix && error.at_unix<=state.data.traffic.at_unix?'所选近期窗口':'历史样本',esc(error.status),esc(error.duration_ms)+' ms','<button class="button" data-traffic-locate="'+esc(error.observation_id)+'" title="在宿主工作台筛选此请求日志">'+esc(error.observation_id)+'</button>'])):'<p class="value-text">没有保留的错误样本，可能已超出最近 20 条的范围。</p>')+'</details><p class="value-text">在工作台日志搜索定位编号；响应头 x-vhttpd-observation-id 也包含该编号。延迟以已完成请求为准，进行中的长请求尚未计入。</p>';
+        (failures.length?table(['时间','范围','状态码','处理耗时','日志定位编号'],failures.map(error=>[esc(new Date(error.at_unix*1000).toLocaleString()),model.available && error.at_unix>=state.data.traffic.start_unix && error.at_unix<=state.data.traffic.at_unix?'所选近期窗口':'历史样本',esc(error.status)+renderTrace(error),esc(error.duration_ms)+' ms','<button class="button" data-traffic-locate="'+esc(error.observation_id)+'" title="在宿主工作台筛选此请求日志">'+esc(error.observation_id)+'</button>'])):'<p class="value-text">没有保留的错误样本，可能已超出最近 20 条的范围。</p>')+'</details><p class="value-text">在工作台日志搜索定位编号；响应头 x-vhttpd-observation-id 也包含该编号。延迟以已完成请求为准，进行中的长请求尚未计入。</p>';
     }
     function appKindCounts(apps) {
       const counts = {};
@@ -1230,6 +1251,8 @@ const endpoints = {
     localStorage.removeItem("vhttpd.admin.base");
     // Remove legacy persistence. Manual tokens remain only in this page's memory.
     localStorage.removeItem("vhttpd.admin.token");
+    const diagnostics = Diagnostics.mount({$,esc,loadEndpoint,selectView,renderRequestStages});
+    const updateExplain = PipelineExplain.mount($('explainForm'), apiRequest);
     $("adminToken").value = "";
     async function checkBrowserSession() {
       let authenticated = false;
@@ -1407,19 +1430,23 @@ const endpoints = {
       renderDashboard();
       if(state.trafficFocus)$('trafficDetails').scrollIntoView({block:'nearest'});
     });
-    $('view-dashboard').addEventListener('click',event=>{
+    $('executorPanel').addEventListener('click',event=>{
       const button=event.target.closest('[data-executor-source]');if(!button)return;
       selectView('apps');
       CommonConfigUI.openSource(button.dataset.executorSource,button.dataset.executorId,button.dataset.executorType).then(opened=>{if(!opened)return openConfigFileDraft(button.dataset.executorSource);}).catch(error=>{$('commonStage').textContent=error.message;});
     });
-    $("view-dashboard").addEventListener("click", event => {
+    document.querySelector(".main").addEventListener("click", event => {
+      const trace = event.target.closest('[data-trace-route]');
+      if (trace) { diagnostics.showRoute(trace.dataset.traceRoute); return; }
+      const simulate = event.target.closest('[data-simulate]');
+      if (simulate) { diagnostics.simulate(simulate.dataset.simulate); return; }
       const action = event.target.closest("[data-overview-view],[data-overview-source]");
       if (!action) return;
       if (action.dataset.overviewSource) {
         selectView("apps");
         CommonConfigUI.openSource(action.dataset.overviewSource).then(opened => { if (!opened) return openConfigFileDraft(action.dataset.overviewSource); }).catch(error => { $("commonStage").textContent = error.message; });
       } else if (action.dataset.overviewView === "traffic") {
-        state.trafficStatus="recent"; $("trafficStatus").value="recent"; renderDashboard(); $("trafficPanel").scrollIntoView({block:"start"});
+        selectView("pipeline"); state.trafficStatus="recent"; $("trafficStatus").value="recent"; renderDashboard(); $("trafficPanel").scrollIntoView({block:"start"});
       } else if (action.dataset.overviewView === "apps") {
         $("configureProject").click();
       } else { selectView(action.dataset.overviewView); }
