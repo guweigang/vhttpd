@@ -67,6 +67,31 @@ lookup_staged_path() {
   awk -F '\t' -v key="$1" '$1 == key { print $2; exit }' "$mapping_file"
 }
 
+lookup_source_path() {
+  awk -F '\t' -v key="$1" '$2 == key { print $1; exit }' "$mapping_file"
+}
+
+resolve_macos_dependency() {
+  local dep="$1"
+  local loader="$2"
+  local path
+  # Resolve relative load commands against the original files before relocation.
+  case "$dep" in
+    @loader_path/*)
+      path="$(dirname "$loader")/${dep#@loader_path/}"
+      ;;
+    @executable_path/*)
+      path="$(dirname "$bin_path")/${dep#@executable_path/}"
+      ;;
+    *)
+      printf '%s\n' "$dep"
+      return
+      ;;
+  esac
+  [ -f "$path" ] || fail "missing dependency $path referenced by $loader"
+  realpath "$path"
+}
+
 mapping_count() {
   [ -f "$mapping_file" ] || {
     printf '0\n'
@@ -92,13 +117,16 @@ list_deps() {
 
 copy_dependency_tree() {
   local target="$1"
-  local dep
+  local dep staged_path
   while IFS= read -r dep; do
     [ -n "$dep" ] || continue
-    [ -f "$dep" ] || continue
+    if [ "$os_name" = Darwin ]; then
+      dep="$(resolve_macos_dependency "$dep" "$target")"
+    fi
     if ! should_bundle_dependency "$dep"; then
       continue
     fi
+    [ -f "$dep" ] || continue
     if is_seen "$dep"; then
       continue
     fi
@@ -117,23 +145,31 @@ copy_dependency_tree() {
 }
 
 rewrite_macos_binary() {
-  local source_path="$1"
-  local staged_path="$2"
-  install_name_tool -change "$source_path" "@loader_path/runtime/libs/$(basename "$staged_path")" "$bin_path"
+  local dep resolved staged_path
+  while IFS= read -r dep; do
+    [ -n "$dep" ] || continue
+    resolved="$(resolve_macos_dependency "$dep" "$bin_path")"
+    staged_path="$(lookup_staged_path "$resolved" || true)"
+    if [ -n "$staged_path" ]; then
+      install_name_tool -change "$dep" "@loader_path/runtime/libs/$(basename "$staged_path")" "$bin_path"
+    fi
+  done < <(list_deps "$bin_path")
 }
 
 rewrite_macos_staged_lib() {
   local staged_lib="$1"
-  local dep
-  local dep_staged_path
-  install_name_tool -id "@loader_path/$(basename "$staged_lib")" "$staged_lib"
+  local source_lib dep resolved dep_staged_path
+  source_lib="$(lookup_source_path "$staged_lib")"
+  [ -n "$source_lib" ] || return 0
   while IFS= read -r dep; do
     [ -n "$dep" ] || continue
-    dep_staged_path="$(lookup_staged_path "$dep" || true)"
+    resolved="$(resolve_macos_dependency "$dep" "$source_lib")"
+    dep_staged_path="$(lookup_staged_path "$resolved" || true)"
     if [ -n "$dep_staged_path" ]; then
       install_name_tool -change "$dep" "@loader_path/$(basename "$dep_staged_path")" "$staged_lib"
     fi
-  done < <(list_deps "$staged_lib")
+  done < <(list_deps "$source_lib")
+  install_name_tool -id "@loader_path/$(basename "$staged_lib")" "$staged_lib"
 }
 
 rewrite_linux_rpaths() {
@@ -153,6 +189,8 @@ case "$os_name" in
     need_cmd otool
     need_cmd install_name_tool
     need_cmd codesign
+    need_cmd realpath
+    bin_path="$(realpath "$bin_path")"
     ;;
   Linux)
     need_cmd ldd
@@ -170,10 +208,7 @@ fi
 
 case "$os_name" in
   Darwin)
-    while IFS=$'\t' read -r source_path staged_path; do
-      [ -n "$source_path" ] || continue
-      rewrite_macos_binary "$source_path" "$staged_path"
-    done < "$mapping_file"
+    rewrite_macos_binary
     for staged_lib in "$runtime_dir"/*; do
       [ -f "$staged_lib" ] || continue
       rewrite_macos_staged_lib "$staged_lib"
