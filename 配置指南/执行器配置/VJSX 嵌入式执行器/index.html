@@ -6287,10 +6287,60 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="性能与并发">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#lane" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        常驻 Lane 的执行限制
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        回收和连续故障退避
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        管理接口与持续负载验证
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        并发调优
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
-  <a href="#_13" class="md-nav__link">
+  <a href="#_16" class="md-nav__link">
     <span class="md-ellipsis">
       
         安全沙箱与权限控制
@@ -6301,7 +6351,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_14" class="md-nav__link">
+  <a href="#_17" class="md-nav__link">
     <span class="md-ellipsis">
       
         模块加载与热重载
@@ -6323,7 +6373,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_15" class="md-nav__link">
+  <a href="#_18" class="md-nav__link">
     <span class="md-ellipsis">
       
         调试与诊断
@@ -6345,7 +6395,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_16" class="md-nav__link">
+  <a href="#_19" class="md-nav__link">
     <span class="md-ellipsis">
       
         故障排查指南
@@ -6356,7 +6406,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_17" class="md-nav__link">
+  <a href="#_20" class="md-nav__link">
     <span class="md-ellipsis">
       
         结论
@@ -8345,10 +8395,60 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="性能与并发">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#lane" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        常驻 Lane 的执行限制
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_13" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        回收和连续故障退避
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_14" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        管理接口与持续负载验证
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#_15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        并发调优
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
-  <a href="#_13" class="md-nav__link">
+  <a href="#_16" class="md-nav__link">
     <span class="md-ellipsis">
       
         安全沙箱与权限控制
@@ -8359,7 +8459,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_14" class="md-nav__link">
+  <a href="#_17" class="md-nav__link">
     <span class="md-ellipsis">
       
         模块加载与热重载
@@ -8381,7 +8481,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_15" class="md-nav__link">
+  <a href="#_18" class="md-nav__link">
     <span class="md-ellipsis">
       
         调试与诊断
@@ -8403,7 +8503,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_16" class="md-nav__link">
+  <a href="#_19" class="md-nav__link">
     <span class="md-ellipsis">
       
         故障排查指南
@@ -8414,7 +8514,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_17" class="md-nav__link">
+  <a href="#_20" class="md-nav__link">
     <span class="md-ellipsis">
       
         结论
@@ -8700,6 +8800,73 @@ InProcVjsxExecutor --&gt; VjsxHostSignature : "计算签名"</code></pre>
 - <a href="file://src/executor/registry.v#L102-L128">src/executor/registry.v:102-128</a>
 - <a href="file://src/config/runtime_config.v#L570-L605">src/config/runtime_config.v:570-605</a></p>
 <h2 id="_12">性能与并发</h2>
+<h3 id="lane">常驻 Lane 的执行限制</h3>
+<p>在 v2 的 VJSX 引擎中配置以下字段。旧版配置可在 <code>[vjsx]</code> 或对应插件中使用同名字段。</p>
+<div class="highlight"><pre><span></span><code><span class="k">[engines.app]</span>
+<span class="n">kind</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"vjsx"</span>
+<span class="n">entry</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"handler.mjs"</span>
+<span class="n">thread_count</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2</span>
+<span class="n">execution_timeout_ms</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">5000</span>
+<span class="n">promise_timeout_ms</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">5000</span>
+<span class="n">memory_limit_mb</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">128</span>
+<span class="n">max_requests</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span>
+</code></pre></div>
+<p>省略字段或填 0 使用示例中的默认限制。两个超时按阶段分别计时，外层任务取消仍可提前终止执行。同步 JavaScript、启动时的模块执行和 HTTP 响应属性读取受执行期限约束。返回的 Promise 和模块顶层 <code>await</code> 使用 Promise 等待期限。等待期间 Lane 继续处理定时器、微任务和宿主异步事件。</p>
+<p>每个 QuickJS Runtime 的内存上限单位为 MiB，可设置为 1 至 4095。应为应用初始化预留空间。进程内存还包括编译器、宿主资源、网络缓冲区等。同步原生调用需要单独配置 I/O 超时，QuickJS 只能在取回控制权后中断。</p>
+<p>执行超时、Promise 超时和未捕获的内存耗尽分别记录为 <code>inproc_vjsx_executor_execution_timeout</code>、<code>inproc_vjsx_executor_promise_timeout</code> 和 <code>inproc_vjsx_executor_memory_limit</code>。执行器释放异常 Runtime，下一次使用该 Lane 时重新加载入口并执行 Lane 启动钩子。失败请求不会自动重放。需要跨重建保留的数据应放在 JS 全局变量之外。</p>
+<h3 id="_13">回收和连续故障退避</h3>
+<p><code>max_requests</code> 默认为 0，关闭按请求数回收。正值按每个 Runtime 成功处理的请求数计算，包含计入 <code>served_requests</code> 的 WebSocket 事件和插件调用。达到阈值后，执行器在当前响应转换完成并释放 JS 引用后销毁该 Runtime。下一次请求承担初始化成本。应用依赖全局变量、定时器或后台任务时，先验证重建对这些状态的影响。</p>
+<p>同一 Lane 连续发生 3 次严重错误后退避 1 秒。再次失败时依次等待 2、4、8、16、30 秒，最长 30 秒。成功处理请求后清除连续失败计数。退避期的拒绝不延长退避。调度器跳过退避中的 Lane，全部退避时 HTTP 返回 503 和 <code>vjsx_lane_backoff</code> 错误类别。已绑定的 WebSocket 任务会收到错误，保持原有 Lane 亲和关系。</p>
+<h3 id="_14">管理接口与持续负载验证</h3>
+<p>使用管理凭据调用 <code>GET /admin/http/executors</code>。按 <code>listener_id</code> 和 <code>pool</code> 选择目标实例，查看 <code>instances[].load.vjsx_lanes[]</code>。监控请求只读取缓存的计数和采样值。累计计数随执行器实例重启清零，Lane 重建时保留。</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>采样和计数范围</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>served_requests</code>、<code>runtime_requests</code></td>
+<td>Lane 累计成功数、当前 Runtime 成功数</td>
+</tr>
+<tr>
+<td><code>runtime_starts</code>、<code>rebuilds</code>、<code>last_rebuild_reason</code></td>
+<td>成功初始化次数、其中的重建次数及最近一次重建原因</td>
+</tr>
+<tr>
+<td><code>request_limit_recycles</code></td>
+<td>达到请求数上限的回收次数</td>
+</tr>
+<tr>
+<td><code>memory_used_bytes</code>、<code>memory_peak_sample_bytes</code>、<code>memory_sample_unix</code></td>
+<td>初始化及每 256 次成功请求主动 GC 后的堆采样、采样峰值和最近采样时间。时间为 0 表示当前无采样</td>
+</tr>
+<tr>
+<td><code>gc_runs</code>、<code>gc_ns</code></td>
+<td>vhttpd 主动触发的 QuickJS GC 次数及累计纳秒数，未计引擎内部 GC</td>
+</tr>
+<tr>
+<td><code>http_executions</code>、<code>http_execution_ns</code>、<code>max_http_execution_ns</code></td>
+<td>HTTP 处理函数执行、等待 Promise 和响应转换的次数、累计耗时及最大耗时，包含失败调用</td>
+</tr>
+<tr>
+<td><code>turns</code>、<code>turn_ns</code>、<code>max_turn_ns</code></td>
+<td>Lane 从获取到完成处理的次数、累计耗时和最大耗时，含初始化及后台任务，排除获取 Lane 前的排队和释放时的 GC</td>
+</tr>
+<tr>
+<td><code>failures</code>、<code>execution_timeouts</code>、<code>promise_timeouts</code>、<code>memory_limit_errors</code></td>
+<td>严重错误总数和各类资源限制错误次数。同一次处理中的重复上报只计一次</td>
+</tr>
+<tr>
+<td><code>last_failure_reason</code>、<code>consecutive_failures</code>、<code>backoff_activations</code>、<code>backoff_remaining_ms</code></td>
+<td>最近故障类别、连续故障数、退避触发次数、剩余退避毫秒数</td>
+</tr>
+</tbody>
+</table>
+<p>在仓库根目录执行 <code>VHTTPD_BIN=./vhttpd python3 tests/e2e/vjsx_lane_soak.py --seconds 120</code>。脚本启动回环地址上的临时实例，验证连续超时、503 和恢复，再定期输出 GC 后堆用量与进程 RSS。RSS 依赖系统的 <code>ps</code> 命令。比较预热后的多次样本，结合重建次数判断内存趋势。</p>
+<h3 id="_15">并发调优</h3>
 <ul>
 <li>并发线程数（thread_count）：</li>
 <li>决定 lane 数量，直接影响并发处理能力</li>
@@ -8716,7 +8883,7 @@ InProcVjsxExecutor --&gt; VjsxHostSignature : "计算签名"</code></pre>
 - <a href="file://src/executor/inproc_vjsx_types.v#L1-L90">src/executor/inproc_vjsx_types.v:1-90</a>
 - <a href="file://src/executor/vjsx_host_loader.v#L74-L91">src/executor/vjsx_host_loader.v:74-91</a>
 - <a href="file://src/executor/inproc_vjsx_host_lifecycle.v#L175-L193">src/executor/inproc_vjsx_host_lifecycle.v:175-193</a></p>
-<h2 id="_13">安全沙箱与权限控制</h2>
+<h2 id="_16">安全沙箱与权限控制</h2>
 <ul>
 <li>文件系统访问：</li>
 <li>通过 enable_fs 控制 readTextFile 与 findCodexSessionPath</li>
@@ -8733,7 +8900,7 @@ InProcVjsxExecutor --&gt; VjsxHostSignature : "计算签名"</code></pre>
 - <a href="file://src/executor/inproc_vjsx_host_fs_api.v#L6-L34">src/executor/inproc_vjsx_host_fs_api.v:6-34</a>
 - <a href="file://src/executor/inproc_vjsx_host_http_fetch_api.v#L7-L81">src/executor/inproc_vjsx_host_http_fetch_api.v:7-81</a>
 - <a href="file://src/executor/inproc_vjsx_types.v#L1-L90">src/executor/inproc_vjsx_types.v:1-90</a></p>
-<h2 id="_14">模块加载与热重载</h2>
+<h2 id="_17">模块加载与热重载</h2>
 <ul>
 <li>模块加载：</li>
 <li>自动识别 TS/ESM/CJS 入口，安装相应运行时</li>
@@ -8788,7 +8955,7 @@ Reset --&gt; Ready</code></pre>
 - <a href="file://src/executor/inproc_vjsx_host_fs_api.v#L6-L34">src/executor/inproc_vjsx_host_fs_api.v:6-34</a>
 - <a href="file://src/executor/inproc_vjsx_host_http_fetch_api.v#L7-L81">src/executor/inproc_vjsx_host_http_fetch_api.v:7-81</a>
 - <a href="file://src/executor/inproc_vjsx_startup_hook_runtime.v#L6-L35">src/executor/inproc_vjsx_startup_hook_runtime.v:6-35</a></p>
-<h2 id="_15">调试与诊断</h2>
+<h2 id="_18">调试与诊断</h2>
 <ul>
 <li>诊断处理器：</li>
 <li>在 ensure_lane_host 中安装诊断处理器，便于收集运行时信息</li>
@@ -8821,7 +8988,7 @@ Reset --&gt; Ready</code></pre>
 </ul>
 <p>章节来源
 - <a href="file://config/vhttpd.vjsx.example.toml#L1-L37">config/vhttpd.vjsx.example.toml:1-37</a></p>
-<h2 id="_16">故障排查指南</h2>
+<h2 id="_19">故障排查指南</h2>
 <ul>
 <li>常见错误与定位：</li>
 <li>入口不支持：当入口扩展名不被识别时会报错，确认是否为 .js/.mjs/.cjs/.ts/.mts/.cts</li>
@@ -8837,7 +9004,7 @@ Reset --&gt; Ready</code></pre>
 - <a href="file://src/executor/inproc_vjsx_host_lifecycle.v#L167-L173">src/executor/inproc_vjsx_host_lifecycle.v:167-173</a>
 - <a href="file://src/executor/vjsx_host_loader.v#L17-L29">src/executor/vjsx_host_loader.v:17-29</a>
 - <a href="file://src/inproc_vjsx_executor_test.v#L29-L76">src/inproc_vjsx_executor_test.v:29-76</a></p>
-<h2 id="_17">结论</h2>
+<h2 id="_20">结论</h2>
 <p>VJSX 嵌入式执行器为 vhttpd 提供了高性能、可扩展的 JavaScript/TypeScript 运行时。通过清晰的配置项与严格的沙箱控制，开发者可以在安全可控的环境中快速构建 Web 应用与服务。结合热重载与启动钩子，开发与运维体验得到显著提升。建议在生产环境中合理设置 thread_count、build_root、signature_root 与沙箱开关，以获得最佳性能与安全性。</p>
 
 
