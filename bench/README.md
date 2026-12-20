@@ -155,3 +155,45 @@ Tip:
 
 - Group A helps isolate runtime/transport overhead.
 - Group B helps verify near-linear growth with stream length.
+
+## Worker scheduler microbenchmark
+
+Run `make bench-worker-scheduler` to measure one idle socket reservation and
+release in nanoseconds. Each case prints four rounds of 5,000 iterations.
+Discard the warm-up round and compare the median of the other three on the
+same host and compiler. Pools have 4, 32 or 128 slots. With `one_idle=true`,
+all slots except the last remain busy throughout the run.
+
+The fixture uses synthetic slots without native processes. It exercises
+selection and completion accounting only. Use the k6 scenarios above for
+HTTP throughput, process interaction and end-to-end latency.
+
+## Local proxy soak test
+
+Build the server, then run the self-contained driver on macOS or Linux.
+It creates temporary loopback listeners, a temporary configuration and its
+own origin. macOS uses `ps` and `lsof`. Linux uses `ps` and `/proc`.
+
+```sh
+python3 bench/proxy_soak.py --binary ./vhttpd --seconds 60 --interval 10
+python3 bench/proxy_soak.py --seconds 86400 --interval 60 --clients 4 --rate 100 > soak.ndjson
+```
+
+The rate is an aggregate ceiling. Each client waits for its response before
+issuing a fresh connection. Each load sample includes interval P99 in ms,
+cumulative request and failure counts, RSS in KiB, open descriptors and
+threads for the server process. `origin_tcp` counts live connections at the
+local origin, including pooled keep-alives. Compare warm samples with idle
+readings after one second and after `--cooldown` seconds (default 35, past
+the 30-second idle GC quiet period). The script exits with an error on failed
+requests or forced shutdown. Allow space for temporary server event logs on
+long runs. The driver removes the temporary directory on exit.
+
+The test sets `VHTTPD_PROXY_BUFFER_MIB=1` for the child only. It checks
+repeated HTTP 503 responses for buffered 1.5 MiB error bodies, complete
+stream delivery at the same size and recovery on small requests. It also
+holds one 768 KiB upstream error response open while requesting another,
+then verifies capacity returns after the first completes. Normal
+instances default to 256 MiB shared across their listeners. This budget
+tracks buffered proxy payloads through rendering. It excludes streaming,
+headers, allocator overhead, cached responses and downstream socket queues.

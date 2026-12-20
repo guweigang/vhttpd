@@ -210,6 +210,27 @@ Practical summary:
 - phase 2 modes decouple the client-side connection from worker lifetime
 - stream phase 3 also decouples the upstream live stream from worker lifetime
 
+## Overload controls
+
+- Each worker pool samples `worker.select.failed` once per second per error
+  category (queue full, queue timeout, other). `suppressed` counts events
+  skipped since the previous sample. `queue_json` carries the pool snapshot.
+  `diagnostics_json` is an empty array because selection failures no longer
+  initiate socket probes. Queue counters still count every occurrence.
+- Each open WebSocket hub registration admits up to 128 waiting messages
+  and 1 MiB of queued payload. A full queue rejects the new message. A sender
+  waits up to five seconds for its turn. Once a managed hub write starts,
+  a separate five-second deadline interrupts the stalled connection.
+- `VHTTPD_PROXY_BUFFER_MIB` sets a shared budget for non-streaming proxy
+  response payloads across listeners. It defaults to 256 MiB. Set a positive
+  whole number before startup. Exhaustion returns HTTP 503 with
+  `Cache-Control: no-store`. Downloads and SSE forwarded directly to clients
+  bypass this budget. Allocator overhead, caches and downstream queues
+  require additional memory.
+
+See [the benchmark guide](bench/README.md) for the scheduler microbenchmark
+and a local proxy soak test.
+
 ## Dependencies
 
 `vhttpd` now splits local dependencies into install profiles so you do not need to guess the full system package list up front.
