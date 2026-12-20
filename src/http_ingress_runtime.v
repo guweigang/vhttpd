@@ -195,8 +195,9 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 	if selected is executor.ProxyExecutor {
 		stream := &ProxyStream{ ctx: ctx, rule: dispatch_plan.rule }
 		proxy_stream = stream
-		reader = executor.new_proxy_response(stream)
+		reader = executor.new_budgeted_proxy_response(stream, app.proxy_buffers)
 	}
+	defer { if mut buffered := reader { buffered.release_body() } }
 	dispatch_req := executor.HttpLogicDispatchRequest{
 		...base_dispatch_req
 		timing:         ctx.observed_timing

@@ -83,6 +83,11 @@ pub fn (e ProxyExecutor) dispatch_http(mut app AppFacade, req HttpLogicDispatchR
 		out.stop_copying_limit = 1
 	}
 	mut resp := e.handler.proxy(mut out) or {
+		if reader := req.proxy_response {
+			if reader.overloaded {
+				return HttpLogicDispatchOutcome{ response: transport.WorkerResponse{ status: 503, body: 'Proxy buffer capacity exhausted', headers: { 'cache-control': 'no-store' } } }
+			}
+		}
 		$if vhttpd_upload ? {
 			if req.req.stream_body && err.code() in [400, 413] {
 				return HttpLogicDispatchOutcome{ response: transport.WorkerResponse{ status: err.code(), body: err.msg() } }

@@ -31,6 +31,7 @@ pub struct App {
 	veb.StaticHandler
 	DataPlaneRuntime
 pub mut:
+	proxy_buffers &executor.ProxyBufferBudget = executor.new_proxy_buffer_budget()
 	control_plane ControlPlaneRuntime
 	lifecycle     ProcessLifecycle
 	relay_databases &relaydb.Gateway = &relaydb.Gateway{}

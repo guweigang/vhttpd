@@ -129,6 +129,7 @@ fn test_multi_app_aliases_are_not_constructed_and_binding_order_is_preserved() {
 	assert bindings[0].app == bindings[2].app
 	assert bindings[4].app == bindings[2].app
 	assert bindings[1].app != bindings[2].app
+	assert voidptr(bindings[1].app.proxy_buffers) == voidptr(bindings[2].app.proxy_buffers)
 	shutdown_multi_server_apps(mut bindings)
 	assert probe.rows.filter(it.starts_with('close:')).sorted() == ['close:c_solo', 'close:y_other',
 		'close:z_web']

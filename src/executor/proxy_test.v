@@ -100,3 +100,39 @@ fn test_proxy_rejects_ambiguous_download_framing() {
 		assert false, fields
 	}
 }
+
+struct BudgetTestSink {}
+
+fn (mut sink BudgetTestSink) start_stream(_ http.Response, _ bool) ! {}
+fn (mut sink BudgetTestSink) write_stream(_ []u8) ! {}
+
+fn test_proxy_buffer_budget_is_shared_and_returned_after_rejection() ! {
+	budget := &ProxyBufferBudget{ limit: 8 }
+	mut first := new_budgeted_proxy_response(BudgetTestSink{}, budget)
+	mut second := new_budgeted_proxy_response(BudgetTestSink{}, budget)
+	a := http.Request{ user_ptr: first }
+	b := http.Request{ user_ptr: second }
+	proxy_response_body(&a, 'hello'.bytes(), 5, 0, 0)!
+	proxy_response_body(&b, 'abc'.bytes(), 3, 0, 0)!
+	assert budget.used == 8
+	mut rejected := false
+	proxy_response_body(&b, 'x'.bytes(), 4, 0, 0) or { rejected = true }
+	assert rejected && second.overloaded
+	assert second.body.len == 3
+	second.release_body()
+	second.release_body()
+	assert budget.used == 5
+	proxy_response_body(&a, '123'.bytes(), 8, 0, 0)!
+	first.release_body()
+	assert budget.used == 0
+}
+
+fn test_proxy_stream_does_not_consume_body_budget() ! {
+	budget := &ProxyBufferBudget{ limit: 1 }
+	mut reader := new_budgeted_proxy_response(BudgetTestSink{}, budget)
+	reader.streaming = true
+	req := http.Request{ user_ptr: reader }
+	proxy_response_body(&req, 'stream'.bytes(), 6, 0, 0)!
+	assert budget.used == 0
+	assert reader.body.len == 0
+}

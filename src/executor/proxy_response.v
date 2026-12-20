@@ -14,7 +14,10 @@ mut:
 
 @[heap]
 pub struct ProxyResponse {
+	budget ?&ProxyBufferBudget
 mut:
+	reserved     i64
+	overloaded   bool
 	sink         ProxyStreamSink
 	head         []u8
 	headers_done bool
@@ -25,6 +28,10 @@ mut:
 
 pub fn new_proxy_response(sink ProxyStreamSink) &ProxyResponse {
 	return &ProxyResponse{ sink: sink }
+}
+
+pub fn new_budgeted_proxy_response(sink ProxyStreamSink, budget &ProxyBufferBudget) &ProxyResponse {
+	return &ProxyResponse{ sink: sink, budget: budget }
 }
 
 // net.http reports wire bytes before reporting dechunked body bytes. Inspect
@@ -120,6 +127,7 @@ fn proxy_response_body(req &http.Request, chunk []u8, received u64, _ u64, _ int
 	if state.streaming {
 		state.sink.write_stream(chunk)!
 	} else {
+		state.reserve_body(chunk.len)!
 		state.body.write(chunk)!
 	}
 }

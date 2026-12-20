@@ -107,6 +107,7 @@ fn assign_multi_server_relay_agents(plan runtime_plan.RuntimePlan, mut bindings 
 		app.relay_agent_owners = relay_owners
 		app.takeover_engine_owners = engine_owners
 		app.takeovers = lease_registry
+		app.proxy_buffers = root_owner.proxy_buffers
 	}
 }
 
