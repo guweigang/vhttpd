@@ -84,6 +84,7 @@ fn (mut c VjsxLaneFastCache) free() {
 
 struct VjsxLaneHost {
 mut:
+	promise_timeout_ms int
 	initialized       bool
 	startup_completed bool
 	dirty             bool
@@ -155,14 +156,12 @@ fn (host VjsxLaneHost) context() &vjsx.Context {
 	return session.context()
 }
 
-fn (host VjsxLaneHost) resolve_value(val vjsx.Value) !vjsx.Value {
-	session := host.session_handle() or { return error('inproc_vjsx_executor_session_missing') }
-	return session.resolve_value(val)
-}
-
 fn (host VjsxLaneHost) call_handler(handler vjsx.Value, args ...vjsx.AnyValue) !vjsx.Value {
 	session := host.session_handle() or { return error('inproc_vjsx_executor_session_missing') }
-	return session.call(handler, ...args)
+	turn := begin_vjsx_execution(session)
+	defer { session.clear_deadline() }
+	value := session.call(handler, ...args) or { return turn.failure(err) }
+	return turn.checked(value)
 }
 
 fn (host VjsxLaneHost) call_handler_resolved(handler vjsx.Value, args ...vjsx.AnyValue) !vjsx.Value {
@@ -175,7 +174,10 @@ fn (host VjsxLaneHost) call_handler_resolved(handler vjsx.Value, args ...vjsx.An
 
 fn (host VjsxLaneHost) call_global(name string, args ...vjsx.AnyValue) !vjsx.Value {
 	session := host.session_handle() or { return error('inproc_vjsx_executor_session_missing') }
-	return session.call_global(name, ...args)
+	turn := begin_vjsx_execution(session)
+	defer { session.clear_deadline() }
+	value := session.call_global(name, ...args) or { return turn.failure(err) }
+	return turn.checked(value)
 }
 
 fn (host VjsxLaneHost) call_global_resolved(name string, args ...vjsx.AnyValue) !vjsx.Value {
@@ -258,6 +260,14 @@ fn (host VjsxLaneHost) call_module_entry(kind string, arg vjsx.Value) !vjsx.Valu
 }
 
 fn (host VjsxLaneHost) call_entry(kind string, arg vjsx.Value) !vjsx.Value {
+	session := host.session_handle() or { return error('inproc_vjsx_executor_session_missing') }
+	turn := begin_vjsx_execution(session)
+	defer { session.clear_deadline() }
+	value := host.invoke_entry(kind, arg) or { return turn.failure(err) }
+	return turn.checked(value)
+}
+
+fn (host VjsxLaneHost) invoke_entry(kind string, arg vjsx.Value) !vjsx.Value {
 	if host.is_module_entry && host.module_handle() != none {
 		return host.call_module_entry(kind, arg) or {
 			if err.msg() != 'inproc_vjsx_executor_missing_${kind}_handler' {

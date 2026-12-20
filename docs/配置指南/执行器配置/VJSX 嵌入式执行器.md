@@ -275,6 +275,53 @@ InProcVjsxExecutor --> VjsxHostSignature : "计算签名"
 - [src/config/runtime_config.v:570-605](file://src/config/runtime_config.v#L570-L605)
 
 ## 性能与并发
+
+### 常驻 Lane 的执行限制
+
+在 v2 的 VJSX 引擎中配置以下字段。旧版配置可在 `[vjsx]` 或对应插件中使用同名字段。
+
+```toml
+[engines.app]
+kind = "vjsx"
+entry = "handler.mjs"
+thread_count = 2
+execution_timeout_ms = 5000
+promise_timeout_ms = 5000
+memory_limit_mb = 128
+max_requests = 0
+```
+
+省略字段或填 0 使用示例中的默认限制。两个超时按阶段分别计时，外层任务取消仍可提前终止执行。同步 JavaScript、启动时的模块执行和 HTTP 响应属性读取受执行期限约束。返回的 Promise 和模块顶层 `await` 使用 Promise 等待期限。等待期间 Lane 继续处理定时器、微任务和宿主异步事件。
+
+每个 QuickJS Runtime 的内存上限单位为 MiB，可设置为 1 至 4095。应为应用初始化预留空间。进程内存还包括编译器、宿主资源、网络缓冲区等。同步原生调用需要单独配置 I/O 超时，QuickJS 只能在取回控制权后中断。
+
+执行超时、Promise 超时和未捕获的内存耗尽分别记录为 `inproc_vjsx_executor_execution_timeout`、`inproc_vjsx_executor_promise_timeout` 和 `inproc_vjsx_executor_memory_limit`。执行器释放异常 Runtime，下一次使用该 Lane 时重新加载入口并执行 Lane 启动钩子。失败请求不会自动重放。需要跨重建保留的数据应放在 JS 全局变量之外。
+
+### 回收和连续故障退避
+
+`max_requests` 默认为 0，关闭按请求数回收。正值按每个 Runtime 成功处理的请求数计算，包含计入 `served_requests` 的 WebSocket 事件和插件调用。达到阈值后，执行器在当前响应转换完成并释放 JS 引用后销毁该 Runtime。下一次请求承担初始化成本。应用依赖全局变量、定时器或后台任务时，先验证重建对这些状态的影响。
+
+同一 Lane 连续发生 3 次严重错误后退避 1 秒。再次失败时依次等待 2、4、8、16、30 秒，最长 30 秒。成功处理请求后清除连续失败计数。退避期的拒绝不延长退避。调度器跳过退避中的 Lane，全部退避时 HTTP 返回 503 和 `vjsx_lane_backoff` 错误类别。已绑定的 WebSocket 任务会收到错误，保持原有 Lane 亲和关系。
+
+### 管理接口与持续负载验证
+
+使用管理凭据调用 `GET /admin/http/executors`。按 `listener_id` 和 `pool` 选择目标实例，查看 `instances[].load.vjsx_lanes[]`。监控请求只读取缓存的计数和采样值。累计计数随执行器实例重启清零，Lane 重建时保留。
+
+| 字段 | 采样和计数范围 |
+| --- | --- |
+| `served_requests`、`runtime_requests` | Lane 累计成功数、当前 Runtime 成功数 |
+| `runtime_starts`、`rebuilds`、`last_rebuild_reason` | 成功初始化次数、其中的重建次数及最近一次重建原因 |
+| `request_limit_recycles` | 达到请求数上限的回收次数 |
+| `memory_used_bytes`、`memory_peak_sample_bytes`、`memory_sample_unix` | 初始化及每 256 次成功请求主动 GC 后的堆采样、采样峰值和最近采样时间。时间为 0 表示当前无采样 |
+| `gc_runs`、`gc_ns` | vhttpd 主动触发的 QuickJS GC 次数及累计纳秒数，未计引擎内部 GC |
+| `http_executions`、`http_execution_ns`、`max_http_execution_ns` | HTTP 处理函数执行、等待 Promise 和响应转换的次数、累计耗时及最大耗时，包含失败调用 |
+| `turns`、`turn_ns`、`max_turn_ns` | Lane 从获取到完成处理的次数、累计耗时和最大耗时，含初始化及后台任务，排除获取 Lane 前的排队和释放时的 GC |
+| `failures`、`execution_timeouts`、`promise_timeouts`、`memory_limit_errors` | 严重错误总数和各类资源限制错误次数。同一次处理中的重复上报只计一次 |
+| `last_failure_reason`、`consecutive_failures`、`backoff_activations`、`backoff_remaining_ms` | 最近故障类别、连续故障数、退避触发次数、剩余退避毫秒数 |
+
+在仓库根目录执行 `VHTTPD_BIN=./vhttpd python3 tests/e2e/vjsx_lane_soak.py --seconds 120`。脚本启动回环地址上的临时实例，验证连续超时、503 和恢复，再定期输出 GC 后堆用量与进程 RSS。RSS 依赖系统的 `ps` 命令。比较预热后的多次样本，结合重建次数判断内存趋势。
+
+### 并发调优
 - 并发线程数（thread_count）：
   - 决定 lane 数量，直接影响并发处理能力
   - 建议根据 CPU 核数与应用 IO 特性调整

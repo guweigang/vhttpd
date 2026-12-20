@@ -38,6 +38,9 @@ pub fn vjsx_plugin_runtime_config(name string, cfg config.PluginConfig) !executo
 		signature_exclude: embedded_cfg.signature_exclude.clone()
 		runtime_profile:   embedded_cfg.runtime_profile
 		thread_count:      embedded_cfg.lane_count
+		execution_timeout_ms: cfg.execution_timeout_ms
+		promise_timeout_ms: cfg.promise_timeout_ms
+		memory_limit_mb:   cfg.memory_limit_mb
 		max_requests:      embedded_cfg.max_requests
 		enable_fs:         embedded_cfg.enable_fs
 		enable_process:    embedded_cfg.enable_process

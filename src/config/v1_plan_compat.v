@@ -487,6 +487,9 @@ fn compile_v1_protocol_resources(cfg VhttpdConfig, scope string, site_id string,
 			build_root:        plugin.build_root
 			runtime_profile:   plugin.runtime_profile
 			thread_count:      plugin.thread_count
+			execution_timeout_ms: plugin.execution_timeout_ms
+			promise_timeout_ms: plugin.promise_timeout_ms
+			memory_limit_mb:   plugin.memory_limit_mb
 			max_requests:      plugin.max_requests
 			enable_fs:         plugin.enable_fs
 			enable_process:    plugin.enable_process
@@ -564,6 +567,9 @@ fn v1_engine_spec(kind string, worker WorkerConfig, php PhpConfig, vjsx VjsxConf
 		runtime_profile:        vjsx.runtime_profile
 		pool_size:              worker.pool_size
 		thread_count:           vjsx.thread_count
+		execution_timeout_ms:   vjsx.execution_timeout_ms
+		promise_timeout_ms:     vjsx.promise_timeout_ms
+		memory_limit_mb:        vjsx.memory_limit_mb
 		queue_capacity:         worker.queue_capacity
 		queue_timeout_ms:       worker.queue_timeout_ms
 		read_timeout_ms:        worker.read_timeout_ms

@@ -108,8 +108,14 @@ fn (e InProcVjsxExecutor) dispatch_scheduled_job(mut app EmbeddedHost, schedule 
 	lane := e.acquire_next_lane(inproc_vjsx_lane_wait_timeout_ms)!
 	defer { e.release_lane(lane.id) }
 	idx := e.lane_index_by_id(lane.id)
-	e.ensure_lane_host(idx)!
-	e.run_startup_hooks(mut app, idx, lane)!
+	e.ensure_lane_host(idx) or {
+		e.note_background_failure(idx, err.msg())
+		return err
+	}
+	e.run_startup_hooks(mut app, idx, lane) or {
+		e.note_background_failure(idx, err.msg())
+		return err
+	}
 	if job == none {
 		return
 	}
@@ -123,6 +129,9 @@ fn (e InProcVjsxExecutor) dispatch_scheduled_job(mut app EmbeddedHost, schedule 
 		&& schedule.source_signature == state.cached_source_signature
 	state.mu.unlock()
 	if active {
-		e.execute_runtime_hook(mut app, idx, lane, 'scheduled', job)!
+		e.execute_runtime_hook(mut app, idx, lane, 'scheduled', job) or {
+			e.note_background_failure(idx, err.msg())
+			return err
+		}
 	}
 }

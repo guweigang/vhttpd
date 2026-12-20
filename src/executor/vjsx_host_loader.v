@@ -95,14 +95,31 @@ pub fn (config VjsxRuntimeFacadeConfig) lane_temp_root(idx int, source_signature
 
 // Script entries keep global completion semantics; CommonJS mirrors live with
 // the lane so deferred imports remain available after bootstrap.
-fn VjsxHostLoader.load_prepared_script(mut ctx vjsx.Context, config VjsxRuntimeFacadeConfig, prepared_entry string) !vjsx.Value {
-	if prepared_entry != '' { return ctx.run_file(prepared_entry, vjsx.type_module) }
-	return ctx.run_file(os.real_path(config.app_entry), vjsx.type_global)
+fn (host VjsxLaneHost) load_prepared_script(config VjsxRuntimeFacadeConfig, prepared_entry string) !vjsx.Value {
+	ctx := host.context()
+	if prepared_entry != '' {
+		host.eval_module_bounded(os.read_file(prepared_entry)!, prepared_entry, true)!
+		return ctx.js_undefined()
+	}
+	value := ctx.eval_file(os.real_path(config.app_entry), vjsx.type_global)!
+	defer { value.free() }
+	return host.resolve_value(value)
 }
 
-// Only the already prepared entry crosses this bridge. RuntimeSession still
-// creates and owns its managed module handle; the lane owns emitted files.
-fn VjsxHostLoader.import_prepared_entry(mut session vjsx.RuntimeSession, entry string) !vjsx.ScriptModule {
+// Evaluate before crossing the synchronous SDK bridge. Only the managed
+// module handle escapes, and the temporary global is always removed.
+fn (host VjsxLaneHost) import_prepared_entry(entry string) !vjsx.ScriptModule {
+	mut session := host.session_handle() or { return error('inproc_vjsx_executor_session_missing') }
+	ctx := session.context()
+	wrapper := os.join_path(os.dir(entry), '__vhttpd_lane_loader__.mjs')
+	specifier := VjsxHostPath.import_specifier(wrapper, entry)
+	global := ctx.js_global()
+	defer {
+		global.delete('__vhttpd_lane_exports')
+		global.free()
+	}
+	encoded := json2.encode(specifier, escape_unicode: true, time_as_unix: true)
+	host.eval_module_bounded('import * as __vhttpd_lane_exports from ${encoded}; globalThis.__vhttpd_lane_exports = __vhttpd_lane_exports;', wrapper, false)!
 	session.set_runtime_bridge(vjsx.RuntimeSessionBridge{
 		run:         runtimejs.run_runtime_entry
 		load_module: vjsx_host_load_prepared_module
@@ -113,18 +130,7 @@ fn VjsxHostLoader.import_prepared_entry(mut session vjsx.RuntimeSession, entry s
 
 // Callback stays a plain function for V's generated C function-pointer ABI.
 fn vjsx_host_load_prepared_module(ctx &vjsx.Context, entry string, _temp_root string) !vjsx.Value {
-	wrapper := os.join_path(os.dir(entry), '__vhttpd_lane_loader__.mjs')
-	specifier := VjsxHostPath.import_specifier(wrapper, entry)
-	global := ctx.js_global()
-	defer {
-		global.delete('__vhttpd_lane_exports')
-		global.free()
-	}
-	encoded := json2.encode(specifier, escape_unicode: true, time_as_unix: true)
-	mut evaluated := ctx.js_eval('import * as __vhttpd_lane_exports from ${encoded}; globalThis.__vhttpd_lane_exports = __vhttpd_lane_exports;', wrapper, vjsx.type_module)!
-	evaluated.free()
-	ctx.end()
-	exports := global.get('__vhttpd_lane_exports')
+	exports := ctx.js_global('__vhttpd_lane_exports')
 	if exports.is_undefined() || exports.is_null() {
 		exports.free()
 		return error('inproc_vjsx_executor_module_namespace_missing:${entry}')

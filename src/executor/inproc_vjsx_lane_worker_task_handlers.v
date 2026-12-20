@@ -27,6 +27,7 @@ fn InProcVjsxLaneWorkerRuntime.handle_snapshot_task(worker_executor InProcVjsxEx
 		return
 	}
 	raw := worker_executor.execute_snapshot_hook(mut task_app, idx, lane) or {
+		worker_executor.note_background_failure(idx, err.msg())
 		task.slot.mu.@lock()
 		task.slot.result = InProcVjsxLaneSnapshotTaskResult{
 			ok:    false
@@ -72,6 +73,7 @@ fn InProcVjsxLaneWorkerRuntime.handle_warmup_task(worker_executor InProcVjsxExec
 	}
 	mut phase_clock := time.new_stopwatch()
 	worker_executor.ensure_lane_host(idx) or {
+		worker_executor.note_background_failure(idx, err.msg())
 		task.slot.mu.@lock()
 		task.slot.result = InProcVjsxLaneWarmupTaskResult{
 			ok:    false
@@ -90,6 +92,7 @@ fn InProcVjsxLaneWorkerRuntime.handle_warmup_task(worker_executor InProcVjsxExec
 		else {}
 	}
 	worker_executor.run_startup_hooks(mut task_app, idx, lane) or {
+		worker_executor.note_background_failure(idx, err.msg())
 		task.slot.mu.@lock()
 		task.slot.result = InProcVjsxLaneWarmupTaskResult{
 			ok:    false
@@ -135,7 +138,10 @@ fn InProcVjsxLaneWorkerRuntime.handle_pump_task(worker_executor InProcVjsxExecut
 	state_pump.mu.unlock()
 	mut pump_error := ''
 	if current {
-		host.pump_ready_events() or { pump_error = err.msg() }
+		host.pump_ready_events() or {
+			pump_error = err.msg()
+			worker_executor.note_background_failure(idx, pump_error)
+		}
 	}
 	if pump_error != '' { state_pump.write_application_log(idx,'error',pump_error,map[string]string{}) }
 	task.slot.mu.@lock()

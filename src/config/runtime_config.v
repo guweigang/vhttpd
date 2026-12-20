@@ -234,6 +234,15 @@ pub fn (base VjsxConfig) merge(override VjsxConfig) VjsxConfig {
 	if override.runtime_profile != defaults.runtime_profile {
 		cfg.runtime_profile = override.runtime_profile
 	}
+	if override.execution_timeout_ms != defaults.execution_timeout_ms {
+		cfg.execution_timeout_ms = override.execution_timeout_ms
+	}
+	if override.promise_timeout_ms != defaults.promise_timeout_ms {
+		cfg.promise_timeout_ms = override.promise_timeout_ms
+	}
+	if override.memory_limit_mb != defaults.memory_limit_mb {
+		cfg.memory_limit_mb = override.memory_limit_mb
+	}
 	if override.thread_count != defaults.thread_count {
 		cfg.thread_count = override.thread_count
 	}

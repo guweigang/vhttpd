@@ -17,6 +17,9 @@ pub:
 	signature_exclude          []string
 	runtime_profile            string
 	thread_count               int
+	execution_timeout_ms       int
+	promise_timeout_ms         int
+	memory_limit_mb            int
 	max_requests               int
 	enable_fs                  bool
 	enable_process             bool
@@ -80,6 +83,7 @@ mut:
 	app_ref                                 ?EmbeddedHost
 	facade                                  VjsxRuntimeFacade
 	session_store                           state_store.MemoryStateStore[string]
+	lane_health                             []VjsxLaneHealth
 	lanes                                   []VjsxExecutionLane
 	hosts                                   []VjsxLaneHost
 	lane_workers                            []VjsxLaneWorker

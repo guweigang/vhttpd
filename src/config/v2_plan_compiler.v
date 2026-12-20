@@ -57,6 +57,9 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 	mut engines := map[string]runtime_plan.EnginePlan{}
 	for id, spec in cfg.engines {
 		mut resolved := spec
+		if spec.kind == 'vjsx' {
+			validate_vjsx_limits(spec.execution_timeout_ms, spec.promise_timeout_ms, spec.memory_limit_mb)!
+		}
 		if spec.kind == 'proxy' && spec.upstream.starts_with('listener:') {
 			resolved.upstream = gateway_origin(cfg, spec.upstream)!
 		}
@@ -524,6 +527,9 @@ fn compile_v2_engine_options(spec V2EngineSpec) runtime_plan.PlanOptions {
 		ints:         nonzero_int_options({
 			'pool_size':              spec.pool_size
 			'thread_count':           spec.thread_count
+			'execution_timeout_ms':   spec.execution_timeout_ms
+			'promise_timeout_ms':     spec.promise_timeout_ms
+			'memory_limit_mb':        spec.memory_limit_mb
 			'queue_capacity':         spec.queue_capacity
 			'queue_timeout_ms':       spec.queue_timeout_ms
 			'read_timeout_ms':        spec.read_timeout_ms

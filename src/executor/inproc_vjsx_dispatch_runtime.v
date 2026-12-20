@@ -122,8 +122,9 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 		return error('inproc_vjsx_executor_lane_not_found')
 	}
 	mut succeeded := false
+	mut execution_ns := i64(-1)
 	defer {
-		e.finish_lane_http_dispatch(idx, lane.id, succeeded)
+		e.finish_lane_http_dispatch(idx, lane.id, succeeded, execution_ns)
 	}
 	mut host, prepared_ok := e.prepare_lane_http_dispatch(idx, mut app, lane.id, req)
 	if !prepared_ok {
@@ -146,7 +147,13 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	request_id := ctx.js_string(req.request_id)
 	defer { request_id.free() }
 	vjsx_started := time.sys_mono_now()
-	defer { if mut timing := req.timing { timing.vjsx_ns += time.sys_mono_now() - vjsx_started; timing.vjsx_observed = true } }
+	defer {
+		execution_ns = i64(time.sys_mono_now() - vjsx_started)
+		if mut timing := req.timing {
+			timing.vjsx_ns += execution_ns
+			timing.vjsx_observed = true
+		}
+	}
 	dispatch := host.call_handler(dispatcher, request_obj, request_id) or {
 		if err.msg() == 'inproc_vjsx_executor_missing_http_handler'
 			|| err.msg() == 'inproc_vjsx_executor_missing_handler' {
@@ -179,6 +186,10 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 			response_val.free()
 		}
 	}
+	session := host.session_handle() or { return error('inproc_vjsx_executor_session_missing') }
+	// Response accessors can execute user code too.
+	decode_turn := begin_vjsx_execution(session)
+	defer { session.clear_deadline() }
 	mut response := transport.WorkerResponse{}
 	if response_val.is_undefined() || response_val.is_null() {
 		js_ctx := dispatch.get(1)
@@ -189,12 +200,11 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	} else {
 		response = InProcVjsxResponseCodec.from_js_value_fast(response_val, req.request_id, host.fast_cache)
 	}
-	succeeded = true
-	if (lane.served_requests + 1) & 255 == 0 {
-		if session := host.session_handle() {
-			session.runtime().run_gc()
-		}
+	decode_turn.check() or {
+		e.record_lane_error(lane.id, err.msg())
+		return err
 	}
+	succeeded = true
 	return HttpLogicDispatchOutcome{
 		kind:     .response
 		response: response

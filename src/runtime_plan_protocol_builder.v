@@ -294,6 +294,9 @@ fn plugin_config_from_engine(kind string, engine runtime_plan.EnginePlan) config
 		signature_exclude: engine.options.string_lists['signature_exclude'].clone()
 		runtime_profile:   engine.options.strings['runtime_profile']
 		thread_count:      engine.options.ints['thread_count']
+		execution_timeout_ms: engine.options.ints['execution_timeout_ms']
+		promise_timeout_ms: engine.options.ints['promise_timeout_ms']
+		memory_limit_mb:   engine.options.ints['memory_limit_mb']
 		max_requests:      engine.options.ints['max_requests']
 		enable_fs:         engine.options.bools['enable_fs']
 		enable_process:    engine.options.bools['enable_process']

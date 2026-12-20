@@ -153,5 +153,5 @@ fn (e InProcVjsxExecutor) execute_runtime_hook(mut app EmbeddedHost, idx int, la
 	defer { take_jobs.free() }
 	jobs := host.call_handler(take_jobs, js_runtime)!
 	defer { jobs.free() }
-	return json.decode[[]VjsxScheduledJob](jobs.json_stringify())!
+	return json.decode[[]VjsxScheduledJob](host.stringify_result(jobs)!)!
 }

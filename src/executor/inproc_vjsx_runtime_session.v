@@ -1,5 +1,6 @@
 module executor
 
+import config as app_config
 import log
 import vjsx
 import vjsx.runtimejs
@@ -24,6 +25,7 @@ fn InProcVjsxRuntimeSessionFactory.new_compiler(config VjsxRuntimeFacadeConfig) 
 }
 
 fn InProcVjsxRuntimeSessionFactory.new(config VjsxRuntimeFacadeConfig) !&vjsx.RuntimeSession {
+	app_config.validate_vjsx_limits(config.execution_timeout_ms, config.promise_timeout_ms, config.memory_limit_mb)!
 	asset_root := VjsxHostLoader.asset_root()
 	session_value := match config.runtime_profile {
 		'', 'script' {
@@ -47,9 +49,12 @@ fn InProcVjsxRuntimeSessionFactory.new(config VjsxRuntimeFacadeConfig) !&vjsx.Ru
 
 	// Keep the RuntimeSession on the heap; lane hosts outlive ensure_lane_host().
 	mut session := session_value
-	rt := session.runtime()
-	rt.set_gc_threshold(4 * 1024 * 1024)
-	rt.set_memory_limit(128 * 1024 * 1024)
+	memory_mb := if config.memory_limit_mb > 0 { config.memory_limit_mb } else { 128 }
+	session.configure_engine_limits(
+		gc_threshold_bytes: 4 * 1024 * 1024
+		memory_limit_bytes: uint(memory_mb) * 1024 * 1024
+		default_turn_timeout_ms: if config.execution_timeout_ms > 0 { u64(config.execution_timeout_ms) } else { u64(default_vjsx_timeout_ms) }
+	)
 	return &session
 }
 

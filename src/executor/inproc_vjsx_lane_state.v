@@ -16,7 +16,7 @@ pub fn (e InProcVjsxExecutor) record_lane_success(lane_id string) {
 		if lane.id != lane_id {
 			continue
 		}
-		state.lanes[i].served_requests++
+		state.note_lane_success(i)
 		state.lanes[i].healthy = true
 		state.lanes[i].dirty = false
 		state.lanes[i].last_error = ''
@@ -44,6 +44,7 @@ pub fn (e InProcVjsxExecutor) record_lane_error(lane_id string, err_msg string) 
 		if lane.id != lane_id {
 			continue
 		}
+		state.note_lane_failure(i, err_msg)
 		state.lanes[i].healthy = false
 		state.lanes[i].dirty = true
 		state.lanes[i].last_error = err_msg

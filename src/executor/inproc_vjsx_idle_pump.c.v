@@ -7,6 +7,14 @@ fn C.js_std_loop_once(voidptr) int
 fn C.js_std_poll_io(voidptr, int) int
 
 fn (host VjsxLaneHost) pump_ready_events() ! {
+	session := host.session_handle() or { return }
+	turn := begin_vjsx_execution(session)
+	defer { session.clear_deadline() }
+	host.poll_ready_events() or { return turn.failure(err) }
+	turn.check()!
+}
+
+fn (host VjsxLaneHost) poll_ready_events() ! {
 	mut session := host.session_handle() or { return }
 	session.runtime().update_stack_top()
 	session.deliver_wakeup(0)!

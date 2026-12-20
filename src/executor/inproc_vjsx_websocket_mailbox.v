@@ -146,11 +146,19 @@ fn (e InProcVjsxExecutor) try_schedule_websocket_mailboxes() {
 		state_lane.mu.unlock()
 		lane := if preferred_lane_id != '' {
 			e.acquire_lane_by_id(preferred_lane_id, 0) or {
+				if err.msg() == 'inproc_vjsx_executor_lane_backoff' {
+					e.reject_websocket_task(selected_task, err.msg())
+					continue
+				}
 				e.restore_websocket_mailbox_task(selected_key, selected_task)
 				return
 			}
 		} else {
 			e.acquire_next_lane(0) or {
+				if err.msg() == 'inproc_vjsx_executor_lane_backoff' {
+					e.reject_websocket_task(selected_task, err.msg())
+					continue
+				}
 				e.restore_websocket_mailbox_task(selected_key, selected_task)
 				return
 			}

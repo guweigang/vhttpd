@@ -53,6 +53,7 @@ pub fn new_inproc_vjsx_executor(input VjsxRuntimeFacadeConfig) InProcVjsxExecuto
 				config: config
 			}
 			session_store:                           state_store.MemoryStateStore.new[string]()
+			lane_health: []VjsxLaneHealth{len: lanes.len}
 			lanes:                                   lanes
 			lane_avail_ch:                           chan bool{cap: 1024}
 			hosts:                                   hosts

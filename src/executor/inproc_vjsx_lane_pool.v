@@ -13,19 +13,27 @@ pub fn (e InProcVjsxExecutor) select_next_lane() !VjsxExecutionLane {
 	if state.lanes.len == 0 {
 		return error('inproc_vjsx_executor_no_lanes')
 	}
+	now := time.sys_mono_now()
+	mut cooling := 0
 	for offset in 0 .. state.lanes.len {
 		idx := (state.rr_index + offset) % state.lanes.len
+		if idx < state.lane_health.len && state.lane_health[idx].cooling(now) {
+			cooling++
+			continue
+		}
 		if state.lanes[idx].inflight > 0 {
 			continue
 		}
 		if !state.lanes[idx].healthy && !state.lanes[idx].dirty {
 			continue
 		}
+		if idx < state.lane_health.len { state.lane_health[idx].begin(now) }
 		state.lanes[idx].inflight++
 		memidle.begin()
 		state.rr_index = (idx + 1) % state.lanes.len
 		return state.lanes[idx]
 	}
+	if cooling == state.lanes.len { return error('inproc_vjsx_executor_lane_backoff') }
 	return error('inproc_vjsx_executor_no_available_lane')
 }
 
@@ -64,12 +72,17 @@ fn (e InProcVjsxExecutor) select_lane_by_id(lane_id string) !VjsxExecutionLane {
 		if lane.id != lane_id {
 			continue
 		}
+		now := time.sys_mono_now()
+		if idx < state.lane_health.len && state.lane_health[idx].cooling(now) {
+			return error('inproc_vjsx_executor_lane_backoff')
+		}
 		if state.lanes[idx].inflight > 0 {
 			return error('inproc_vjsx_executor_no_available_lane')
 		}
 		if !state.lanes[idx].healthy && !state.lanes[idx].dirty {
 			return error('inproc_vjsx_executor_no_available_lane')
 		}
+		if idx < state.lane_health.len { state.lane_health[idx].begin(now) }
 		state.lanes[idx].inflight++
 		memidle.begin()
 		state.rr_index = (idx + 1) % state.lanes.len
@@ -123,7 +136,19 @@ fn (e InProcVjsxExecutor) acquire_next_lane_tracked(timeout_ms int, track_http b
 				remaining_ms = 0
 				continue
 			}
-			wait_ns := deadline - now_ns
+			// A cooling lane can become available without a release signal
+			// while another lane is busy. Wake at the first such deadline.
+			mut wake_ns := u64(deadline)
+			mut state := e.state
+			state.mu.@lock()
+			for i, health in state.lane_health {
+				if health.retry_ns > 0 && health.retry_ns < wake_ns && state.lanes[i].inflight == 0 {
+					wake_ns = health.retry_ns
+				}
+			}
+			state.mu.unlock()
+			if wake_ns <= now_ns { continue }
+			wait_ns := wake_ns - now_ns
 			ch := e.state.lane_avail_ch
 			if ch.cap > 0 {
 				select {
@@ -175,6 +200,8 @@ pub fn (e InProcVjsxExecutor) release_lane(lane_id string) {
 			continue
 		}
 		if state.lanes[i].inflight > 0 {
+			state.finish_lane_timer(i)
+			e.finish_lane_runtime_locked(mut state, i)
 			state.lanes[i].inflight--
 			memidle.end()
 		}

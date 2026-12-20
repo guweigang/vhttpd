@@ -52,6 +52,7 @@ fn InProcVjsxLaneWorkerRuntime.loop(state &VjsxExecutorState, lane_id string, ta
 					task.frame, lane) or {
 					err_msg = InProcVjsxError.normalize_message(err.msg(),
 						'inproc_vjsx_executor_websocket_dispatch_failed')
+					worker_executor.note_background_failure(worker_executor.lane_index_by_id(lane_id), err_msg)
 					eprintln('[vhttpd] websocket lane worker error lane=${lane_id} event=${task.frame.event} path=${task.frame.path} request_id=${task.frame.request_id} trace_id=${task.frame.trace_id} query=${task.frame.query} error=${err_msg}')
 					log.debug('[vhttpd] lane worker reply_error lane=${lane_id} event=${task.frame.event} request_id=${task.frame.request_id} error=${err_msg}')
 					task.slot.mu.@lock()

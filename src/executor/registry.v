@@ -270,6 +270,9 @@ pub fn (spec BuiltinLogicExecutorSpec) resolve_vjsx_runtime_config(args []string
 		signature_exclude:          embedded_cfg.signature_exclude.clone()
 		runtime_profile:            embedded_cfg.runtime_profile
 		thread_count:               embedded_cfg.lane_count
+		execution_timeout_ms:       cfg.vjsx.execution_timeout_ms
+		promise_timeout_ms:         cfg.vjsx.promise_timeout_ms
+		memory_limit_mb:            cfg.vjsx.memory_limit_mb
 		max_requests:               embedded_cfg.max_requests
 		enable_fs:                  embedded_cfg.enable_fs
 		enable_process:             embedded_cfg.enable_process

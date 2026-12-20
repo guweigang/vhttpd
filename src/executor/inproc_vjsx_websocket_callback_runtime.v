@@ -158,7 +158,7 @@ fn InProcVjsxWebSocketCallback.normalize_result(host VjsxLaneHost, ctx &vjsx.Con
 	defer {
 		normalized.free()
 	}
-	return normalized.json_stringify()
+	return host.stringify_result(normalized)
 }
 
 fn (e InProcVjsxExecutor) execute_websocket_callback_on_lane(callback_ctx InProcVjsxWebSocketCallbackContext) !string {

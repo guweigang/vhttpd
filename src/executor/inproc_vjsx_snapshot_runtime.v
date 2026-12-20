@@ -57,7 +57,7 @@ fn (e InProcVjsxExecutor) execute_snapshot_hook(mut app EmbeddedHost, idx int, l
 	defer {
 		create_runtime_fn.free()
 	}
-	mut js_runtime := js_ctx_host.call(create_runtime_fn, runtime_obj) or {
+	mut js_runtime := host.call_handler(create_runtime_fn, runtime_obj) or {
 		return error('inproc_vjsx_executor_snapshot_runtime_create_failed:${err.msg()}')
 	}
 	defer {
@@ -85,7 +85,7 @@ fn (e InProcVjsxExecutor) execute_snapshot_hook(mut app EmbeddedHost, idx int, l
 	defer {
 		result.free()
 	}
-	raw := result.json_stringify().trim_space()
+	raw := host.stringify_result(result)!.trim_space()
 	if raw == '' || raw == 'undefined' || raw == 'null' {
 		return ''
 	}

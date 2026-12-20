@@ -618,6 +618,7 @@ fn validate_v2_config_keys(doc toml.Doc, root map[string]toml.Any) ! {
 	validate_resource_specs(root)!
 	validate_named_specs(root, 'engines', ['kind', 'entry', 'app', 'binary', 'module_root',
 		'build_root', 'runtime_profile', 'pool_size', 'thread_count', 'queue_capacity',
+		'execution_timeout_ms', 'promise_timeout_ms', 'memory_limit_mb',
 		'queue_timeout_ms', 'read_timeout_ms', 'restart_backoff_ms', 'restart_backoff_max_ms',
 		'max_requests', 'autostart', 'stream_dispatch', 'websocket_dispatch', 'enable_fs',
 		'enable_process', 'enable_network', 'socket', 'socket_prefix', 'sockets', 'signature_root',

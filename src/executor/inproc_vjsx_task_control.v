@@ -76,6 +76,7 @@ fn (e InProcVjsxExecutor) begin_task(mut control ExecutorTaskControl, lane_id st
 				state.mu.unlock()
 				return false
 			}
+			if idx < state.lane_health.len { state.lane_health[idx].begin(time.sys_mono_now()) }
 			state.lanes[idx].inflight++
 			memidle.begin()
 			control.owns_lane = true
@@ -110,21 +111,15 @@ fn (e InProcVjsxExecutor) finish_task(mut control ExecutorTaskControl) {
 	state.active_task_by_lane.delete(lane_id)
 	state.tasks.delete(task_control_id(control))
 	control.mu.unlock()
-	state.mu.unlock()
-	// An interrupted runtime cannot be reused. Destroy it on its owning worker.
-	idx := e.lane_index_by_id(lane_id)
-	if idx >= 0 {
-		state.mu.@lock()
-		host := state.hosts[idx]
-		state.mu.unlock()
-		if session := host.session_handle() {
-			if session.is_interrupted() { e.reset_lane_host(idx) }
-		}
-	}
-	state.mu.@lock()
 	if owns_lane {
 		for i, lane in state.lanes {
-			if lane.id == lane_id && lane.inflight > 0 { state.lanes[i].inflight--; memidle.end() }
+			if lane.id == lane_id && lane.inflight > 0 {
+				state.finish_lane_timer(i)
+				e.finish_lane_runtime_locked(mut state, i)
+				state.lanes[i].inflight--
+				memidle.end()
+				break
+			}
 		}
 	}
 	state.release_websocket_mailbox_claim_locked(control.mailbox_key, control)
@@ -188,7 +183,9 @@ fn (e InProcVjsxExecutor) cancel_task(mut control ExecutorTaskControl, reason st
 		else {
 		}
 	}
-	if pending { e.try_schedule_websocket_mailboxes() }
+	// A backoff rejection already runs inside the mailbox scheduler. Let
+	// that loop proceed to the next key without recursively draining it.
+	if pending && reason != 'inproc_vjsx_executor_lane_backoff' { e.try_schedule_websocket_mailboxes() }
 	return true
 }
 

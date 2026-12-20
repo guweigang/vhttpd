@@ -19,6 +19,9 @@ port = 18080
 [engines.vjsx]
 kind = "vjsx"
 entry = "app.mts"
+execution_timeout_ms = 350
+promise_timeout_ms = 910
+memory_limit_mb = 48
 
 [adapters.app]
 kind = "http-handler"
@@ -41,6 +44,10 @@ egress = "adapter:app"
 	assert !plan.source.compatibility
 	assert plan.source.config_path == os.abs_path(config_file)
 	assert plan.listeners['web'].port == 18080
+	limits := plan.engines['vjsx'].options.ints
+	assert limits['execution_timeout_ms'] == 350
+	assert limits['promise_timeout_ms'] == 910
+	assert limits['memory_limit_mb'] == 48
 	assert plan.pipeline('site')?.egress.str() == 'adapter:app'
 }
 
@@ -664,4 +671,14 @@ token = "\${env.VHTTPD_TEST_RELAY_TOKEN_LOAD_PLAN}"
 	}
 	fallback := load_runtime_plan_text(text.replace(key, key + ':-fixture-fallback'), '')!
 	assert fallback.relays['edge'].options.strings['token'] == 'fixture-fallback'
+}
+
+fn test_vjsx_limit_ranges_prevent_byte_overflow() ! {
+	validate_vjsx_limits(0, 0, 0)!
+	validate_vjsx_limits(1, 1, 4095)!
+	for invalid in [[-1, 1, 128], [1, -1, 128], [1, 1, -1], [1, 1, 4096]] {
+		mut rejected := false
+		validate_vjsx_limits(invalid[0], invalid[1], invalid[2]) or { rejected = true }
+		assert rejected
+	}
 }

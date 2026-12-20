@@ -12,6 +12,11 @@ fn (e InProcVjsxExecutor) reset_lane_host(idx int) {
 	lane_id := if idx < state.lanes.len { state.lanes[idx].id } else { '' }
 	if owner := state.hosts[idx].wakeup_owner { state.retire_lane_wakeup_owner_locked(owner) }
 	state.detach_task_session_locked(lane_id)
+	if idx < state.lane_health.len {
+		state.lane_health[idx].stats.memory_used_bytes = 0
+		state.lane_health[idx].stats.memory_sample_unix = 0
+		state.lane_health[idx].stats.runtime_requests = 0
+	}
 	mut stale := state.hosts[idx]
 	state.hosts[idx] = VjsxLaneHost.empty()
 	state.mu.unlock()

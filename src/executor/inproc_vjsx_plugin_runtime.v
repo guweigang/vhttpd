@@ -65,7 +65,10 @@ fn (e InProcVjsxExecutor) call_plugin_once(mut app EmbeddedHost, req PluginCallR
 	defer {
 		resolved.free()
 	}
-	raw := resolved.json_stringify()
+	raw := host.stringify_result(resolved) or {
+		e.record_lane_error(lane.id, err.msg())
+		return err
+	}
 	e.record_lane_success(lane.id)
 	return PluginCallResponse{
 		ok:     true

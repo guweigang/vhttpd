@@ -1,6 +1,7 @@
 module executor
 
 import log
+import time
 import memidle
 import os
 import vjsx
@@ -16,8 +17,12 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 		return error('inproc_vjsx_executor_closed')
 	}
 	if idx >= 0 && idx < state.hosts.len && idx < state.lanes.len {
+		if idx < state.lane_health.len && state.lane_health[idx].cooling(time.sys_mono_now()) {
+			state.mu.unlock()
+			return error('inproc_vjsx_executor_lane_backoff')
+		}
 		host_fast := state.hosts[idx]
-		if host_fast.initialized && !host_fast.dirty && host_fast.session_handle() != none
+		if host_fast.reusable()
 			&& state.cached_source_signature != ''
 			&& host_fast.source_signature == state.cached_source_signature {
 			state.mu.unlock()
@@ -41,7 +46,7 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 		return error('inproc_vjsx_executor_invalid_lane')
 	}
 	host := state.hosts[idx]
-	if host.initialized && !host.dirty && host.session_handle() != none
+	if host.reusable()
 		&& host.source_signature == source_signature {
 		state.mu.unlock()
 		return
@@ -106,6 +111,9 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 	prepared_entry := e.prepare_inproc_vjsx_module(config, temp_root, lane_id, session, as_module) or {
 		return error('inproc_vjsx_executor_bootstrap_failed:${err.msg()}')
 	}
+	loading := VjsxLaneHost{session: session, promise_timeout_ms: config.promise_timeout_ms}
+	mut bootstrap_turn := begin_vjsx_execution(session)
+	defer { session.clear_deadline() }
 	if as_module {
 		log.debug('[vhttpd] ensure_lane_host importing module lane=${lane_id} idx=${idx}')
 		js_flag_eval :=
@@ -113,9 +121,10 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 		defer {
 			js_flag_eval.free()
 		}
-		module_binding_value := VjsxHostLoader.import_prepared_entry(mut session, prepared_entry) or {
+		module_binding_value := loading.import_prepared_entry(prepared_entry) or {
 			return error('inproc_vjsx_executor_module_import_failed:${err.msg()}')
 		}
+		bootstrap_turn = begin_vjsx_execution(session)
 		has_http_handler =
 			InProcVjsxEntryResolver.module_has_callable(&module_binding_value, 'http')
 				|| InProcVjsxEntryResolver.global_has_callable(ctx, 'http')
@@ -158,12 +167,13 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 		}
 	} else {
 		log.debug('[vhttpd] ensure_lane_host loading script entry lane=${lane_id} idx=${idx}')
-		mut entry_exports := VjsxHostLoader.load_prepared_script(mut ctx, config, prepared_entry) or {
-			return error('inproc_vjsx_executor_bootstrap_failed:${err.msg()}')
+		mut entry_exports := loading.load_prepared_script(config, prepared_entry) or {
+			return error('inproc_vjsx_executor_bootstrap_failed:${bootstrap_turn.failure(err).msg()}')
 		}
 		defer {
 			entry_exports.free()
 		}
+		bootstrap_turn = begin_vjsx_execution(session)
 		bind_handler := ctx.js_global('__vhttpd_bind_handler')
 		defer {
 			bind_handler.free()
@@ -224,11 +234,15 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 			fast_cache.free()
 		}
 	}
+	bootstrap_turn.check()!
+	memory_bytes := session.memory_usage().memory_used_size
 	state.mu.@lock()
 	defer {
 		state.mu.unlock()
 	}
+	if idx < state.lane_health.len { state.lane_health[idx].published(memory_bytes) }
 	state.hosts[idx] = VjsxLaneHost{
+		promise_timeout_ms: config.promise_timeout_ms
 		initialized:       true
 		startup_completed: false
 		dirty:             false

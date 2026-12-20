@@ -88,6 +88,9 @@ pub mut:
 	signature_exclude []string @[toml: 'signature_exclude']
 	runtime_profile   string = 'script'   @[toml: 'runtime_profile']
 	thread_count      int    = 1      @[toml: 'thread_count']
+	execution_timeout_ms int             @[toml: 'execution_timeout_ms']
+	promise_timeout_ms int             @[toml: 'promise_timeout_ms']
+	memory_limit_mb   int             @[toml: 'memory_limit_mb']
 	max_requests      int      @[toml: 'max_requests']
 	enable_fs         bool     @[toml: 'enable_fs']
 	enable_process    bool     @[toml: 'enable_process']
@@ -106,6 +109,9 @@ pub mut:
 	signature_exclude []string @[toml: 'signature_exclude']
 	runtime_profile   string = 'script'   @[toml: 'runtime_profile']
 	thread_count      int    = 1      @[toml: 'thread_count']
+	execution_timeout_ms int             @[toml: 'execution_timeout_ms']
+	promise_timeout_ms int             @[toml: 'promise_timeout_ms']
+	memory_limit_mb   int             @[toml: 'memory_limit_mb']
 	max_requests      int      @[toml: 'max_requests']
 	enable_fs         bool     @[toml: 'enable_fs']
 	enable_process    bool     @[toml: 'enable_process']
@@ -921,6 +927,13 @@ fn decode_executor_spec_config_map_map(entry map[string]toml.Any) map[string]Exe
 	return specs
 }
 
+// RuntimeEngineLimits accepts an unsigned 32-bit byte count.
+pub fn validate_vjsx_limits(execution_ms int, promise_ms int, memory_mb int) ! {
+	if execution_ms < 0 { return error('invalid_vjsx_execution_timeout_ms') }
+	if promise_ms < 0 { return error('invalid_vjsx_promise_timeout_ms') }
+	if memory_mb < 0 || memory_mb > 4095 { return error('invalid_vjsx_memory_limit_mb') }
+}
+
 fn decode_vjsx_config_map(entry map[string]toml.Any) VjsxConfig {
 	mut cfg := VjsxConfig{}
 	if 'app_entry' in entry {
@@ -939,6 +952,15 @@ fn decode_vjsx_config_map(entry map[string]toml.Any) VjsxConfig {
 	cfg.signature_exclude = toml_string_list_from_map(entry, 'signature_exclude')
 	if 'runtime_profile' in entry {
 		cfg.runtime_profile = toml_string_from_map(entry, 'runtime_profile', cfg.runtime_profile)
+	}
+	if 'execution_timeout_ms' in entry {
+		cfg.execution_timeout_ms = toml_int_from_map(entry, 'execution_timeout_ms', cfg.execution_timeout_ms)
+	}
+	if 'promise_timeout_ms' in entry {
+		cfg.promise_timeout_ms = toml_int_from_map(entry, 'promise_timeout_ms', cfg.promise_timeout_ms)
+	}
+	if 'memory_limit_mb' in entry {
+		cfg.memory_limit_mb = toml_int_from_map(entry, 'memory_limit_mb', cfg.memory_limit_mb)
 	}
 	if 'thread_count' in entry {
 		cfg.thread_count = toml_int_from_map(entry, 'thread_count', cfg.thread_count)
@@ -985,6 +1007,15 @@ fn decode_plugin_config_map(entry map[string]toml.Any) PluginConfig {
 	cfg.signature_exclude = toml_string_list_from_map(entry, 'signature_exclude')
 	if 'runtime_profile' in entry {
 		cfg.runtime_profile = toml_string_from_map(entry, 'runtime_profile', cfg.runtime_profile)
+	}
+	if 'execution_timeout_ms' in entry {
+		cfg.execution_timeout_ms = toml_int_from_map(entry, 'execution_timeout_ms', cfg.execution_timeout_ms)
+	}
+	if 'promise_timeout_ms' in entry {
+		cfg.promise_timeout_ms = toml_int_from_map(entry, 'promise_timeout_ms', cfg.promise_timeout_ms)
+	}
+	if 'memory_limit_mb' in entry {
+		cfg.memory_limit_mb = toml_int_from_map(entry, 'memory_limit_mb', cfg.memory_limit_mb)
 	}
 	if 'thread_count' in entry {
 		cfg.thread_count = toml_int_from_map(entry, 'thread_count', cfg.thread_count)
@@ -1694,6 +1725,9 @@ pub fn resolve_config_variables(mut cfg VhttpdConfig, config_path string) ! {
 				signature_exclude: signature_exclude
 				runtime_profile:   runtime_profile
 				thread_count:      plugin.thread_count
+				execution_timeout_ms: plugin.execution_timeout_ms
+				promise_timeout_ms: plugin.promise_timeout_ms
+				memory_limit_mb:   plugin.memory_limit_mb
 				max_requests:      plugin.max_requests
 				enable_fs:         plugin.enable_fs
 				enable_process:    plugin.enable_process
@@ -2251,6 +2285,9 @@ pub fn build_config_variable_map(cfg VhttpdConfig) map[string]string {
 		'vjsx.signature_root':            cfg.vjsx.signature_root
 		'vjsx.runtime_profile':           cfg.vjsx.runtime_profile
 		'vjsx.thread_count':              '${cfg.vjsx.thread_count}'
+		'vjsx.execution_timeout_ms':      '${cfg.vjsx.execution_timeout_ms}'
+		'vjsx.promise_timeout_ms':        '${cfg.vjsx.promise_timeout_ms}'
+		'vjsx.memory_limit_mb':           '${cfg.vjsx.memory_limit_mb}'
 		'vjsx.max_requests':              '${cfg.vjsx.max_requests}'
 		'admin.host':                     cfg.admin.host
 		'admin.port':                     '${cfg.admin.port}'

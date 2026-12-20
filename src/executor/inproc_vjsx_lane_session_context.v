@@ -96,7 +96,7 @@ fn (e InProcVjsxExecutor) leave_lane_http_request(idx int, lane_id string, succe
 	if success {
 		for i, lane in state.lanes {
 			if lane.id == lane_id {
-				state.lanes[i].served_requests++
+				state.note_lane_success(i)
 				state.lanes[i].healthy = true
 				state.lanes[i].dirty = false
 				state.lanes[i].last_error = ''
@@ -113,7 +113,7 @@ fn (e InProcVjsxExecutor) prepare_lane_http_dispatch(idx int, mut app EmbeddedHo
 	state.mu.@lock()
 	if idx >= 0 && idx < state.hosts.len {
 		host := state.hosts[idx]
-		if host.initialized && !host.dirty && host.session_handle() != none
+		if host.reusable()
 			&& state.cached_source_signature != ''
 			&& host.source_signature == state.cached_source_signature
 			&& host.startup_completed && state.app_startup_completed
@@ -137,7 +137,7 @@ fn (e InProcVjsxExecutor) prepare_lane_http_dispatch(idx int, mut app EmbeddedHo
 	return VjsxLaneHost{}, false
 }
 
-fn (e InProcVjsxExecutor) finish_lane_http_dispatch(idx int, lane_id string, success bool) {
+fn (e InProcVjsxExecutor) finish_lane_http_dispatch(idx int, lane_id string, success bool, execution_ns i64) {
 	mut state := e.state
 	state.mu.@lock()
 	if idx >= 0 && idx < state.hosts.len {
@@ -146,11 +146,14 @@ fn (e InProcVjsxExecutor) finish_lane_http_dispatch(idx int, lane_id string, suc
 	for i, lane in state.lanes {
 		if lane.id == lane_id {
 			if success {
-				state.lanes[i].served_requests++
+				state.note_lane_success(i)
 				state.lanes[i].healthy = true
 				state.lanes[i].dirty = false
 				state.lanes[i].last_error = ''
 			}
+			if i < state.lane_health.len { state.lane_health[i].observe_http(execution_ns) }
+			state.finish_lane_timer(i)
+			e.finish_lane_runtime_locked(mut state, i)
 			if state.lanes[i].inflight > 0 {
 				state.lanes[i].inflight--
 				memidle.end()
