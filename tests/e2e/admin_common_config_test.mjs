@@ -101,6 +101,10 @@ test('common HTTP, route and vjsx forms publish cross-include changes and take e
    const r=CommonConfig.create(ew,em,'route',routes);r.id=id+'-route';r.values['match.paths']=[url];em.items.push(r);
   }
   const ec=CommonConfig.edit(ew,em,{});assert.equal(ec.length,3);
+  // Keep the 11 s bootstrap probe while opting only this fixture out of the
+  // default 5 s JS execution budget. The lane warmup deadline still applies.
+  const slowEngineFile=ec.find(file=>file.path===listener);
+  slowEngineFile.value=RelayConfig.patch(slowEngineFile.value,['engines',engine.id],null,{execution_timeout_ms:20000});
   await save('add-engine-outlet',ec);assert.equal((await request('/admin/config/changesets/add-engine-outlet/validate',{method:'POST'})).ok,true);
   await request('/admin/config/changesets/add-engine-outlet/publish',{method:'POST'});
   const ep=await request('/admin/runtime/plan/replacement?config='+encodeURIComponent(root));assert(ep.actions.length || !ep.allowed);
