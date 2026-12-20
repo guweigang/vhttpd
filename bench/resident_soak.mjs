@@ -1,4 +1,4 @@
-// macOS loopback soak. Node 22+, PHP with pdo_sqlite, lsof, ps.
+// macOS and Linux loopback soak. See bench/README.md for prerequisites.
 import assert from 'node:assert/strict';
 import {spawn, execFileSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const bin = path.resolve(process.env.VHTTPD_BIN || path.join(root, 'vhttpd'));
 const duration = Number(process.argv[2] || 120);
 assert(Number.isInteger(duration) && duration >= 1);
-assert.equal(process.platform, 'darwin');
+assert(['darwin', 'linux'].includes(process.platform));
 assert.equal(typeof WebSocket, 'function');
 execFileSync('php', ['-r', 'exit(extension_loaded("pdo_sqlite") ? 0 : 1);']);
 const dir = fs.mkdtempSync('/tmp/vh-mix-');
@@ -146,6 +146,36 @@ async function echo() {
 }
 const ps = (pid, ...args) => execFileSync('ps', [...args, '-p', String(pid)], {encoding:'utf8'}).trim();
 function resources(pid) {
+  if (process.platform === 'linux') {
+    const proc = `/proc/${pid}`;
+    const status = fs.readFileSync(`${proc}/status`, 'utf8');
+    const fds = fs.readdirSync(`${proc}/fd`);
+    const sockets = new Set();
+    for (const fd of fds) {
+      try {
+        const match = fs.readlinkSync(`${proc}/fd/${fd}`).match(/^socket:\[(\d+)\]$/);
+        if (match) sockets.add(match[1]);
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err; // Closed since readdir.
+      }
+    }
+    // TCP tables cover the network namespace. Count only this process's sockets.
+    let established = 0;
+    for (const table of ['tcp', 'tcp6']) {
+      const file = `${proc}/net/${table}`;
+      if (table === 'tcp6' && !fs.existsSync(file)) continue;
+      for (const row of fs.readFileSync(file, 'utf8').trim().split('\n').slice(1)) {
+        const fields = row.trim().split(/\s+/);
+        if (fields[3] === '01' && sockets.has(fields[9])) established++;
+      }
+    }
+    return {
+      rssKiB:Number(status.match(/^VmRSS:\s+(\d+)/m)[1]),
+      threads:Number(status.match(/^Threads:\s+(\d+)/m)[1]),
+      fds:fds.length,
+      established
+    };
+  }
   const rows = execFileSync('lsof', ['-nP','-a','-p',String(pid),'-FftT'], {encoding:'utf8'}).split('\n');
   return {
     rssKiB:Number(ps(pid, '-o', 'rss=')),

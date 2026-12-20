@@ -198,10 +198,11 @@ instances default to 256 MiB shared across their listeners. This budget
 tracks buffered proxy payloads through rendering. It excludes streaming,
 headers, allocator overhead, cached responses and downstream socket queues.
 
-## Mixed resident service soak on macOS
+## Mixed resident service soak on macOS and Linux
 
 Use Node.js 22.4+ with global WebSocket support, PHP with PDO SQLite, the
-installed PHP worker package, and the system `ps`, `pgrep` and `lsof` tools.
+installed PHP worker package, and `pgrep`. macOS uses `ps` and `lsof`.
+Linux needs access to the server and worker entries under `/proc`.
 The argument is the duration in seconds (default 120). Start from the repo root.
 
 ```sh
