@@ -32,6 +32,7 @@ pub fn (mut s HubState) cleanup_conn(conn_id string) {
 }
 
 fn (mut s HubState) cleanup_locked(conn_id string) {
+	if current := s.conns[conn_id] { current.lifecycle.cancel_writes() }
 	s.conns.delete(conn_id)
 	if rooms := s.conn_rooms[conn_id] {
 		for room, _ in rooms.clone() {
@@ -94,6 +95,10 @@ pub fn (mut s HubState) bind_outbound(conn_id string, lifecycle &DispatchConnSta
 	client := current.client or { return false }
 	mut owned := unsafe { session }
 	if !owned.claim_attachment(client) { return false }
+	mut queue := lifecycle.writes
+	queue.mu.@lock()
+	queue.target = &WriteTarget{ owner: s.ingress, outbound: session }
+	queue.mu.unlock()
 	current.outbound = session
 	current.serving = none
 	s.conns[conn_id] = current
@@ -136,6 +141,15 @@ pub fn (mut s HubState) register_owned_dispatch_conn(conn_id string, worker_sock
 	writer := &websocket.Client{ ...client }
 
 	s.mu.@lock()
+	if previous := s.conns[conn_id] {
+		if voidptr(previous.lifecycle) != voidptr(lifecycle) { previous.lifecycle.cancel_writes() }
+	}
+	if serving != none {
+		mut queue := lifecycle.writes
+		queue.mu.@lock()
+		queue.target = &WriteTarget{ owner: s.ingress, serving: serving }
+		queue.mu.unlock()
+	}
 	s.conns[conn_id] = HubConn{
 		id:            conn_id
 		worker_socket: worker_socket
@@ -186,6 +200,7 @@ pub fn (mut s HubState) mark_closing(conn_id string) bool {
 }
 
 struct PendingSendBatch {
+	lifecycle &DispatchConnState @[required]
 	client   &websocket.Client @[required]
 	messages []HubPendingMessage
 }
@@ -207,7 +222,7 @@ fn (mut s HubState) take_pending_batch(conn_id string) ?PendingSendBatch {
 		}
 		messages << item
 	}
-	return PendingSendBatch{ client: client, messages: messages }
+	return PendingSendBatch{ lifecycle: hub_conn.lifecycle, client: client, messages: messages }
 }
 
 pub fn (mut s HubState) flush_pending(conn_id string) {
@@ -215,7 +230,7 @@ pub fn (mut s HubState) flush_pending(conn_id string) {
 	for item in batch.messages {
 		// Claiming the batch captured its native writer. A replacement must not
 		// redirect these accepted messages into a different opening queue.
-		s.send_client('', batch.client, item.data, item.opcode)
+		batch.lifecycle.write_client(batch.client, item.data, item.opcode)
 	}
 }
 
@@ -394,53 +409,86 @@ pub fn (mut s HubState) leave(conn_id string, room string) bool {
 }
 
 pub fn (mut s HubState) send_client(conn_id string, client &websocket.Client, data string, opcode string) bool {
+	return s.send_client_expected(conn_id, client, none, data, opcode)
+}
+
+fn (mut s HubState) send_client_expected(conn_id string, client &websocket.Client, expected ?&DispatchConnState, data string, opcode string) bool {
 	if isnil(client) {
 		return false
 	}
-	if conn_id != '' {
-		s.mu.@lock()
-		if hub_conn := s.conns[conn_id] {
-			current := hub_conn.client or {
-				s.mu.unlock()
-				return false
+	s.mu.@lock()
+	hub_conn := s.conns[conn_id] or {
+		s.mu.unlock()
+		return false
+	}
+	current := hub_conn.client or {
+		s.mu.unlock()
+		return false
+	}
+	if registration := expected {
+		if voidptr(registration) != voidptr(hub_conn.lifecycle) {
+			s.mu.unlock()
+			return false
+		}
+	}
+	if voidptr(current) != voidptr(client) {
+		s.mu.unlock()
+		return false
+	}
+	if !hub_conn.lifecycle.can_send() {
+		if hub_conn.lifecycle.can_queue() {
+			if !s.can_enqueue_unlocked(conn_id, data) { s.mu.unlock(); return false }
+			mut pending := s.pending[conn_id] or { []HubPendingMessage{} }
+			pending << HubPendingMessage{
+				registration: hub_conn.lifecycle
+				data:         data
+				opcode:       if opcode == '' { 'text' } else { opcode }
 			}
-			if voidptr(current) != voidptr(client) {
-				s.mu.unlock()
-				return false
-			}
-			if !hub_conn.lifecycle.can_send() {
-				if hub_conn.lifecycle.can_queue() {
-					if !s.can_enqueue_unlocked(conn_id, data) { s.mu.unlock(); return false }
-					mut pending := s.pending[conn_id] or { []HubPendingMessage{} }
-					pending << HubPendingMessage{
-						registration: hub_conn.lifecycle
-						data:         data
-						opcode:       if opcode == '' { 'text' } else { opcode }
-					}
-					s.pending[conn_id] = pending
-					s.mu.unlock()
-					return true
-				}
-				s.mu.unlock()
-				return false
-			}
+			s.pending[conn_id] = pending
+			s.mu.unlock()
+			return true
 		}
 		s.mu.unlock()
+		return false
 	}
-	s.send_mu.@lock()
-	defer {
-		s.send_mu.unlock()
-	}
-	mut c := unsafe { client }
-	payload, code := HubPendingMessage{
-		data:   data
-		opcode: opcode
-	}.payload_bytes() or { return false }
-	if code == .text_frame {
-		c.write_string(data) or { return false }
+	s.mu.unlock()
+	return hub_conn.lifecycle.write_client(client, data, opcode)
+}
+
+fn (state &DispatchConnState) write_client(client &websocket.Client, data string, opcode string) bool {
+	if opcode !in ['', 'text', 'binary'] { return false }
+	mut queue := state.writes
+	if !queue.enter(data.len) { return false }
+	defer { queue.leave() }
+	state.send_mu.@lock()
+	defer { state.send_mu.unlock() }
+	if !state.can_send() { return false }
+	queue.mu.@lock()
+	closed := queue.closed
+	target := queue.target
+	queue.mu.unlock()
+	if closed { return false }
+	if destination := target {
+		id := destination.begin() or { queue.cancel(); return false }
+		ok := write_hub_frame(client, data, opcode)
+		if !destination.finish(id) || !ok {
+			queue.cancel()
+			destination.interrupt()
+			return false
+		}
 		return true
 	}
-	c.write(payload, code) or { return false }
+	if !write_hub_frame(client, data, opcode) { queue.cancel(); return false }
+	return true
+}
+
+fn write_hub_frame(client &websocket.Client, data string, opcode string) bool {
+	mut c := unsafe { client }
+	if opcode == 'binary' {
+		c.write(base64.decode(data), .binary_frame) or { return false }
+	} else {
+		c.write_string(data) or { return false }
+	}
 	return true
 }
 

@@ -75,3 +75,18 @@ fn test_unregistered_future_queue_remains_available_to_first_registration() {
 	batch := hub.take_pending_batch('same') or { panic('expected queue claim') }
 	assert batch.messages.map(it.data) == ['future']
 }
+
+fn test_broadcast_snapshot_cannot_cross_registration_on_same_native_client() {
+	mut hub := &HubState{}
+	client := pending_target_client()
+	old := &DispatchConnState{ phase: .open }
+	pending_target_register(mut hub, client, old)
+	mut batch := &BroadcastBatch{
+		targets: [HubSendTarget{ id: 'same', client: client, registration: old }]
+		data: 'old'
+		opcode: 'text'
+	}
+	pending_target_register(mut hub, client, &DispatchConnState{})
+	assert batch.run(mut hub) == 0
+	assert 'same' !in hub.pending
+}

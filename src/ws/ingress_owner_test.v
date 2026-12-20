@@ -117,7 +117,8 @@ fn test_async_close_writes_requested_code_without_closing_original_socket() {
 	}
 	assert run.attach(original.sock.handle)
 	client := close_test_client(original)
-	spawn hub_close_client_owned(mut hub, mut run, client, 1008, 'policy')
+	lifecycle := &DispatchConnState{}
+	spawn hub_close_client_owned(lifecycle, mut run, client, 1008, 'policy')
 	hub.ingress.wait()
 	assert C.fcntl(original.sock.handle, C.F_GETFD, 0) >= 0
 	peer.set_read_timeout(time.second)
@@ -140,12 +141,13 @@ fn test_queued_close_task_is_joined_and_cancelled_before_it_can_write() {
 		peer.close() or {}
 	}
 	assert run.attach(original.sock.handle)
-	hub.send_mu.@lock()
+	lifecycle := &DispatchConnState{}
+	lifecycle.send_mu.@lock()
 	client := close_test_client(original)
-	spawn hub_close_client_owned(mut hub, mut run, client, 1008, 'late')
+	spawn hub_close_client_owned(lifecycle, mut run, client, 1008, 'late')
 	hub.ingress.request_stop()
 	assert hub.ingress.active() == 1
-	hub.send_mu.unlock()
+	lifecycle.send_mu.unlock()
 	hub.ingress.wait()
 	peer.set_read_timeout(time.second)
 	mut bytes := []u8{len: 64}
@@ -197,4 +199,107 @@ fn close_test_client(conn &net.TcpConn) &websocket.Client {
 	client.conn = conn
 	client.set_state(.open)
 	return client
+}
+
+fn test_busy_writer_does_not_block_another_registration() {
+	mut hub := &HubState{}
+	mut a, mut peer_a := ingress_pair()
+	mut b, mut peer_b := ingress_pair()
+	defer {
+		a.close() or {}
+		b.close() or {}
+		peer_a.close() or {}
+		peer_b.close() or {}
+	}
+	slow := &DispatchConnState{ phase: .open }
+	fast := &DispatchConnState{ phase: .open }
+	hub.register_conn('a', '', 'GET', '', '', '/', {}, {}, '', close_test_client(a), slow)
+	hub.register_conn('b', '', 'GET', '', '', '/', {}, {}, '', close_test_client(b), fast)
+	slow.send_mu.@lock()
+	job := spawn hub_send_to(mut hub, 'a', 'slow', 'text')
+	other := spawn hub_send_to(mut hub, 'b', 'fast', 'text')
+	peer_b.set_read_timeout(time.second)
+	mut buf := []u8{len: 32}
+	n := peer_b.read(mut buf) or { 0 }
+	slow.send_mu.unlock()
+	assert job.wait()
+	assert other.wait()
+	assert n > 0
+}
+
+fn test_broadcast_writes_fast_peer_while_another_waits_and_joins_helpers() {
+	mut hub := &HubState{}
+	mut a, mut peer_a := ingress_pair()
+	mut b, mut peer_b := ingress_pair()
+	defer {
+		a.close() or {}
+		b.close() or {}
+		peer_a.close() or {}
+		peer_b.close() or {}
+	}
+	slow := &DispatchConnState{ phase: .open }
+	fast := &DispatchConnState{ phase: .open }
+	hub.register_conn('a', '', 'GET', '', '', '/', {}, {}, '', close_test_client(a), slow)
+	hub.register_conn('b', '', 'GET', '', '', '/', {}, {}, '', close_test_client(b), fast)
+	assert hub.join('a', 'room')
+	assert hub.join('b', 'room')
+	mut queue := slow.writes
+	assert queue.enter(1)
+	job := spawn hub_broadcast(mut hub, 'room', 'notice', 'text', '')
+	peer_b.set_read_timeout(time.second)
+	mut buf := []u8{len: 32}
+	n := peer_b.read(mut buf) or { 0 }
+	queue.leave()
+	assert job.wait() == 2
+	assert n > 0
+	assert hub.broadcast_helpers.len == 0
+}
+
+fn test_blocked_hub_write_is_interrupted_and_other_peer_stays_open() {
+	mut hub := &HubState{}
+	hub.ingress.write_timeout = 80 * time.millisecond
+	mut run := hub.ingress.reserve() or { panic('reserve') }
+	mut slow, mut peer := ingress_pair()
+	mut fast, mut other := ingress_pair()
+	defer {
+		run.finish()
+		hub.ingress.wait()
+		slow.close() or {}
+		peer.close() or {}
+		fast.close() or {}
+		other.close() or {}
+	}
+	assert run.attach(slow.sock.handle)
+	life := &DispatchConnState{ phase: .open }
+	hub.register_owned_conn('slow', '', 'GET', '', '', '/', {}, {}, '', close_test_client(slow), life, run)
+	hub.register_conn('fast', '', 'GET', '', '', '/', {}, {}, '', close_test_client(fast), &DispatchConnState{phase: .open})
+	payload := 'x'.repeat(16 * 1024 * 1024)
+	job := spawn hub_send_to(mut hub, 'slow', payload, 'text')
+	sw := time.new_stopwatch()
+	for !run.stopped() && sw.elapsed() < 3 * time.second { time.sleep(time.millisecond) }
+	timed_out := run.stopped()
+	if !timed_out { run.request_stop() }
+	assert !job.wait()
+	assert timed_out
+	assert !hub_send_to(mut hub, 'slow', 'after', 'text')
+	assert hub_send_to(mut hub, 'fast', 'ok', 'text')
+	assert hub.ingress.writes.len == 0
+}
+
+fn test_finished_watch_cannot_interrupt_later_write_on_same_owner() {
+	mut owner := &IngressOwner{ write_timeout: 20 * time.millisecond }
+	mut run := owner.reserve() or { panic('reserve') }
+	target := &WriteTarget{ owner: owner, serving: run }
+	first := target.begin() or { panic('watch') }
+	assert target.finish(first)
+	owner.mu.@lock()
+	owner.write_timeout = time.second
+	owner.mu.unlock()
+	second := target.begin() or { panic('second watch') }
+	time.sleep(120 * time.millisecond)
+	assert !run.stopped()
+	assert target.finish(second)
+	run.finish()
+	owner.wait()
+	assert !owner.watching
 }

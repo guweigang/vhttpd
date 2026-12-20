@@ -14,7 +14,7 @@ module main
 //   L7  app.providers.codex.mu               — Codex runtime state
 //
 // Independent (no ordering constraint with above):
-//   app.websocket.state.send_mu             — WebSocket send serialization (short-lived, per-conn)
+//   ws.DispatchConnState.send_mu             — WebSocket send serialization (short-lived, per-conn)
 //   app.providers.feishu.card_bridge_send_mu — Feishu card bridge send serialization
 //   app.providers.feishu.http_test_mu        — Feishu HTTP test stub (test-only)
 //

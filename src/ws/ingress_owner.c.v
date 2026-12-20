@@ -26,6 +26,9 @@ mut:
 	closed bool
 	next   u64
 	runs   map[u64]&IngressRun
+	writes map[u64]ActiveWrite
+	watching bool
+	write_timeout time.Duration = 5 * time.second
 }
 
 @[heap]
@@ -122,7 +125,7 @@ pub fn (mut owner IngressOwner) request_stop() {
 pub fn (mut owner IngressOwner) wait() {
 	for {
 		owner.mu.@lock()
-		empty := owner.runs.len == 0
+		empty := owner.runs.len == 0 && !owner.watching
 		owner.mu.unlock()
 		if empty { return }
 		time.sleep(time.millisecond)

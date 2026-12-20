@@ -19,6 +19,10 @@ pub enum DispatchConnPhase {
 
 @[heap]
 pub struct DispatchConnState {
+	writes &SendQueue = &SendQueue{}
+mut:
+	// Normal writes and close frames share one writer per registration.
+	send_mu sync.Mutex
 pub mut:
 	phase                  DispatchConnPhase = .opening
 	close_notified         bool
@@ -74,6 +78,7 @@ pub fn (state &DispatchConnState) mark_closing() bool {
 	unsafe {
 		state.phase = .closing
 	}
+	state.cancel_writes()
 	return true
 }
 
@@ -87,6 +92,7 @@ pub fn (state &DispatchConnState) claim_socket_close(code int, reason string) bo
 		state.socket_close_requested = true
 		state.phase = .closing
 	}
+	state.cancel_writes()
 	return true
 }
 
@@ -109,6 +115,7 @@ pub fn (state &DispatchConnState) begin_worker_close() bool {
 	unsafe {
 		state.phase = .closing
 	}
+	state.cancel_writes()
 	return true
 }
 
@@ -125,6 +132,7 @@ pub fn (state &DispatchConnState) begin_peer_close() (bool, bool) {
 	unsafe {
 		state.phase = .closing
 	}
+	state.cancel_writes()
 	if worker_initiated {
 		return false, worker_initiated
 	}
@@ -140,6 +148,7 @@ pub fn (state &DispatchConnState) begin_cleanup() bool {
 	unsafe {
 		state.phase = .closed
 	}
+	state.cancel_writes()
 	return true
 }
 
@@ -180,6 +189,7 @@ pub:
 
 pub struct HubSendTarget {
 pub:
+	registration ?&DispatchConnState
 	id string
 pub mut:
 	client &websocket.Client @[required]
@@ -397,12 +407,12 @@ pub:
 // ── WebSocket Hub State ──
 
 pub struct HubState {
+	broadcast_helpers chan bool = chan bool{cap: 8}
 mut:
 	connection_sequence u64
 pub mut:
 	ingress                      &IngressOwner = &IngressOwner{}
 	mu                           sync.Mutex
-	send_mu                      sync.Mutex
 	upstream_mu                  sync.Mutex
 	conns                        map[string]HubConn
 	room_members                 map[string]map[string]bool

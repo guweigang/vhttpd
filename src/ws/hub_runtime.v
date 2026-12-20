@@ -392,6 +392,7 @@ fn hub_send_expected(mut hub HubState, conn_id string, expected ?&DispatchConnSt
 		return false
 	}
 	mut client_handle := ?&websocket.Client(none)
+	mut registration := ?&DispatchConnState(none)
 	mut queued := false
 	hub.mu.@lock()
 	if hub_conn := hub.conns[conn_id] {
@@ -419,6 +420,7 @@ fn hub_send_expected(mut hub HubState, conn_id string, expected ?&DispatchConnSt
 			return false
 		}
 		client_handle = hub_conn.client
+		registration = hub_conn.lifecycle
 	} else {
 		if !allow_future_open {
 			hub.mu.unlock()
@@ -438,7 +440,8 @@ fn hub_send_expected(mut hub HubState, conn_id string, expected ?&DispatchConnSt
 	// The owned send has already admitted against this registration and captured
 	// its native handle. Do not resolve the ID again in send_client: a later
 	// opening registration must never receive this accepted task's queued data.
-	return hub.send_client(if expected != none { '' } else { conn_id }, client, data, opcode)
+	lifecycle := registration or { return false }
+	return lifecycle.write_client(client, data, opcode)
 }
 
 pub fn hub_broadcast(mut hub HubState, room string, data string, opcode string, except_id string) int {
@@ -454,19 +457,15 @@ pub fn hub_broadcast(mut hub HubState, room string, data string, opcode string, 
 			}
 			if hub_conn := hub.conns[conn_id] {
 				if client := hub_conn.client {
-					targets << HubSendTarget{ id: conn_id, client: client }
+					targets << HubSendTarget{ id: conn_id, client: client, registration: hub_conn.lifecycle }
 				}
 			}
 		}
 	}
 	hub.mu.unlock()
-	mut delivered := 0
-	for target in targets {
-		if hub.send_client(target.id, target.client, data, opcode) {
-			delivered++
-		}
-	}
-	return delivered
+	if targets.len == 0 { return 0 }
+	mut batch := &BroadcastBatch{ targets: targets, data: data, opcode: opcode }
+	return batch.run(mut hub)
 }
 
 pub fn hub_dispatch_targets(mut hub HubState, room string, except_id string) []HubDispatchTarget {
@@ -569,6 +568,7 @@ pub fn hub_close_owned_target(mut hub HubState, conn_id string, lifecycle &Dispa
 
 fn hub_close_expected(mut hub HubState, conn_id string, expected ?&DispatchConnState, code int, reason string) {
 	if conn_id == '' { return }
+	mut owner := ?&DispatchConnState(none)
 	mut serving := ?&IngressRun(none)
 	mut outbound := ?&connection_runtime.Session(none)
 	mut client_handle := ?&websocket.Client(none)
@@ -584,6 +584,7 @@ fn hub_close_expected(mut hub HubState, conn_id string, expected ?&DispatchConnS
 			hub.mu.unlock()
 			return
 		}
+		owner = hub_conn.lifecycle
 		serving = hub_conn.serving
 		outbound = hub_conn.outbound
 		client_handle = hub_conn.close_writer
@@ -595,9 +596,10 @@ fn hub_close_expected(mut hub HubState, conn_id string, expected ?&DispatchConnS
 	hub.pending.delete(conn_id)
 	hub.mu.unlock()
 	client := client_handle or { return }
+	lifecycle := owner or { return }
 	if mut source := serving {
 		mut task := source.child() or { return }
-		spawn hub_close_client_owned(mut hub, mut task, client, code, reason)
+		spawn hub_close_client_owned(lifecycle, mut task, client, code, reason)
 		return
 	}
 	if mut session := outbound {
@@ -612,17 +614,20 @@ fn hub_close_expected(mut hub HubState, conn_id string, expected ?&DispatchConnS
 			task.finish()
 			return
 		}
-		spawn hub_close_client_owned(mut hub, mut task, client, code, reason)
+		spawn hub_close_client_owned(lifecycle, mut task, client, code, reason)
 	}
 }
 
-fn hub_close_client_owned(mut hub HubState, mut task IngressRun, client &websocket.Client, code int, reason string) {
+fn hub_close_client_owned(lifecycle &DispatchConnState, mut task IngressRun, client &websocket.Client, code int, reason string) {
 	defer {
 		task.request_stop()
 		task.finish()
 	}
-	hub.send_mu.@lock()
-	defer { hub.send_mu.unlock() }
+	lifecycle.send_mu.@lock()
+	defer { lifecycle.send_mu.unlock() }
+	target := &WriteTarget{ owner: task.owner, serving: &task }
+	id := target.begin() or { return }
+	defer { target.finish(id) }
 	task.write_client_close(client, code, reason)
 }
 
