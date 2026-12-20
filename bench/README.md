@@ -197,3 +197,35 @@ then verifies capacity returns after the first completes. Normal
 instances default to 256 MiB shared across their listeners. This budget
 tracks buffered proxy payloads through rendering. It excludes streaming,
 headers, allocator overhead, cached responses and downstream socket queues.
+
+## Mixed resident service soak on macOS
+
+Use Node.js 22.4+ with global WebSocket support, PHP with PDO SQLite, the
+installed PHP worker package, and the system `ps`, `pgrep` and `lsof` tools.
+The argument is the duration in seconds (default 120). Start from the repo root.
+
+```sh
+mkdir -p tmp
+VHTTPD_BIN=./vhttpd node bench/resident_soak.mjs 7200 >tmp/resident-soak.jsonl
+```
+
+The fixture binds ephemeral loopback ports. Each round overlaps one HTTP
+request to an async JS handler, one PHP Worker request that updates and reads
+an in-memory SQLite counter, and one checked WebSocket echo. The primary
+engine serves WebSocket upgrades. The client pauses 50 ms between rounds and
+reconnects every 256 echoes. This measures steady state and connection churn.
+Use a separate throughput benchmark for saturation.
+
+The first JSON line identifies the server PID. Every 30 seconds the client
+reports cumulative operation counts, server and worker RSS in KiB, file
+descriptors, threads, established TCP connections, and each lane's last
+sampled QuickJS heap in bytes and explicit GC count. The first sample at
+or after 60 seconds sets the resource baseline. Each process has a growth
+allowance of 128 MiB RSS, 32 descriptors and 16 threads. Unexpected worker
+replacement, lane failures or rebuilds, mismatched replies, and resource
+limit breaches fail the run. These limits catch large regressions. Compare
+the full sample series across repeated runs to investigate smaller trends.
+
+A successful run ends with `"phase":"passed"` after shutdown and worker
+cleanup. SIGINT or SIGTERM to the Node driver requests an orderly early
+stop and produces `"phase":"stopped"`. An incomplete series is not a pass.
