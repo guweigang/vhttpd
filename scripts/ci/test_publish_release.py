@@ -10,6 +10,7 @@ from unittest.mock import patch
 import zipfile
 
 import publish_release as release
+import release_notes
 
 
 class StableReleaseTests(unittest.TestCase):
@@ -88,6 +89,10 @@ class StableReleaseTests(unittest.TestCase):
                 release.prepare(self.download, self.root / str(index), self.env)
 
     def github_mock(self, calls, output, complete=True, existing=False):
+        renderer = patch.object(release_notes, 'render', return_value='## 本版改进\n\n' +
+                                '<!-- vhttpd-stable-ci sha=' + 'a' * 40 + ' -->\n')
+        renderer.start()
+        self.addCleanup(renderer.stop)
         draft = {'id': 123, 'tag_name': self.env['GITHUB_REF_NAME'], 'draft': True,
                  'target_commitish': 'a' * 40, 'body': '<!-- vhttpd-stable-ci sha=' + 'a' * 40 + ' -->'}
         def github(args):
@@ -102,10 +107,16 @@ class StableReleaseTests(unittest.TestCase):
                 payload = json.loads(Path(args[args.index('--input') + 1]).read_text())
                 assert payload['draft'] is True and payload['make_latest'] == 'false'
                 assert payload['tag_name'] == self.env['GITHUB_REF_NAME']
+                self.assertIn('## 本版改进', payload['body'])
                 data = draft
             elif args[0] == 'api' and args[1].endswith('/releases/123'):
                 assets = [{'name': p.name, 'size': p.stat().st_size} for p in output.iterdir()] if complete else []
                 data = dict(draft, assets=assets)
+            elif args[:2] == ['release', 'edit']:
+                notes = Path(args[args.index('--notes-file') + 1]).read_text()
+                self.assertIn('## 本版改进', notes)
+                self.assertIn(draft['body'], notes)
+                data = {}
             elif args[0] == 'api':
                 raise AssertionError('Draft must be read by ID, never by tag: ' + repr(args))
             else:
@@ -119,6 +130,25 @@ class StableReleaseTests(unittest.TestCase):
             release.publish(self.download, output, self.env, command=self.github_mock(calls, output, complete=False))
         self.assertTrue(any(a[:2] == ['release', 'upload'] for a in calls))
         self.assertFalse(any(a[:2] == ['release', 'edit'] for a in calls))
+
+    def test_release_listing_includes_older_pages(self):
+        def github(args):
+            self.assertIn('--paginate', args)
+            self.assertIn('--slurp', args)
+            return subprocess.CompletedProcess(args, 0, '[[{"tag_name":"v2.0.0"}],[{"tag_name":"v1.0.0"}]]', '')
+        self.assertEqual([r['tag_name'] for r in release.release_history('example/vhttpd', github)],
+                         ['v2.0.0', 'v1.0.0'])
+
+    def test_public_release_and_unrelated_draft_are_never_edited(self):
+        for draft in (True, False):
+            output = self.root / str(draft)
+            calls = []
+            existing = dict(tag_name=self.env['GITHUB_REF_NAME'], draft=draft,
+                            target_commitish=self.env['GITHUB_SHA'], body='handwritten notes')
+            with patch.object(release, 'release_history', return_value=[existing]), self.assertRaisesRegex(
+                    ValueError, 'Refusing to replace'):
+                release.publish(self.download, output, self.env, self.github_mock(calls, output))
+            self.assertFalse(any(a[0] == 'release' or '--method' in a for a in calls))
 
     def test_complete_verified_upload_is_published_after_tag_recheck(self):
         calls = []; output = self.root / 'publish'

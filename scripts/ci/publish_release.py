@@ -10,6 +10,8 @@ import sys
 import tarfile
 import zipfile
 
+import release_notes
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'desktop' / 'ci'))
 from macos_release import prepare as prepare_macos
@@ -130,6 +132,13 @@ def gh(args):
     return subprocess.run(['gh', *args], capture_output=True, text=True)
 
 
+def release_history(repo, command=gh):
+    result = command(['api', f'repos/{repo}/releases?per_page=100', '--paginate', '--slurp'])
+    if result.returncode:
+        raise RuntimeError(result.stderr)
+    return [item for page in json.loads(result.stdout) for item in page]
+
+
 def publish(download, output, env, command=gh):
     if env.get('GITHUB_EVENT_NAME') != 'push' or env.get('GITHUB_REF_TYPE') != 'tag':
         raise ValueError('Stable releases require a tag push')
@@ -158,26 +167,22 @@ def publish(download, output, env, command=gh):
     marker = f'<!-- vhttpd-stable-ci sha={sha} -->'
     notes = output.parent / 'release-notes.txt'
     title = ('vhttpd workbench ' if product == 'desktop' else 'vhttpd ') + version
-    notes.write_text(title + '\n\n三端运行包已通过 CI 构建、解压启动及配置发布/重启生效验收。\n'
-                     '下载对应平台附件，先阅读 INSTALL-zh.txt 并核对 SHA256SUMS。\n'
-                     'macOS 包未经 Apple 签名/公证，首次打开请按安装说明操作。\n\n' + marker + '\n')
-    def find_release():
-        # The by-tag REST endpoint hides drafts, including from Actions tokens.
-        pages = json.loads(checked(['api', f'repos/{repo}/releases?per_page=100', '--paginate', '--slurp']))
-        matches = [item for page in pages for item in page if item['tag_name'] == tag]
-        if len(matches) > 1:
-            raise ValueError('Multiple releases found for tag')
-        return matches[0] if matches else None
+
+    releases = release_history(repo, command)
+    matches = [item for item in releases if item['tag_name'] == tag]
+    if len(matches) > 1:
+        raise ValueError('Multiple releases found for tag')
 
     def owned_draft(data):
         if not data.get('draft') or data.get('target_commitish') != sha or marker not in (data.get('body') or ''):
             raise ValueError('Refusing to replace a public release or unrelated draft')
         return data
 
-    existing = find_release()
+    existing = matches[0] if matches else None
     if existing is not None:
         owned_draft(existing)
-    else:
+    notes.write_text(release_notes.render(env, releases), encoding='utf-8')
+    if existing is None:
         # Use the creation response: a just-created draft can be absent from
         # the releases listing even though creation succeeded.
         payload = output.parent / 'release-draft.json'
@@ -195,7 +200,7 @@ def publish(download, output, env, command=gh):
     if sizes != {p.name: p.stat().st_size for p in assets}:
         raise ValueError('Uploaded release assets are incomplete')
     verify_tag()
-    checked(['release', 'edit', tag, '--repo', repo, '--draft=false', '--prerelease=false',
+    checked(['release', 'edit', tag, '--repo', repo, '--notes-file', str(notes), '--draft=false', '--prerelease=false',
              '--latest=' + ('true' if product == 'runtime' else 'false')])
 
 
@@ -249,6 +254,9 @@ if __name__ == '__main__':
             with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
                 output.write(f'product={product}\nversion={version}\n')
         print(product, version)
+    elif sys.argv[1] == 'notes':
+        plan(os.environ)
+        print(release_notes.render(os.environ, release_history(os.environ['GITHUB_REPOSITORY'])), end='')
     elif sys.argv[1] == 'resume':
         resume(sys.argv[2], os.environ)
     elif sys.argv[1] == 'publish':
@@ -258,4 +266,4 @@ if __name__ == '__main__':
                 env[key.removeprefix('ACCEPTED_')] = env[key]
         publish(Path(sys.argv[2]), Path(sys.argv[3]), env)
     else:
-        raise ValueError('Expected plan or publish')
+        raise ValueError('Expected plan, notes, resume or publish')
