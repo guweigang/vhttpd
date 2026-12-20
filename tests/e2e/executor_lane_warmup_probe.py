@@ -91,7 +91,7 @@ port = {port}
 kind = "vjsx"
 entry = {quote(repo / 'examples/ws-min/app.mts')}
 runtime_profile = "node"
-thread_count = 1
+thread_count = 2
 websocket_dispatch = true
 [adapters.ws]
 kind = "http-handler"
@@ -148,10 +148,14 @@ egress = "adapter:ws"
                     if args.expect_timeout:
                         raise AssertionError('negative control did not reproduce warmup timeout')
                     completed = text.count('warmup request done lane=')
-                    if (completed < 2 or text.count('embedded gzip decode done') < 2 or
+                    # The named primary and its dispatch view share one executor.
+                    # Require two distinct lanes, each bootstrapped exactly once.
+                    if (completed != 2 or text.count('embedded gzip decode done') != 2 or
+                            not all(f'warmup request done lane=lane_{idx}\n' in text
+                                    for idx in range(2)) or
                             not all(any(pause['phase'] == phase for pause in pauses)
                                     for phase in range(1, completed + 1))):
-                        raise AssertionError('fixture did not exercise both executor bootstraps')
+                        raise AssertionError('expected one delayed bootstrap per lane')
                     print(f'PASS: {completed} executor lane warmups finish under scheduling delay')
                     print(json.dumps({'elapsed_seconds': round(time.monotonic() - start, 3),
                                       'pauses': len(pauses), 'warmups': completed,
