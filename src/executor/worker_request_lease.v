@@ -3,13 +3,15 @@ module executor
 import net.unix
 import sync
 
+fn discard_lease_finish(_path string) {}
+
 // A transferred connection and its accounting retain one origin and one finish.
 // Copies may discard an unclaimed outcome, but cannot close a taken connection.
 @[heap]
 pub struct WorkerRequestLease {
 pub:
 	socket_path string
-	finish_fn   fn (string) = fn (_ string) {}
+	finish_fn   fn (string) = discard_lease_finish
 	port        ?WorkerSocketFacade
 mut:
 	mu        sync.Mutex

@@ -13,10 +13,13 @@ import feishu
 
 struct FeishuCardBridgeRuntime {}
 
+// Anonymous field defaults can share a generated return type across modules.
+fn discard_bridge_binding_release(_ conversation_binding.Release) {}
+
 struct FeishuCardBridgeContext {
 mut:
 	state &feishu.FeishuState @[required]
-	release_binding fn (conversation_binding.Release) = fn (_ conversation_binding.Release) {}
+	release_binding fn (conversation_binding.Release) = discard_bridge_binding_release
 }
 
 fn FeishuCardBridgeRuntime.default_client_id() string {

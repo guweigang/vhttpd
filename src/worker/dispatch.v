@@ -6,13 +6,17 @@ import log
 
 pub struct DispatchRuntime {}
 
+fn missing_worker_connection() !WorkerBackendConnection {
+	return error('worker_request_host_missing')
+}
+
+fn discard_worker_socket(_path string) {}
+
 pub struct DispatchContext {
 pub:
 	host       ?BackendRequestHost
-	open_fn    fn () !WorkerBackendConnection = fn () !WorkerBackendConnection {
-		return error('worker_request_host_missing')
-	}
-	finish_fn  fn (string) = fn (_ string) {}
+	open_fn    fn () !WorkerBackendConnection = missing_worker_connection
+	finish_fn  fn (string) = discard_worker_socket
 	timeout_ms int
 }
 

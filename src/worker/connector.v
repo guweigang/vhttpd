@@ -17,15 +17,17 @@ mut:
 	emit(kind string, fields map[string]string)
 }
 
+fn missing_worker_socket() !string {
+	return error('worker_request_host_missing')
+}
+
 pub struct ConnectorContext {
 pub:
 	host             ?BackendRequestHost
-	select_socket_fn fn () !string                  = fn () !string {
-		return error('worker_request_host_missing')
-	}
+	select_socket_fn fn () !string                  = missing_worker_socket
 	connect_fn       fn (string) !&unix.StreamConn  = unix.connect_stream
-	release_fn       fn (string)                    = fn (_ string) {}
-	emit_fn          fn (string, map[string]string) = fn (_ string, _ map[string]string) {}
+	release_fn       fn (string)                    = discard_worker_socket
+	emit_fn          fn (string, map[string]string) = discard_lifecycle_event
 }
 
 pub fn (ctx ConnectorContext) select_socket() !string {
