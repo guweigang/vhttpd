@@ -189,6 +189,13 @@ fn test_queued_request_uses_new_slot_without_old_completion_releasing_it() {
 fn test_slot_retirement_waits_for_dial_fence_without_lock_inversion() {
 	root, mut state := slot_fixture('fence')
 	defer { slot_cleanup(mut state, root) }
+	second := root + '/second.sock'
+	state.worker_backend.sockets << second
+	state.worker_backend.managed_workers << transport.ManagedWorker{
+		id: 2
+		socket_path: second
+		proc: transport.ManagedWorker.launch_process('exec sleep 30', {}, '') or { panic(err) }
+	}
 	mut old := state.select_request_queued(LifecyclePort{}, 'php') or { panic(err) }
 	old.generation.mu.@lock()
 	mut released := false
@@ -200,10 +207,18 @@ fn test_slot_retirement_waits_for_dial_fence_without_lock_inversion() {
 	}()
 	deadline := time.now().add(time.second)
 	for {
-		if state.mu.try_lock() { state.mu.unlock() } else { break }
+		state.mu.@lock()
+		reserved := old.socket_path in state.replacing
+		state.mu.unlock()
+		if reserved { break }
 		assert time.now() < deadline
 		time.sleep(time.millisecond)
 	}
+	// The first slot is blocked on an old dial. Health checks, admission
+	// and completion on the other slot must still make progress.
+	mut healthy := state.select_request_queued(LifecyclePort{}, 'php') or { panic(err) }
+	assert healthy.socket_path == second
+	healthy.finish(LifecyclePort{})
 	select {
 		_ := <-done {
 			panic('restart skipped active dial fence')
@@ -275,4 +290,49 @@ fn test_concurrent_slot_finish_waits_until_accounting_has_completed() {
 	}
 	assert state.worker_backend.managed_workers[0].inflight_requests == 0
 	assert state.worker_backend.managed_workers[0].served_requests == 1
+}
+
+fn test_stop_waits_for_slot_replacement_and_retires_new_child() {
+	root, mut state := slot_fixture('join')
+	defer { slot_cleanup(mut state, root) }
+	mut old := state.select_request_queued(LifecyclePort{}, 'php') or { panic(err) }
+	old.generation.mu.@lock()
+	restart := spawn state.restart_slot(LifecyclePort{}, 0, 'test')
+	deadline := time.now().add(3 * time.second)
+	for {
+		state.mu.@lock()
+		reserved := old.socket_path in state.replacing
+		state.mu.unlock()
+		if reserved { break }
+		assert time.now() < deadline
+		time.sleep(time.millisecond)
+	}
+	stop := spawn state.stop_backend(executor.disabled_executor_lifecycle(), LifecyclePort{})
+	for !state.backend_retiring() {
+		assert time.now() < deadline
+		time.sleep(time.millisecond)
+	}
+	assert state.lease_idle_request() == none
+	old.generation.mu.unlock()
+	restart.wait()
+	stop.wait()
+	old.release(LifecyclePort{})
+	assert state.replacing.len == 0
+	assert state.worker_backend.managed_workers.len == 0
+}
+
+fn test_stale_drain_cannot_restart_a_resumed_busy_slot() ! {
+	root, mut state := slot_fixture('resume')
+	defer { slot_cleanup(mut state, root) }
+	before := slot_current_pid(state)
+	state.drain('php')
+	state.mu.@lock()
+	token := state.slot_generation_unlocked(state.worker_backend.sockets[0])
+	state.mu.unlock()
+	state.resume('php')
+	mut lease := state.select_request_queued(LifecyclePort{}, 'php')!
+	defer { lease.release(LifecyclePort{}) }
+	state.restart_slot_generation(LifecyclePort{}, 0, token, 'drain_complete')
+	assert slot_current_pid(state) == before
+	assert state.worker_backend.managed_workers[0].inflight_requests == 1
 }

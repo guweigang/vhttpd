@@ -50,9 +50,11 @@ fn (mut state WorkerState) complete_request(port LifecyclePort, socket_path stri
 		}
 	}
 	state.worker_backend.managed_workers[idx] = managed
+	state.return_idle_unlocked(idx)
+	wake := state.worker_backend.queue_waiting_requests > 0
 	should_restart := managed.draining && managed.inflight_requests == 0 && state.backend_admission_error_unlocked() == ''
 	state.mu.unlock()
-	if state.avail_ch.cap > 0 {
+	if wake && state.avail_ch.cap > 0 {
 		select {
 			state.avail_ch <- true {}
 			else {}

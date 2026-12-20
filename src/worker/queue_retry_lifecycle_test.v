@@ -239,3 +239,12 @@ fn test_transient_selection_failure_can_transfer_one_live_connection() {
 	ctx.release(selected)
 	assert probe.releases == 1
 }
+
+fn test_release_before_waiter_registration_does_not_lose_wakeup() {
+	mut state := retry_queue_busy(500, 1000)
+	assert state.request_released('queue-owned.sock')
+	assert state.avail_ch.len == 0
+	assert WorkerBackendQueue.try_enter_state(mut state)
+	assert state.avail_ch.len == 1
+	WorkerBackendQueue.leave_state(mut state)
+}

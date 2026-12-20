@@ -188,7 +188,7 @@ ManagedWorkerPool --> ManagedWorker : "管理生命周期"
 
 ### 故障转移与重试策略
 - 选择失败处理
-  - 当所有候选不可用时，选择器会发出 worker.select.failed 事件，附带每个候选的诊断信息（进程存活、draining、inflight、probe_error）。
+  - 每个池按队列满、排队超时和其他选择错误分别采样，每类每秒最多发出一次 worker.select.failed 事件。queue_json 包含池和队列快照，suppressed 表示同类上一次采样后合并的事件数。请求路径不主动探测 socket，diagnostics_json 保留为空数组。管理端就绪检查仍执行逐个探测。
 - 备用 Worker 选择
   - 通过轮询遍历 sockets，并结合空闲优先策略，自动切换到其他可用 Worker。
 - 连接重试

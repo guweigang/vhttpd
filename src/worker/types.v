@@ -60,6 +60,9 @@ pub mut:
 	stat_queue_rejected_total i64
 	stat_queue_timeouts_total i64
 mut:
+	failure_samples  [3]FailureSample
+	idle             IdleSlots
+	replacing        map[string]chan bool
 	slot_generations map[string]&SlotGeneration
 	backend_start    ?&BackendStart
 	backend_started  bool

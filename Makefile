@@ -202,6 +202,10 @@ endif
 
 test: $(TEST_TARGETS)
 
+.PHONY: bench-worker-scheduler
+bench-worker-scheduler: check-build-vjsx
+	$(V_ENV) v -cc $(V_CC) $(VJSX_FLAGS) $(V_MODULE_FLAGS) $(V_FLAGS) $(V_TEST_FLAGS) run $(ROOT)/bench/worker_scheduler.v
+
 test-e2e:
 	@bash $(ROOT)/tests/e2e/run.sh
 

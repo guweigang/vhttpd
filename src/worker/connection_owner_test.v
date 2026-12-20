@@ -1,7 +1,7 @@
 module worker
 
 import net.unix
-import net
+import connection_runtime
 import os
 import time
 import upstream.transport
@@ -24,9 +24,7 @@ fn connection_pair(label string) ConnectionPair {
 		listener.close() or {}
 		os.rm(path) or {}
 	}
-	client := unix.connect_stream(path) or { panic(err) }
-	// V's Unix timeout polling is enabled on nonblocking sockets.
-	net.set_blocking(client.sock.handle, false) or { panic(err) }
+	client := connection_runtime.dial_unix(path) or { panic(err) }
 	peer := listener.accept() or { panic(err) }
 	return ConnectionPair{ client: client, peer: peer }
 }

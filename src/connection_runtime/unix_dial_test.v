@@ -122,3 +122,51 @@ fn test_repeated_successful_unix_dials_release_handed_off_connections() {
 	for _ in 0 .. 16 { dial_exchange(dial_fixture_path(), false) }
 	assert dial_fd_count() == before
 }
+
+fn test_production_dial_times_out_before_delayed_reply() {
+	path := dial_fixture_path()
+	mut listener := listener_runtime.listen(path) or { panic(err) }
+	defer { listener.close() or {} }
+	mut conn := dial_unix(path) or { panic(err) }
+	defer { conn.close() or {} }
+	mut peer := listener.accept() or { panic(err) }
+	defer { peer.close() or {} }
+	conn.set_read_timeout(40 * time.millisecond)
+	// Bound the regression case even if recv blocks in the kernel.
+	job := spawn fn (mut remote unix.StreamConn) {
+		time.sleep(500 * time.millisecond)
+		remote.write_string('x') or {}
+	}(mut peer)
+	mut buf := []u8{len: 1}
+	sw := time.new_stopwatch()
+	n := conn.read(mut buf) or {
+		assert err.code() == net.err_timed_out.code()
+		-1
+	}
+	elapsed := sw.elapsed()
+	job.wait()
+	assert n == -1
+	assert elapsed >= 20 * time.millisecond && elapsed < 450 * time.millisecond
+}
+
+fn test_production_dial_write_timeout_with_stalled_reader() {
+	path := dial_fixture_path()
+	mut listener := listener_runtime.listen(path) or { panic(err) }
+	defer { listener.close() or {} }
+	mut conn := dial_unix(path) or { panic(err) }
+	defer { conn.close() or {} }
+	mut peer := listener.accept() or { panic(err) }
+	conn.set_write_timeout(40 * time.millisecond)
+	payload := []u8{len: 4 * 1024 * 1024}
+	job := spawn fn (mut remote unix.StreamConn) {
+		time.sleep(500 * time.millisecond)
+		remote.close() or {}
+	}(mut peer)
+	sw := time.new_stopwatch()
+	mut timed_out := false
+	conn.write(payload) or { timed_out = err.code() == net.err_timed_out.code() }
+	elapsed := sw.elapsed()
+	job.wait()
+	assert timed_out
+	assert elapsed >= 20 * time.millisecond && elapsed < 450 * time.millisecond
+}

@@ -32,12 +32,6 @@ fn (mut state WorkerState) slot_generation_unlocked(path string) &SlotGeneration
 	return generation
 }
 
-fn (mut state WorkerState) retire_slot_generation_unlocked(path string) {
-	mut old := state.slot_generation_unlocked(path)
-	old.retire()
-	state.slot_generations[path] = &SlotGeneration{ retired: true }
-}
-
 fn (mut state WorkerState) publish_slot_generation_unlocked(path string) {
 	// Replace, rather than reactivate, a retired identity.
 	state.slot_generations[path] = &SlotGeneration{}

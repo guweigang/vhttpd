@@ -35,7 +35,7 @@ pub struct ManagedWorkerPool {}
 pub fn ManagedWorker.wait_for_socket(socket_path string, timeout_ms int) ! {
 	deadline := time.now().add(time.millisecond * timeout_ms)
 	for time.now() < deadline {
-		mut conn := connection_runtime.dial_unix(socket_path) or {
+		mut conn := connection_runtime.dial_unix_timeout(socket_path, deadline - time.now()) or {
 			time.sleep(100 * time.millisecond)
 			continue
 		}
@@ -53,7 +53,7 @@ pub fn ManagedWorker.wait_for_process_socket(mut proc os.Process, socket_path st
 		if !process_runtime.managed_process_alive(mut proc) {
 			return error('worker exited before socket ready: ${socket_path}')
 		}
-		mut conn := connection_runtime.dial_unix(socket_path) or {
+		mut conn := connection_runtime.dial_unix_timeout(socket_path, deadline - time.now()) or {
 			time.sleep(100 * time.millisecond)
 			continue
 		}

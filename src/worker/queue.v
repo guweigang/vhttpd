@@ -1,7 +1,6 @@
 module worker
 
 import time
-import json2 as json
 
 struct WorkerBackendQueue {}
 
@@ -19,6 +18,14 @@ fn WorkerBackendQueue.try_enter_state(mut ws WorkerState) bool {
 		return false
 	}
 	ws.worker_backend.queue_waiting_requests++
+	// A completion between the failed selection and admission had no waiter
+	// to notify. Recheck the FIFO under that same accounting lock.
+	if ws.idle.count > 0 && ws.avail_ch.cap > 0 {
+		select {
+			ws.avail_ch <- true {}
+			else {}
+		}
+	}
 	return true
 }
 
@@ -64,26 +71,12 @@ pub fn (mut ws WorkerState) select_socket_queued(port LifecyclePort, kind string
 pub fn (mut ws WorkerState) select_request_queued(port LifecyclePort, kind string) !&RequestLease {
 	socket_path := ws.select_request_core(port, kind) or {
 		if err.msg() != 'all workers busy' {
-			port.emit('worker.select.failed', {
-				'kind':             kind
-				'error':            err.msg()
-				'diagnostics_json': json.encode(ws.selection_diagnostics(),
-					escape_unicode: true
-					time_as_unix:   true
-				)
-			})
+			ws.emit_selection_failure(port, kind, err.msg())
 			return error(err.msg())
 		}
 		if !WorkerBackendQueue.try_enter_state(mut ws) {
 			WorkerBackendQueueMetrics.note_rejected_state(mut ws)
-			port.emit('worker.select.failed', {
-				'kind':             kind
-				'error':            'worker queue full'
-				'diagnostics_json': json.encode(ws.selection_diagnostics(),
-					escape_unicode: true
-					time_as_unix:   true
-				)
-			})
+			ws.emit_selection_failure(port, kind, 'worker queue full')
 			return error('worker queue full')
 		}
 		WorkerBackendQueueMetrics.note_wait_state(mut ws)
@@ -100,13 +93,13 @@ pub fn (mut ws WorkerState) select_request_queued(port LifecyclePort, kind strin
 		} else {
 			10
 		}
-		deadline := time.now().add(time.millisecond * timeout_ms)
+		deadline := time.sys_mono_now() + i64(time.millisecond * timeout_ms)
 		mut success := false
 		mut last_lease := ?&RequestLease(none)
 		mut select_err := err
 		poll := time.millisecond * poll_ms
 		for {
-			remaining := deadline - time.now()
+			remaining := time.Duration(deadline - time.sys_mono_now())
 			if remaining <= 0 { break }
 			// Restart, backoff expiry and admission changes can occur without a completion.
 			wait := if poll < remaining { poll } else { remaining }
@@ -119,25 +112,18 @@ pub fn (mut ws WorkerState) select_request_queued(port LifecyclePort, kind strin
 			} else {
 				time.sleep(wait)
 			}
-			if time.now() >= deadline { break }
+			if time.sys_mono_now() >= deadline { break }
 			mut socket := ws.select_request_core(port, kind) or {
 				select_err = err
 				if err.msg() != 'all workers busy' {
-					port.emit('worker.select.failed', {
-						'kind':             kind
-						'error':            err.msg()
-						'diagnostics_json': json.encode(ws.selection_diagnostics(),
-							escape_unicode: true
-							time_as_unix:   true
-						)
-					})
+					ws.emit_selection_failure(port, kind, err.msg())
 					return err
 				}
 				continue
 			}
 			// Readiness/probing can outlast the queue deadline. Return any late
 			// lease to this same worker owner without counting it as served.
-			if time.now() >= deadline {
+			if time.sys_mono_now() >= deadline {
 				socket.release(port)
 				break
 			}
@@ -149,14 +135,7 @@ pub fn (mut ws WorkerState) select_request_queued(port LifecyclePort, kind strin
 			return last_lease or { return error('worker unavailable') }
 		}
 		WorkerBackendQueueMetrics.note_timeout_state(mut ws)
-		port.emit('worker.select.failed', {
-			'kind':             kind
-			'error':            'worker queue timeout: ' + select_err.msg()
-			'diagnostics_json': json.encode(ws.selection_diagnostics(),
-				escape_unicode: true
-				time_as_unix:   true
-			)
-		})
+		ws.emit_selection_failure(port, kind, 'worker queue timeout: ' + select_err.msg())
 		return error('worker queue timeout')
 	}
 	return socket_path

@@ -15,6 +15,7 @@ pub fn (mut state WorkerState) drain(kind string) DrainStatus {
 	defer {
 		state.mu.unlock()
 	}
+	state.idle = IdleSlots{}
 	mut draining_count := 0
 	mut inflight_requests := i64(0)
 	mut ready_count := 0
@@ -49,6 +50,7 @@ pub fn (mut state WorkerState) resume(kind string) DrainStatus {
 	defer {
 		state.mu.unlock()
 	}
+	state.idle = IdleSlots{}
 	mut inflight_requests := i64(0)
 	mut changed := false
 	for idx, managed in state.worker_backend.managed_workers {

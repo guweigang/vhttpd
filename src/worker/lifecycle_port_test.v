@@ -50,3 +50,24 @@ fn test_lifecycle_port_retains_legacy_callback_support() {
 	port.emit('worker.started', {})
 	assert <-events == 'worker.started'
 }
+
+fn test_failed_selection_samples_are_independent_and_keep_exact_counts() {
+	mut state := &WorkerState{ worker_backend: WorkerBackendRuntime{ sockets: ['busy'], autostart: true } }
+	mut probe := &LifecycleSinkProbe{}
+	port := LifecyclePort{ sink: executor.LifecycleEventSink(probe) }
+	for _ in 0 .. 100 {
+		WorkerBackendQueueMetrics.note_rejected_state(mut state)
+		state.emit_selection_failure(port, 'php', 'worker queue full')
+	}
+	assert probe.kinds == ['worker.select.failed']
+	assert probe.last_fields['diagnostics_json'] == '[]'
+	assert probe.last_fields['queue_json'].contains('queue_depth')
+	assert state.metrics().queue_rejected_total == 100
+	state.emit_selection_failure(port, 'php', 'worker queue timeout: all workers busy')
+	state.emit_selection_failure(port, 'php', 'worker_backend_stopping')
+	assert probe.kinds.len == 3
+	state.failure_samples[0].next_ns = 0
+	state.emit_selection_failure(port, 'php', 'worker queue full')
+	assert probe.last_fields['suppressed'] == '99'
+	assert probe.kinds.len == 4
+}

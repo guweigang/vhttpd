@@ -28,6 +28,7 @@ fn (mut state WorkerState) take_lifecycle_context_unlocked(port LifecyclePort) e
 		event_sink:                     port.sink
 	}
 	state.worker_backend.managed_workers = []transport.ManagedWorker{}
+	state.idle = IdleSlots{}
 	return ctx
 }
 
@@ -50,6 +51,7 @@ pub fn (mut state WorkerState) start_backend(lifecycle executor.LogicExecutorLif
 	}
 	run := &BackendStart{ lifecycle: lifecycle }
 	state.backend_start = run
+	state.join_replacements_unlocked()
 	mut ctx := state.take_lifecycle_context_unlocked(port)
 	state.mu.unlock()
 	lifecycle.start(mut ctx)
@@ -71,6 +73,7 @@ pub fn (mut state WorkerState) stop_backend(lifecycle executor.LogicExecutorLife
 	}
 	stop := &BackendStop{}
 	state.backend_stop = stop
+	state.join_replacements_unlocked()
 	for _, mut generation in state.slot_generations { generation.retire() }
 	start := state.backend_start
 	state.mu.unlock()
@@ -111,4 +114,15 @@ pub fn (state &WorkerState) backend_retiring() bool {
 	state.mu.@lock()
 	defer { state.mu.unlock() }
 	return state.backend_stop != none
+}
+
+// Admission is closed before entry, so no new reservation can appear.
+// Return with mu held, after every slot has returned its process handle.
+fn (mut state WorkerState) join_replacements_unlocked() {
+	for state.replacing.len > 0 {
+		pending := state.replacing.values()
+		state.mu.unlock()
+		for done in pending { _ := <-done }
+		state.mu.@lock()
+	}
 }
