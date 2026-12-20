@@ -19,6 +19,6 @@ fn (app &App) pipeline_dispatch_view() PipelineDispatchView {
 		plan:         app.plan
 		relay:        app.pipelines.relay
 		transformers: app.transformers
-		engines:      EngineRuntime{ primary: app.engines.primary, additional: app.engines.additional.clone() }
+		engines:      EngineRuntime{ primary_engine_id: app.engines.primary_engine_id, primary: app.engines.primary, additional: app.engines.additional.clone() }
 	}
 }

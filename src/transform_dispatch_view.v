@@ -12,7 +12,7 @@ fn (app &App) transform_dispatch_view() TransformDispatchView {
 	defer { app.mu.unlock() }
 	return TransformDispatchView{
 		transformers: app.transformers
-		engines:      EngineRuntime{ primary: app.engines.primary, additional: app.engines.additional.clone() }
+		engines:      EngineRuntime{ primary_engine_id: app.engines.primary_engine_id, primary: app.engines.primary, additional: app.engines.additional.clone() }
 	}
 }
 

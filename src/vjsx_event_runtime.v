@@ -83,7 +83,7 @@ fn (mut app App) vjsx_event_dispatch_executor(executor_name string) string {
 
 fn (engines &EngineRuntime) vjsx_event_dispatch_executor(executor_name string) string {
 	clean := executor_name.trim_space()
-	if clean != '' && clean in engines.additional {
+	if clean != '' && (clean == engines.primary_engine_id || clean in engines.additional) {
 		return clean
 	}
 	return 'vjsx'

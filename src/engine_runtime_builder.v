@@ -17,6 +17,7 @@ struct AdditionalEngineWorkersBuildResult {
 }
 
 struct AdditionalEngineBuildTarget {
+	distinct_named_engine bool
 	key           string
 	executor_name string
 	engine        runtime_plan.EnginePlan
@@ -24,7 +25,7 @@ struct AdditionalEngineBuildTarget {
 
 struct AdditionalEngineTargets {
 	plan runtime_plan.RuntimePlan
-	managed_tls_primary_id string
+	primary_engine_id string
 }
 
 fn build_engine_runtime_with_diagnostics_from_plan(cfg config.VhttpdConfig, executor_plan executor.LogicExecutorRuntimePlan, plan runtime_plan.RuntimePlan, listener_id string, routes []RuntimeRouteRule, build_cfg server_lifecycle.AppRuntimeBuildConfig) EngineRuntimeBuildResult {
@@ -34,7 +35,7 @@ fn build_engine_runtime_with_diagnostics_from_plan(cfg config.VhttpdConfig, exec
 		primary:worker_state_from_executor_plan(executor_plan, build_cfg,
 			build_cfg.worker_read_timeout_ms,build_cfg.worker_queue_capacity,build_cfg.worker_queue_timeout_ms)
 		additional:additional.workers
-		managed_tls_primary_id: managed_tls_primary_engine(plan, listener_id)
+		primary_engine_id: primary_engine_alias(plan, listener_id)
 	}
 	runtime.configure_application_logs(plan,listener_id)
 	return EngineRuntimeBuildResult{
@@ -48,7 +49,7 @@ fn build_additional_engine_workers_with_diagnostics_from_plan(cfg config.VhttpdC
 	mut diagnostics := []runtime_plan.PlanDiagnostic{}
 	targets := AdditionalEngineTargets{
 		plan: plan
-		managed_tls_primary_id: managed_tls_primary_engine(plan, listener_id)
+		primary_engine_id: primary_engine_alias(plan, listener_id)
 	}
 	mut engine_cfg := cfg
 	if plan.source.config_path != '' { engine_cfg.config_path = plan.source.config_path }
@@ -89,7 +90,8 @@ fn add_worker_for_target(cfg config.VhttpdConfig, executor_plan executor.LogicEx
 	if target.key == '' && target.executor_name == executor_plan.executor.kind() {
 		return
 	}
-	if target.key == target.executor_name && target.executor_name == executor_plan.executor.kind() {
+	if !target.distinct_named_engine && target.key == target.executor_name
+		&& target.executor_name == executor_plan.executor.kind() {
 		return
 	}
 	sub_plan := executor.LogicExecutorRuntimePlan.resolve_additional_engine_from_plan(cfg,
@@ -212,7 +214,7 @@ fn (targets AdditionalEngineTargets) unique(items []AdditionalEngineBuildTarget)
 }
 
 fn (targets AdditionalEngineTargets) from_engine(executor_name string, engine runtime_plan.EnginePlan) AdditionalEngineBuildTarget {
-	if engine.id != '' && engine.id == targets.managed_tls_primary_id {
+	if engine.id != '' && engine.id == targets.primary_engine_id {
 		return AdditionalEngineBuildTarget{}
 	}
 	key := if targets.plan.source.compatibility || engine.id == '' {
@@ -221,6 +223,7 @@ fn (targets AdditionalEngineTargets) from_engine(executor_name string, engine ru
 		engine.id
 	}
 	return AdditionalEngineBuildTarget{
+		distinct_named_engine: !targets.plan.source.compatibility && targets.primary_engine_id != '' && engine.id != ''
 		key:           key
 		executor_name: executor_name
 		engine:        engine
@@ -261,8 +264,14 @@ fn worker_state_from_executor_plan(plan executor.LogicExecutorRuntimePlan, build
 	}
 }
 
-fn managed_tls_primary_engine(plan runtime_plan.RuntimePlan, listener_id string) string {
+fn primary_engine_alias(plan runtime_plan.RuntimePlan, listener_id string) string {
 	primary := plan.listener_fallback_engine(listener_id) or { return '' }
+	// resolve_from_plan already constructed this listener's fallback engine.
+	// Starting it again under its v2 ID duplicates the lane pool or launches
+	// another managed process against the very same Unix socket.
+	if !plan.source.compatibility && primary.kind in ['php-worker', 'php_worker', 'php', 'vjsx'] {
+		return primary.id
+	}
 	for _, listener in plan.listeners {
 		if listener.tls.managed_by == primary.id { return primary.id }
 	}

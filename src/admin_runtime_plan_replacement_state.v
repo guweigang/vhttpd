@@ -208,7 +208,7 @@ fn (app &App) resolve_engine_worker_pool(engine_id string) !string {
 		return ''
 	}
 	primary_kind := app.engines.primary_kind()
-	if normalized == 'main' || normalized == 'primary' || normalized == primary_kind {
+	if normalized == 'main' || normalized == 'primary' || normalized == primary_kind || normalized == app.engines.primary_engine_id {
 		return ''
 	}
 	if normalized in app.engines.additional {

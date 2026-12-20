@@ -26,7 +26,7 @@ mut:
 struct EngineRuntime {
 mut:
 	startup_failed bool
-	managed_tls_primary_id string
+	primary_engine_id string
 	primary    &worker.WorkerState = &worker.WorkerState{}
 	additional map[string]&worker.WorkerState
 }

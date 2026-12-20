@@ -34,7 +34,7 @@ def exercise(server, web, admin, token, seconds):
     def lane():
         status, body = get(admin, "/admin/http/executors", token)
         assert status == 200, (status, body[:200])
-        loads = [item["load"] for item in json.loads(body)["instances"] if item["pool"] == "app"]
+        loads = [item["load"] for item in json.loads(body)["instances"] if "app" in item["engine_ids"]]
         lanes = [row for load in loads for row in load.get("vjsx_lanes", [])]
         assert len(lanes) == 1, loads
         return lanes[0]

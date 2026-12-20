@@ -124,7 +124,7 @@ fn (runtime &EngineRuntime) has_socket_workers() bool {
 fn (mut app App) engine_runtime_snapshot() EngineRuntime {
 	app.mu.@lock()
 	defer { app.mu.unlock() }
-	return EngineRuntime{ primary: app.engines.primary, additional: app.engines.additional.clone() }
+	return EngineRuntime{ primary_engine_id: app.engines.primary_engine_id, primary: app.engines.primary, additional: app.engines.additional.clone() }
 }
 
 fn (runtime &EngineRuntime) dispatch_host(mut facade executor.AppFacade) SessionDispatchHost {

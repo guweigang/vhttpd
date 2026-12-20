@@ -17,7 +17,7 @@ struct EngineLookup {
 }
 
 fn (runtime &EngineRuntime) lookup_engine(key string, mode EngineLookupMode) ?EngineLookup {
-	if key != '' && key == runtime.managed_tls_primary_id {
+	if key != '' && key == runtime.primary_engine_id {
 		return EngineLookup{ pool: key, state: runtime.primary, is_primary: true }
 	}
 	if mode == .dispatch_pool {

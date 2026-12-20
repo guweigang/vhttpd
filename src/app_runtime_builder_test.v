@@ -831,3 +831,71 @@ fn test_build_app_runtime_records_mcp_protocol_diagnostics() {
 		&& it.message.contains('surprise'))
 	assert app.protocols.runtime_plan_json.contains('"mcp_sampling_capability_policy_invalid"')
 }
+
+fn test_named_fallback_engine_has_one_owner_in_both_route_orders() ! {
+	root := os.real_path(os.join_path(os.dir(@FILE), '..'))
+	dir := os.join_path(os.temp_dir(), 'vh-alias-${os.getpid()}')
+	os.mkdir_all(dir)!
+	defer { os.rmdir_all(dir) or {} }
+	path := os.join_path(dir, 'vhttpd.toml')
+	for first in ['sql', 'js'] {
+		second := if first == 'sql' { 'js' } else { 'sql' }
+		os.write_file(path, '
+version=2
+[listeners.web]
+protocol="http"
+host="127.0.0.1"
+port=19991
+[engines.sql]
+kind="php-worker"
+entry="${root}/php/package/bin/vphp-worker"
+app="${root}/examples/mcp-app.php"
+socket="${dir}/test.sock"
+autostart=true
+[engines.js]
+kind="vjsx"
+entry="${root}/examples/vjsx/api-demo-handler.mts"
+[engines.vjsx]
+kind="vjsx"
+entry="${root}/examples/vjsx/api-demo-handler.mts"
+[adapters.vjsx]
+kind="http-handler"
+engine="engine:vjsx"
+[adapters.sql]
+kind="http-handler"
+engine="engine:sql"
+[adapters.js]
+kind="http-handler"
+engine="engine:js"
+[[pipelines]]
+id="${first}"
+ingress="listener:web"
+match.paths=["/${first}"]
+egress="adapter:${first}"
+[[pipelines]]
+id="${second}"
+ingress="listener:web"
+match.paths=["/${second}"]
+egress="adapter:${second}"
+[[pipelines]]
+id="other"
+ingress="listener:web"
+match.paths=["/other"]
+egress="adapter:vjsx"
+')!
+		plan := config.load_runtime_plan_file(path)!
+		cfg := config.default_vhttpd_config()
+		selection := executor.LogicExecutorRuntimePlan.resolve_from_plan([], cfg, plan, 'web')!
+		mut runtime := build_engine_runtime_with_diagnostics_from_plan(cfg, selection, plan,
+			'web', runtime_routes_from_plan(plan, 'web'), server_lifecycle.AppRuntimeBuildConfig{}).runtime
+		assert runtime.primary_engine_id == first
+		assert runtime.additional.len == 2
+		assert second in runtime.additional
+		assert 'vjsx' in runtime.additional
+		assert !runtime.lookup_engine('vjsx', .dispatch_pool)?.is_primary
+		assert runtime.lookup_engine(first, .dispatch_pool)?.is_primary
+		assert !runtime.lookup_engine(second, .dispatch_pool)?.is_primary
+		runtime.primary.logic_executor.close()
+		for _, mut state in runtime.additional { state.logic_executor.close() }
+	}
+}

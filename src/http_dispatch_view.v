@@ -20,7 +20,7 @@ fn (app &App) http_dispatch_view() HttpDispatchView {
 		plan:         app.plan
 		pipelines:    app.pipelines
 		transformers: app.transformers
-		engines:      EngineRuntime{ primary: app.engines.primary, additional: app.engines.additional.clone() }
+		engines:      EngineRuntime{ primary_engine_id: app.engines.primary_engine_id, primary: app.engines.primary, additional: app.engines.additional.clone() }
 		scheme:       app.lifecycle.data_plane_scheme
 	}
 }
