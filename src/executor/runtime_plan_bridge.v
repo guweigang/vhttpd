@@ -310,6 +310,30 @@ fn write_builtin_dns_modules(root string) ! {
 	}
 }
 
+fn acme_engine_timeouts(vjsx_cfg config.VjsxConfig, settings map[string]string) (int, int) {
+	execution_timeout_ms := if vjsx_cfg.execution_timeout_ms > 0 {
+		vjsx_cfg.execution_timeout_ms
+	} else {
+		30000
+	}
+	mut propagation_seconds := (settings['dns_propagation_timeout_seconds'] or { '120' }).int()
+	if propagation_seconds <= 0 {
+		propagation_seconds = 120
+	}
+	min_promise_timeout_ms := (propagation_seconds + 180) * 1000
+	default_promise_timeout_ms := if min_promise_timeout_ms > 300000 {
+		min_promise_timeout_ms
+	} else {
+		300000
+	}
+	promise_timeout_ms := if vjsx_cfg.promise_timeout_ms > 0 {
+		vjsx_cfg.promise_timeout_ms
+	} else {
+		default_promise_timeout_ms
+	}
+	return execution_timeout_ms, promise_timeout_ms
+}
+
 fn resolve_builtin_acme(input config.VhttpdConfig, engine runtime_plan.EnginePlan) !LogicExecutorRuntimePlan {
 	if engine.kind != 'vjsx' { return error('builtin:acme requires a vjsx engine') }
 	mut cfg := input
@@ -323,6 +347,8 @@ fn resolve_builtin_acme(input config.VhttpdConfig, engine runtime_plan.EnginePla
 	cfg.vjsx.signature_include = []
 	cfg.vjsx.signature_exclude = []
 	cfg.vjsx.runtime_profile = 'node'
+	cfg.vjsx.execution_timeout_ms, cfg.vjsx.promise_timeout_ms = acme_engine_timeouts(cfg.vjsx,
+		engine.options.strings)
 	// HTTP-01 needs a second lane to answer challenges during issuance.
 	if engine.options.strings['challenge'] != 'dns-01' && cfg.vjsx.thread_count < 2 {
 		cfg.vjsx.thread_count = 2

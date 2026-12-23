@@ -151,3 +151,24 @@ fn test_runtime_plan_websocket_concurrency_policy_projects_to_executor_config() 
 	assert projected.websocket_actor.sources[1].class_name == 'conn'
 	assert projected.websocket_actor.sources[2].typ == 'app'
 }
+
+fn test_acme_engine_timeouts_provide_sufficient_default_budgets() {
+	exec_default, promise_default := acme_engine_timeouts(config.VjsxConfig{}, {})
+	assert exec_default == 30000
+	assert promise_default == 300000
+
+	exec_long, promise_long := acme_engine_timeouts(config.VjsxConfig{}, {
+		'dns_propagation_timeout_seconds': '660'
+	})
+	assert exec_long == 30000
+	assert promise_long == 840000
+
+	exec_custom, promise_custom := acme_engine_timeouts(config.VjsxConfig{
+		execution_timeout_ms: 45000
+		promise_timeout_ms:   900000
+	}, {
+		'dns_propagation_timeout_seconds': '660'
+	})
+	assert exec_custom == 45000
+	assert promise_custom == 900000
+}
