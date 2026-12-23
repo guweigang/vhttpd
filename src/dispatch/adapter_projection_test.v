@@ -95,6 +95,8 @@ fn test_terminal_adapter_from_fixed_response_welcome_preset_and_content_type() {
 	assert outcome.status == 200
 	assert outcome.headers['content-type'] == 'text/html; charset=utf-8'
 	assert outcome.body.contains('Welcome to vhttpd!')
+	assert outcome.body.contains('https://vhttpd.dev')
+	assert !outcome.body.contains('github.com')
 
 	custom_adapter := runtime_plan.AdapterPlan{
 		id:      'html'
