@@ -33,6 +33,7 @@ pub mut:
 	transport string
 	host      string
 	port      int
+	http_workers int @[toml: 'http_workers']
 	tls       V2TlsSpec
 }
 

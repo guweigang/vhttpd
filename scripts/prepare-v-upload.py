@@ -13,13 +13,15 @@ if compiler is None:
 source = pathlib.Path(compiler).resolve().parent / "vlib"
 if not source.is_dir():
     raise SystemExit(f"V library not found: {source}")
-patch = root / "scripts" / "patches" / "v-upload.patch"
+patches = [root / "scripts" / "patches" / name for name in ("v-upload.patch", "v-http-workers.patch")]
 files = sorted(
     p for module in ("net/http", "fasthttp", "veb")
     for p in (source / module).glob("*")
     if p.is_file() and "_test." not in p.name
 )
-digest = hashlib.sha256(patch.read_bytes())
+digest = hashlib.sha256()
+for patch in patches:
+    digest.update(patch.read_bytes())
 for file in files:
     digest.update(str(file.relative_to(source)).encode())
     digest.update(file.read_bytes())
@@ -33,7 +35,8 @@ if not overlay.is_dir():
             target = directory / file.relative_to(source)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, target)
-        subprocess.run(["git", "apply", "--unsafe-paths", str(patch)], cwd=directory, check=True)
+        for patch in patches:
+            subprocess.run(["git", "apply", "--unsafe-paths", str(patch)], cwd=directory, check=True)
         try:
             directory.rename(overlay)
         except OSError:

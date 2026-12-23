@@ -1,0 +1,241 @@
+--- a/fasthttp/fasthttp.v
++++ b/fasthttp/fasthttp.v
+@@ -246,6 +246,7 @@
+ 	// interface. See resolve_bind_addr for the resolution rules.
+ 	host                    string
+ 	port                    int = 3000
++	workers                 int // Zero uses the platform default.
+ 	max_request_buffer_size int = 8192
+ 	// max_request_body_size independently bounds buffered request payload bytes.
+ 	// Set it to 0 only for trusted deployments that intentionally allow unlimited
+--- a/fasthttp/fasthttp_linux.v
++++ b/fasthttp/fasthttp_linux.v
+@@ -44,9 +44,9 @@
+ 	timeout_in_seconds      int = 30
+ 	user_data               voidptr
+ mut:
+-	listen_fds      []int                          = []int{len: max_thread_pool_size, cap: max_thread_pool_size, init: -1}
+-	epoll_fds       []int                          = []int{len: max_thread_pool_size, cap: max_thread_pool_size, init: -1}
+-	threads         []thread                       = []thread{len: max_thread_pool_size, cap: max_thread_pool_size}
++	listen_fds      []int                          
++	epoll_fds       []int                          
++	threads         []thread                       
+ 	request_handler fn (HttpRequest) !HttpResponse = unsafe { nil }
+ 	append_handler  AppendHandler                  = unsafe { nil }
+ 	make_state      fn () voidptr                  = unsafe { nil }
+@@ -72,7 +72,11 @@
+ 	if has_handler && has_append {
+ 		return error('set only one of `handler` or `append_handler`, not both')
+ 	}
++	workers := if config.workers > 0 { config.workers } else { max_thread_pool_size }
+ 	mut server := &Server{
++		listen_fds: []int{len: workers, init: -1}
++		epoll_fds: []int{len: workers, init: -1}
++		threads: []thread{len: workers}
+ 		family:                  config.family
+ 		host:                    config.host
+ 		port:                    config.port
+@@ -1117,7 +1121,7 @@
+ }
+ 
+ fn (mut server Server) stop_accepting() {
+-	for i := 0; i < max_thread_pool_size; i++ {
++	for i := 0; i < server.threads.len; i++ {
+ 		if server.listen_fds[i] < 0 {
+ 			continue
+ 		}
+@@ -1133,7 +1137,7 @@
+ // failed before spawning its workers.
+ fn (mut server Server) close_setup_fds() {
+ 	server.stop_accepting()
+-	for i := 0; i < max_thread_pool_size; i++ {
++	for i := 0; i < server.threads.len; i++ {
+ 		if server.epoll_fds[i] >= 0 {
+ 			close_socket(server.epoll_fds[i])
+ 			server.epoll_fds[i] = -1
+@@ -1154,7 +1158,7 @@
+ 	addr := resolve_bind_addr(server.host, server.family, server.port)!
+ 	// Set up every listener before spawning any worker, so that a failure leaves no
+ 	// worker behind and the server can be marked live before the first one serves.
+-	for i := 0; i < max_thread_pool_size; i++ {
++	for i := 0; i < server.threads.len; i++ {
+ 		server.listen_fds[i] = create_server_socket(addr) or {
+ 			server.close_setup_fds()
+ 			return err
+@@ -1175,14 +1179,14 @@
+ 	}
+ 
+ 	server.mark_starting()
+-	for i := 0; i < max_thread_pool_size; i++ {
++	for i := 0; i < server.threads.len; i++ {
+ 		server.threads[i] = spawn process_events(server, server.epoll_fds[i], server.listen_fds[i])
+ 	}
+ 
+ 	server.mark_running()
+ 	println('listening on http://${listen_host_display(server.host, server.family)}:${server.port}/')
+ 	// Main thread waits for workers; accepts are handled in worker epoll loops
+-	for i in 0 .. max_thread_pool_size {
++	for i in 0 .. server.threads.len {
+ 		server.threads[i].wait()
+ 		if server.epoll_fds[i] >= 0 {
+ 			close_socket(server.epoll_fds[i])
+--- a/fasthttp/fasthttp_bsd.c.v
++++ b/fasthttp/fasthttp_bsd.c.v
+@@ -237,8 +237,8 @@
+ 	stopped                 &stdatomic.AtomicVal[bool]     = stdatomic.new_atomic(true)
+ 	active_requests         &stdatomic.AtomicVal[int]      = stdatomic.new_atomic(0)
+ mut:
+-	poll_fds []int    = []int{len: bsd_thread_pool_size, cap: bsd_thread_pool_size, init: -1}
+-	threads  []thread = []thread{len: bsd_thread_pool_size, cap: bsd_thread_pool_size}
++	poll_fds []int    
++	threads  []thread 
+ }
+ 
+ // new_server creates and initializes a new Server instance.
+@@ -257,7 +257,10 @@
+ 	if has_handler && has_append {
+ 		return error('set only one of `handler` or `append_handler`, not both')
+ 	}
++	workers := if config.workers > 0 { config.workers } else { bsd_thread_pool_size }
+ 	mut server := &Server{
++		poll_fds: []int{len: workers, init: -1}
++		threads: []thread{len: workers}
+ 		family:                  config.family
+ 		host:                    config.host
+ 		port:                    config.port
+@@ -767,7 +770,7 @@
+ }
+ 
+ fn (mut s Server) stop_accepting() {
+-	for i := 0; i < bsd_thread_pool_size; i++ {
++	for i := 0; i < s.threads.len; i++ {
+ 		if s.poll_fds[i] >= 0 && s.socket_fd >= 0 {
+ 			delete_event(s.poll_fds[i], u64(s.socket_fd), i16(C.EVFILT_READ), unsafe { nil })
+ 		}
+@@ -779,7 +782,7 @@
+ }
+ 
+ fn (mut s Server) close_pollers() {
+-	for i := 0; i < bsd_thread_pool_size; i++ {
++	for i := 0; i < s.threads.len; i++ {
+ 		if s.poll_fds[i] >= 0 {
+ 			C.close(s.poll_fds[i])
+ 			s.poll_fds[i] = -1
+@@ -932,7 +935,7 @@
+ 	C.signal(C.SIGPIPE, C.SIG_IGN)
+ 
+ 	s.socket_fd = create_server_socket(s)!
+-	for i := 0; i < bsd_thread_pool_size; i++ {
++	for i := 0; i < s.threads.len; i++ {
+ 		s.poll_fds[i] = C.kqueue()
+ 		if s.poll_fds[i] < 0 {
+ 			C.perror(c'kqueue')
+@@ -953,14 +956,14 @@
+ 
+ 	s.poll_fd = s.poll_fds[0]
+ 	s.mark_starting()
+-	for i := 0; i < bsd_thread_pool_size; i++ {
++	for i := 0; i < s.threads.len; i++ {
+ 		s.threads[i] = spawn process_events(s, s.poll_fds[i], s.socket_fd)
+ 	}
+ 
+ 	s.mark_running()
+ 	println('listening on http://${listen_host_display(s.host, s.family)}:${s.port}/')
+ 
+-	for i in 0 .. bsd_thread_pool_size {
++	for i in 0 .. s.threads.len {
+ 		s.threads[i].wait()
+ 	}
+ 	s.close_pollers()
+--- a/fasthttp/fasthttp_windows.v
++++ b/fasthttp/fasthttp_windows.v
+@@ -8,7 +8,6 @@
+ 
+ const iocp_wait_timeout_ms = 100
+ const iocp_read_buf_size = 8192
+-const iocp_thread_count = max_thread_pool_size + 1
+ const iocp_transmit_file_max_chunk_size = i64(2_147_483_646)
+ const status_408_response = 'HTTP/1.1 408 Request Timeout\r\nContent-Type: text/plain\r\nContent-Length: 19\r\nConnection: close\r\n\r\n408 Request Timeout'.bytes()
+ 
+@@ -74,7 +73,7 @@
+ mut:
+ 	listen_fd       C.SOCKET = iocp_invalid_socket
+ 	iocp            voidptr
+-	threads         []thread                       = []thread{len: iocp_thread_count, cap: iocp_thread_count}
++	threads         []thread                       
+ 	registry        &IocpConnRegistry              = &IocpConnRegistry{}
+ 	request_handler fn (HttpRequest) !HttpResponse = unsafe { nil }
+ 	append_handler  AppendHandler                  = unsafe { nil }
+@@ -101,7 +100,9 @@
+ 	if has_handler && has_append {
+ 		return error('set only one of `handler` or `append_handler`, not both')
+ 	}
++	workers := if config.workers > 0 { config.workers } else { max_thread_pool_size }
+ 	mut server := &Server{
++		threads: []thread{len: workers + 1}
+ 		family:                  config.family
+ 		host:                    config.host
+ 		port:                    config.port
+@@ -845,7 +846,7 @@
+ 		server.listen_fd = iocp_invalid_socket
+ 	}
+ 	if server.iocp != unsafe { nil } {
+-		for _ in 0 .. max_thread_pool_size {
++		for _ in 0 .. (server.threads.len - 1) {
+ 			C.PostQueuedCompletionStatus(server.iocp, 0, 0, &C.OVERLAPPED(unsafe { nil }))
+ 		}
+ 	}
+@@ -854,7 +855,7 @@
+ // run starts the server and begins listening for incoming connections.
+ pub fn (mut server Server) run() ! {
+ 	server.listen_fd = create_server_socket(server)!
+-	server.iocp = C.CreateIoCompletionPort(C.INVALID_HANDLE_VALUE, unsafe { nil }, 0, C.DWORD(max_thread_pool_size))
++	server.iocp = C.CreateIoCompletionPort(C.INVALID_HANDLE_VALUE, unsafe { nil }, 0, C.DWORD(server.threads.len - 1))
+ 	if server.iocp == unsafe { nil } {
+ 		close_socket(server.listen_fd)
+ 		server.listen_fd = iocp_invalid_socket
+@@ -865,12 +866,12 @@
+ 	for i := 0; i < max_thread_pool_size; i++ {
+ 		server.threads[i] = spawn process_iocp_events(server)
+ 	}
+-	server.threads[max_thread_pool_size] = spawn accept_loop(server)
++	server.threads[server.threads.len - 1] = spawn accept_loop(server)
+ 
+ 	server.mark_running()
+ 	println('listening on http://${listen_host_display(server.host, server.family)}:${server.port}/')
+ 
+-	for i in 0 .. max_thread_pool_size + 1 {
++	for i in 0 .. server.threads.len {
+ 		server.threads[i].wait()
+ 	}
+ 	if server.iocp != unsafe { nil } {
+--- a/veb/ssl_d_use_openssl.v
++++ b/veb/ssl_d_use_openssl.v
+@@ -13,6 +13,7 @@
+ 	host                      string
+ 	port                      int  = default_port
+ 	nr_workers                int  = 1
++	http_workers              int
+ 	show_startup_message      bool = true
+ 	timeout_in_seconds        int  = 30
+ 	max_request_buffer_size   int  = 8192
+--- a/veb/ssl_notd_use_openssl.v
++++ b/veb/ssl_notd_use_openssl.v
+@@ -12,6 +12,7 @@
+ 	host                      string
+ 	port                      int  = default_port
+ 	nr_workers                int  = 1
++	http_workers              int
+ 	show_startup_message      bool = true
+ 	timeout_in_seconds        int  = 30
+ 	max_request_buffer_size   int  = 8192
+--- a/veb/veb_fasthttp.v
++++ b/veb/veb_fasthttp.v
+@@ -146,6 +146,7 @@
+ 		family:                  params.family
+ 		host:                    params.host
+ 		port:                    params.port
++		workers:                 params.http_workers
+ 		stream_check:            check_upload[A]
+ 		append_handler:          parallel_append_handler[A, X]
+ 		make_state:              make_response_writer_state[A]

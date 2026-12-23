@@ -59,6 +59,7 @@ pub:
 	transport string
 	host      string
 	port      int
+	http_workers int
 	tls       TlsPlan
 }
 

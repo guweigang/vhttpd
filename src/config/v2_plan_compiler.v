@@ -15,6 +15,11 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 	mut listeners := map[string]runtime_plan.ListenerPlan{}
 	mut internal_count := 0
 	for id, spec in cfg.listeners {
+		if spec.http_workers < 0 || spec.http_workers > 32
+			|| (spec.http_workers > 0 && (spec.protocol != 'http' || spec.transport != 'tcp'
+			|| spec.tls != V2TlsSpec{})) {
+			return error('invalid_http_workers:' + id)
+		}
 		if spec.transport == 'internal' {
 			internal_count++
 			if spec.protocol != 'http' || spec.host != '' || spec.port != 0
@@ -42,6 +47,7 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 			transport: spec.transport
 			host:      spec.host
 			port:      spec.port
+			http_workers: spec.http_workers
 			tls:       compile_v2_tls_plan(spec.tls)
 		}
 	}

@@ -694,7 +694,12 @@ fn validate_listener_specs(root map[string]toml.Any) ! {
 		for id, spec_any in value {
 			if spec_any is map[string]toml.Any {
 				validate_keys(spec_any, 'listeners.${id}', ['protocol', 'transport', 'host', 'port',
-					'tls'])!
+					'tls', 'http_workers'])!
+				if workers := spec_any['http_workers'] {
+					if workers !is i64 || workers.i64() < 0 || workers.i64() > 32 {
+						return error('invalid_http_workers:' + id)
+					}
+				}
 				if transport := spec_any['transport'] {
 					if transport.string() == 'internal' && ('host' in spec_any || 'port' in spec_any
 						|| 'tls' in spec_any) {

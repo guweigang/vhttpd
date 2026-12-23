@@ -15,6 +15,7 @@ protocol = "http"
 transport = "tcp"
 host = "127.0.0.1"
 port = 18080
+http_workers = 8
 
 [engines.vjsx]
 kind = "vjsx"
@@ -44,6 +45,15 @@ egress = "adapter:app"
 	assert !plan.source.compatibility
 	assert plan.source.config_path == os.abs_path(config_file)
 	assert plan.listeners['web'].port == 18080
+	assert plan.listeners['web'].http_workers == 8
+	text := os.read_file(config_file) or { panic(err) }
+	for invalid in ['"8"', '-1', '33', '4294967304'] {
+		if _ := load_runtime_plan_text(text.replace('http_workers = 8', 'http_workers = ' + invalid), config_file) {
+			assert false
+		} else {
+			assert err.msg() == 'invalid_http_workers:web'
+		}
+	}
 	limits := plan.engines['vjsx'].options.ints
 	assert limits['execution_timeout_ms'] == 350
 	assert limits['promise_timeout_ms'] == 910

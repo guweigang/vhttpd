@@ -148,6 +148,7 @@ fn serve_server_runtime(mut app App, runtime_cfg server_lifecycle.ServerRuntimeC
 			port:                 runtime_cfg.port
 			family:               if runtime_cfg.host.contains(':') { .ip6 } else { .ip }
 			nr_workers:           runtime.nr_jobs()
+			http_workers:         runtime_cfg.plan.listeners[runtime_cfg.plan_listener_id].http_workers
 			show_startup_message: false
 		) or { report_server_runtime_failure(mut app, err.msg()) }
 	})
