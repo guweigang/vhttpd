@@ -9,6 +9,13 @@ $if enable_db ? {
 $if enable_db ? {
 	fn (mut app App) db_runtime_dispatch(req dbx.Request) dbx.Response {
 		driver := app.db_runtime_driver()
+		if req.mode in ['db_scoped_read', 'db_scoped_write'] {
+			app.mu.@lock()
+			settings := app.transport.db.settings()
+			mut pools := app.transport.db.scoped_pools
+			app.mu.unlock()
+			return pools.run(req, settings) or { dbx.Response.error(driver, err.msg()) }
+		}
 		if req.mode != 'db' {
 			return dbx.Response.error(driver, 'invalid_mode')
 		}

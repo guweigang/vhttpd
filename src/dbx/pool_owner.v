@@ -62,6 +62,21 @@ pub fn (mut owner PoolOwner) request_stop() {
 	owner.mu.unlock()
 }
 
+// Stops admission before a connection of unknown transaction state is returned.
+fn (mut owner PoolOwner) quarantine(origin PoolOrigin) bool {
+	owner.mu.@lock()
+	defer { owner.mu.unlock() }
+	if owner.stopping || owner.generation != origin.generation { return false }
+	owner.stopping = true
+	return true
+}
+
+fn (mut owner PoolOwner) unavailable() bool {
+	owner.mu.@lock()
+	defer { owner.mu.unlock() }
+	return owner.stopping
+}
+
 // Listener generation ownership ensures reopen follows the old run's cleanup.
 // A cancelled startup with no resources also permits a fresh generation.
 pub fn (mut owner PoolOwner) reopen() bool {

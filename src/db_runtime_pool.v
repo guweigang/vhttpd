@@ -97,7 +97,9 @@ $if enable_db ? {
 	fn (mut app App) db_runtime_close_pool() {
 		app.mu.@lock()
 		mut owner := app.transport.db.pool_owner
+		mut scoped := app.transport.db.scoped_pools
 		app.mu.unlock()
+		scoped.close()
 		owner.close()
 	}
 }

@@ -34,6 +34,8 @@ pub:
 
 pub struct DbRuntimeSettings {
 pub:
+	scoped_reads bool
+	scoped_writes bool
 	enabled      bool
 	socket       string
 	driver       string

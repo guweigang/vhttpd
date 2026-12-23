@@ -157,6 +157,14 @@ $if enable_db ? {
 		conn.rollback()!
 	}
 
+	fn (mut lease ConnectionLease) query_extended(query string, params []string) !QueryResult {
+		lease.mu.@lock()
+		defer { lease.mu.unlock() }
+		mut conn := lease.connection or { return error('db_lease_released') }
+		defer { lease.connection = conn }
+		return conn.query_protocol(query, params, true)!
+	}
+
 	pub fn (mut lease ConnectionLease) query(query string, params []string) !QueryResult {
 		lease.mu.@lock()
 		defer { lease.mu.unlock() }
@@ -213,6 +221,18 @@ fn close_origin_connection(origin ?PoolOrigin, mut conn SessionHandle) {
 		source.resource.factory.close_connection_fn(mut conn)
 	} else {
 		$if enable_db ? { conn.close() or {} }
+	}
+}
+
+fn (mut lease ConnectionLease) quarantine() {
+	mut conn := lease.retire() or { return }
+	if origin := lease.pool_origin {
+		mut owner := origin.owner
+		close_owner := owner.quarantine(origin)
+		lease.close_connection(mut conn)
+		if close_owner { spawn owner.close() }
+	} else {
+		lease.close_connection(mut conn)
 	}
 }
 

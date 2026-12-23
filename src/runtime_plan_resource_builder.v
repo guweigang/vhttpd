@@ -23,6 +23,8 @@ fn db_runtime_settings_from_plan(plan runtime_plan.RuntimePlan, listener_id stri
 fn db_runtime_settings_from_resource(resource runtime_plan.ResourcePlan) provider.DbRuntimeSettings {
 	driver := provider.normalize_db_driver(resource.kind)
 	return provider.DbRuntimeSettings{
+		scoped_reads: resource.options.strings['scoped_reads'] == 'true'
+		scoped_writes: resource.options.strings['scoped_writes'] == 'true'
 		enabled:      true
 		socket:       if resource.options.strings['socket'] != '' {
 			resource.options.strings['socket']

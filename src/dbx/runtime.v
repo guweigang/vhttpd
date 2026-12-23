@@ -74,6 +74,9 @@ pub:
 
 pub struct Runtime {
 pub mut:
+	scoped_reads bool
+	scoped_writes bool
+	scoped_pools &ScopedTransactions = &ScopedTransactions{}
 	enabled             bool
 	socket              string
 	driver              string
@@ -148,10 +151,15 @@ pub fn (rt Runtime) driver_name() string {
 
 pub struct Request {
 pub:
+	database string
+	database_oid string
+	commit_message string
+	branch string
 	mode          string
 	op            string
 	pool          string
 	version       int
+	timing        bool
 	timeout_ms    int    @[json: 'timeout_ms']
 	session_id    string @[json: 'session_id']
 	trace_id      string @[json: 'trace_id']
@@ -161,8 +169,16 @@ pub:
 	params_base64 []string @[json: 'params_base64']
 }
 
+pub struct ResponseTimings {
+pub:
+	pool_acquire_us i64 @[json: 'pool_acquire_us']
+	branch_setup_us i64 @[json: 'branch_setup_us']
+	statement_us i64 @[json: 'statement_us']
+}
+
 pub struct Response {
 pub:
+	timings ?ResponseTimings
 	ok             bool
 	error          string
 	driver         string
@@ -556,6 +572,7 @@ $if enable_db ? {
 						dbname:   database
 					}, pg.PoolConfig{
 						max_open_conns: pool_size
+						max_idle_conns: pool_size
 					})!
 				}
 			}
@@ -840,6 +857,10 @@ $if enable_db ? {
 	}
 
 	pub fn (mut session SessionHandle) query(query string, params []string) !QueryResult {
+		return session.query_protocol(query, params, false)
+	}
+
+	fn (mut session SessionHandle) query_protocol(query string, params []string, extended bool) !QueryResult {
 		return match session.driver {
 			'mysql' {
 				if params.len == 0 {
@@ -860,7 +881,7 @@ $if enable_db ? {
 			'pgsql' {
 				handle := session.pg_conn or { return error('pgsql_session_unavailable') }
 				mut result := pg.Result{}
-				if params.len == 0 {
+				if params.len == 0 && !extended {
 					result = handle.exec_result(query)!
 				} else {
 					result = handle.exec_param_many_result(query, params)!
@@ -943,6 +964,8 @@ $if enable_db ? {
 
 	pub fn Runtime.from_settings(settings provider.DbRuntimeSettings) Runtime {
 		return Runtime{
+			scoped_reads: settings.scoped_reads
+			scoped_writes: settings.scoped_writes
 			enabled:      settings.enabled
 			socket:       settings.socket
 			driver:       settings.driver
@@ -1002,6 +1025,8 @@ $if enable_db ? {
 
 	pub fn (rt Runtime) settings() provider.DbRuntimeSettings {
 		return provider.DbRuntimeSettings{
+			scoped_reads: rt.scoped_reads
+			scoped_writes: rt.scoped_writes
 			enabled:      rt.enabled
 			socket:       rt.socket
 			driver:       rt.driver
@@ -1232,6 +1257,8 @@ $if !enable_db ? {
 
 	pub fn Runtime.from_settings(settings provider.DbRuntimeSettings) Runtime {
 		return Runtime{
+			scoped_reads: settings.scoped_reads
+			scoped_writes: settings.scoped_writes
 			enabled:      settings.enabled
 			socket:       settings.socket
 			driver:       settings.driver
