@@ -6,13 +6,25 @@ import json2 as json
 // Source configuration is portable. The destination supplies the dns binding.
 pub struct Gateway {
 pub mut:
-	zone          string
-	provider      string = 'aliyun'
-	resources     map[string]string
-	routes        []GatewayRoute
-	public_access bool
-	production    bool
-	redirect_port int
+	zone                        string
+	provider                    string = 'aliyun'
+	resolver_url                string
+	propagation_timeout_seconds string
+	resources                   map[string]string
+	routes                      []GatewayRoute
+	public_access               bool
+	production                  bool
+	redirect_port               int
+}
+
+const domestic_dns_providers = ['aliyun', 'aliesa', 'tencentcloud', 'huaweicloud', 'volcengine',
+	'baiducloud', 'rainyun', 'westcn']
+
+pub fn recommended_dns_resolver_and_timeout(provider string) (string, string) {
+	if provider in domestic_dns_providers {
+		return 'https://dns.alidns.com/resolve', '660'
+	}
+	return '', ''
 }
 
 pub fn (a Gateway) component(name string, port int) !(string, app_meta.CredentialRequirement) {
@@ -37,6 +49,23 @@ pub fn (a Gateway) component(name string, port int) !(string, app_meta.Credentia
 			return error('请先确认此区域仅由当前实例写入。')
 		}
 		options << key + ' = ' + json.encode(value)
+	}
+	resolver_url := a.resolver_url.trim_space()
+	if resolver_url != '' {
+		if !resolver_url.starts_with('https://') || resolver_url.contains('$')
+			|| resolver_url.contains('?') || resolver_url.contains('#')
+			|| resolver_url.bytes().any(it <= 32) {
+			return error('请输入有效的 HTTPS DoH 解析器地址。')
+		}
+		options << 'dns_resolver_url = ' + json.encode(resolver_url)
+	}
+	propagation_timeout := a.propagation_timeout_seconds.trim_space()
+	if propagation_timeout != '' {
+		secs := propagation_timeout.int()
+		if !propagation_timeout.bytes().all(it.is_digit()) || secs < 1 || secs > 900 {
+			return error('DNS 传播超时应为 1–900 秒。')
+		}
+		options << 'dns_propagation_timeout_seconds = ' + json.encode(propagation_timeout)
 	}
 	address := if a.public_access { '0.0.0.0' } else { '127.0.0.1' }
 	ca := if a.production { 'acme-v02' } else { 'acme-staging-v02' }

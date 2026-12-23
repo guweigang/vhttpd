@@ -375,6 +375,8 @@ fn test_builtin_instance_uses_shared_application_editor_and_environment_inventor
 		assert component_action(tree,'component_template_gateway')
 		assert component_action(tree,'component_dns_zone')
 		assert component_action(tree,'component_dns_provider')
+		assert component_action(tree,'component_dns_resolver')
+		assert component_action(tree,'component_dns_propagation')
 		assert component_action(tree,'component_gateway_target_0')
 		assert component_action(tree,'component_gateway_domain_1')
 		assert component_action(tree,'component_gateway_path_1')

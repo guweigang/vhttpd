@@ -4,6 +4,29 @@ import app_meta
 import host
 import ui
 
+const dns_resolver_auto_label = '自动（按服务商推荐）'
+const dns_resolver_alidns_url = 'https://dns.alidns.com/resolve'
+const dns_resolver_dnspod_url = 'https://doh.pub/dns-query'
+const dns_resolver_cloudflare_url = 'https://cloudflare-dns.com/dns-query'
+
+fn dns_resolver_choices() map[string]string {
+	return {
+		ui_text(dns_resolver_auto_label):        ''
+		'阿里 DNS DoH (dns.alidns.com)':         dns_resolver_alidns_url
+		'DNSPod DoH (doh.pub)':                  dns_resolver_dnspod_url
+		'Cloudflare DoH (cloudflare-dns.com)':   dns_resolver_cloudflare_url
+	}
+}
+
+fn dns_resolver_label(url string) string {
+	for label, value in dns_resolver_choices() {
+		if value == url {
+			return label
+		}
+	}
+	return ui_text(dns_resolver_auto_label)
+}
+
 fn acme_instance_fields(a host.Gateway, width f64, top f64, ready bool, mut rows []ui.Element) f64 {
 	providers := app_meta.dns_providers() or { return top }
 	mut names := providers.keys()
@@ -15,6 +38,18 @@ fn acme_instance_fields(a host.Gateway, width f64, top f64, ready bool, mut rows
 	y += 74
 	rows << label('component_dns_provider_label', 'DNS 服务商', 0, y, width, 13, workbench_colors.ink)
 	rows << form_select('component_dns_provider', a.provider, names, ui.rect(0, y + 25, width, 36), ready)
+	y += 74
+	resolver_options := [
+		ui_text(dns_resolver_auto_label),
+		'阿里 DNS DoH (dns.alidns.com)',
+		'DNSPod DoH (doh.pub)',
+		'Cloudflare DoH (cloudflare-dns.com)',
+	]
+	rows << label('component_dns_resolver_label', 'DNS 验证解析器（DoH）', 0, y, width - 162, 13, workbench_colors.ink)
+	rows << label('component_dns_propagation_label', '传播超时（秒）', width - 152, y, 152, 13, workbench_colors.ink)
+	rows << form_select('component_dns_resolver', dns_resolver_label(a.resolver_url), resolver_options, ui.rect(0, y + 25, width - 162, 36), ready)
+	_, default_timeout := host.recommended_dns_resolver_and_timeout(a.provider)
+	rows << input('component_dns_propagation', a.propagation_timeout_seconds, if default_timeout != '' { default_timeout } else { '120' }, width - 152, y + 25, 152, ready)
 	y += 74
 	for field in providers[a.provider].resources {
 		key := app_meta.dns_option(field)
@@ -76,7 +111,7 @@ fn (mut app Workshop) gateway_event(event string) {
 		'public' { g.public_access = !g.public_access }
 		'production' { g.production = !g.production }
 		'redirect' { app.gateway_redirect = ui.text(event) }
-		'add' { g.routes << host.GatewayRoute{} }
+		'add' { g.routes << host.GatewayRoute{ path: '/', target: host.gateway_welcome_target } }
 		else {
 			index := action.all_after_last('_').int()
 			if index < 0 || index >= g.routes.len { return }
@@ -88,7 +123,10 @@ fn (mut app Workshop) gateway_event(event string) {
 				'path' { g.routes[index].path = ui.text(event) }
 				'target' {
 					selected := ui.text(event)
-					if selected == ui_text('外部地址（Proxy）') {
+					if selected == ui_text('默认欢迎页（Welcome）') {
+						g.routes[index].external = false
+						g.routes[index].target = host.gateway_welcome_target
+					} else if selected == ui_text('外部地址（Proxy）') {
 						if !g.routes[index].external { g.routes[index].target = '' }
 						g.routes[index].external = true
 					} else {
@@ -108,22 +146,27 @@ fn (mut app Workshop) gateway_event(event string) {
 
 fn gateway_routes_view(app &Workshop, width f64, top f64, ready bool, mut rows []ui.Element) f64 {
 	choices := app.gateway_choices()
-	mut titles := choices.keys()
-	titles.sort()
+	welcome_label := ui_text('默认欢迎页（Welcome）')
+	mut titles := [welcome_label]
+	mut app_titles := choices.keys()
+	app_titles.sort()
+	titles << app_titles
 	titles << ui_text('外部地址（Proxy）')
 	rows << label('component_gateway_title', '域名路由', 0, top + 6, width - 135, 16, workbench_colors.ink)
 	rows << button('component_gateway_add', '+ 添加路由', width - 124, top, 124, false, ready)
 	hint := if choices.len == 0 {
-		'没有可用的本地应用。可选择外部地址，或先安装带 HTTP 监听器的应用。'
+		'当前没有本地应用，可直接转发到“默认欢迎页（Welcome）”或外部地址。'
 	} else if app.gateway_editor.source != '' {
 		'保存会写入关联的本地源码，确认更新后才在目标环境生效。'
 	} else {
-		'本地应用走进程内 Forward，外部地址走 Proxy。按最长路径前缀匹配。'
+		'本地应用走进程内 Forward，外部地址走 Proxy；也可指向内置默认欢迎页。'
 	}
 	rows << ui.label('component_gateway_help', ui_text(hint), ui.rect(0, top + 40, width, 44), ui.TextStyle{ size: 13, color: workbench_colors.muted, lines: 2 })
 	mut y := top + 90
 	for i, route in app.component_gateway.routes {
-		mut selected := if route.target == '' {
+		mut selected := if route.target == host.gateway_welcome_target {
+			welcome_label
+		} else if route.target == '' {
 			ui_text('选择目标应用')
 		} else {
 			ui_text('目标不可用') + ' · ' + route.target

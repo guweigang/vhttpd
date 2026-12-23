@@ -125,7 +125,7 @@ fn (mut app Workshop) handle_component_event(event string) bool {
         app.component_adopt_engines=[]string{}
         app.component_installation_id = ''
         app.component_new = event == 'application_new_open'
-        app.component_gateway = host.Gateway{routes:[host.GatewayRoute{}]}
+        app.component_gateway = host.Gateway{routes:[host.GatewayRoute{path: '/', target: host.gateway_welcome_target}]}
         app.gateway_editor = host.GatewayEditor{}
         app.gateway_redirect = '0'
         app.component_template = 'vjsx-http'
@@ -209,10 +209,25 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 			}
 			app.reset_component_preview()
 		}
-        'component_dns_zone' {app.component_gateway.zone=ui.text(event);app.reset_component_preview()}
+        'component_dns_zone' {
+            zone := ui.text(event)
+            if app.component_gateway.routes.len == 1 && (app.component_gateway.routes[0].domain == '' || app.component_gateway.routes[0].domain == app.component_gateway.zone) {
+                app.component_gateway.routes[0].domain = zone
+            }
+            app.component_gateway.zone = zone
+            app.reset_component_preview()
+        }
         'component_dns_provider' {
             app.component_gateway.provider=ui.text(event)
             app.component_gateway.resources.clear()
+            app.reset_component_preview()
+        }
+        'component_dns_resolver' {
+            app.component_gateway.resolver_url = dns_resolver_choices()[ui.text(event)] or { '' }
+            app.reset_component_preview()
+        }
+        'component_dns_propagation' {
+            app.component_gateway.propagation_timeout_seconds = ui.text(event)
             app.reset_component_preview()
         }
         'component_port' {app.component_port=ui.text(event);app.reset_component_preview()}
@@ -253,7 +268,7 @@ fn (mut app Workshop) handle_component_event(event string) bool {
             }
             if !app.component_deploy && (app.gateway_editor.source != '' || (app.component_new && app.component_template=='gateway')) {
                 available:=app.gateway_choices().values()
-                if app.component_gateway.routes.any(!it.external && it.target !in available) {app.component_error='请为每条路由选择可用的目标应用。';return true}
+                if app.component_gateway.routes.any(!it.external && it.target != host.gateway_welcome_target && it.target !in available) {app.component_error='请为每条路由选择可用的目标应用。';return true}
             }
             if app.gateway_editor.source != '' && !app.component_deploy {
                 app.gateway_editor.save(app.component_gateway.routes) or {app.component_error=err.msg();return true}
@@ -268,7 +283,17 @@ fn (mut app Workshop) handle_component_event(event string) bool {
                     app.component_gateway.redirect_port=app.gateway_redirect.int()
                 }
                 if app.component_port.len>5 || app.component_port == '' || !app.component_port.bytes().all(it.is_digit()) {app.component_error='请填写有效的应用端口。';return true}
-                source := host.create_application_source(app.component_name,app.component_template,app.component_port.int(),app.component_gateway) or {
+                mut gateway_cfg := app.component_gateway
+                if app.component_template == 'gateway' {
+                    rec_resolver, rec_timeout := host.recommended_dns_resolver_and_timeout(gateway_cfg.provider)
+                    if gateway_cfg.resolver_url.trim_space() == '' && rec_resolver != '' {
+                        gateway_cfg.resolver_url = rec_resolver
+                    }
+                    if gateway_cfg.propagation_timeout_seconds.trim_space() == '' && rec_timeout != '' {
+                        gateway_cfg.propagation_timeout_seconds = rec_timeout
+                    }
+                }
+                source := host.create_application_source(app.component_name,app.component_template,app.component_port.int(),gateway_cfg) or {
                     app.component_error=if app.component_template=='gateway' {err.msg()} else {host.application_identity_hint(err.msg())}
                     return true
                 }

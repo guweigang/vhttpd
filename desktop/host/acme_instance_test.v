@@ -130,4 +130,28 @@ fn test_gateway_template_matches_runtime_fixture_and_rejects_unsafe_routes() ! {
 		gateway_rules('acme', g.zone, 18443, 18080, routes) or { continue }
 		assert false, route.str()
 	}
+
+	welcome_gateway := Gateway{
+		zone:                        'vman.pub'
+		provider:                    'tencentcloud'
+		resolver_url:                'https://dns.alidns.com/resolve'
+		propagation_timeout_seconds: '660'
+		public_access:               true
+		production:                  true
+		redirect_port:               80
+	}
+	welcome_toml, _ := welcome_gateway.component('gateway', 443)!
+	assert welcome_toml.contains('dns_resolver_url = "https://dns.alidns.com/resolve"')
+	assert welcome_toml.contains('dns_propagation_timeout_seconds = "660"')
+	assert welcome_toml.contains('options.preset = "welcome"')
+	assert welcome_toml.contains('egress = "adapter:gateway/welcome"')
+	os.write_file(tmp, welcome_toml)!
+	welcome_editor := read_gateway(tmp, 'gateway')!
+	assert welcome_editor.routes.len == 1
+	assert !welcome_editor.routes[0].external
+	assert welcome_editor.routes[0].domain == 'vman.pub'
+	assert welcome_editor.routes[0].path == '/'
+	assert welcome_editor.routes[0].target == gateway_welcome_target
+	welcome_editor.save(welcome_editor.routes)!
+	assert os.read_file(tmp)! == welcome_toml
 }

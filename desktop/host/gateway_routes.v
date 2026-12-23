@@ -13,6 +13,8 @@ pub mut:
 	external bool
 }
 
+pub const gateway_welcome_target = 'builtin:welcome'
+
 const gateway_marker = '\n# Workbench gateway routes v1\n'
 
 fn gateway_rules(name string, zone string, port int, redirect int, input []GatewayRoute) !string {
@@ -20,10 +22,14 @@ fn gateway_rules(name string, zone string, port int, redirect int, input []Gatew
 }
 
 fn render_gateway_rules(name string, zone string, port int, redirect int, input []GatewayRoute, legacy bool) !string {
-	if input.len == 0 { return error('请至少添加一条路由。') }
+	effective_input := if input.len == 0 {
+		[GatewayRoute{ domain: zone, path: '/', target: gateway_welcome_target }]
+	} else {
+		input
+	}
 	mut routes := []GatewayRoute{}
 	mut seen := map[string]bool{}
-	for item in input {
+	for item in effective_input {
 		domain := item.domain.trim_space().to_lower()
 		sub := domain.all_before_last('.' + zone)
 		if domain != zone && (!domain.ends_with('.' + zone) || sub.len == 0 || sub.len > 63
@@ -46,7 +52,8 @@ fn render_gateway_rules(name string, zone string, port int, redirect int, input 
 				return error('请填写 HTTP 或 HTTPS 上游地址。')
 			}
 			config.validate_proxy_target(item.target, [])!
-		} else if item.target in ['', name, name + '_http'] || item.target.contains('$') || item.target.bytes().any(it < 32) {
+		} else if item.target != gateway_welcome_target
+			&& (item.target in ['', name, name + '_http'] || item.target.contains('$') || item.target.bytes().any(it < 32)) {
 			return error('请选择目标应用的 HTTP 监听器。')
 		}
 		routes << GatewayRoute{
@@ -63,11 +70,21 @@ fn render_gateway_rules(name string, zone string, port int, redirect int, input 
 	routes.sort(a.path.len > b.path.len)
 	mut text := gateway_marker
 	mut targets := map[string]string{}
+	mut welcome_emitted := false
 	for i, route in routes {
 		domain := route.domain
 		paths := if route.path == '/' { ['*'] } else { [route.path, route.path + '/*'] }
+		welcome_route := !route.external && route.target == gateway_welcome_target
+		if welcome_route && !welcome_emitted {
+			welcome_emitted = true
+			text += '[adapters."${name}/welcome"]
+kind = "fixed-response"
+options.preset = "welcome"
+
+'
+		}
 		upstream := if route.external { route.target } else { 'listener:' + route.target }
-		if (legacy || route.external) && upstream !in targets {
+		if !welcome_route && (legacy || route.external) && upstream !in targets {
 			id := 'builtin:${name}/target' + targets.len.str()
 			targets[upstream] = id
 			upgrade := if upstream.starts_with('https://') {
@@ -86,7 +103,13 @@ engine = "engine:${id}"
 
 '
 		}
-		egress := if legacy || route.external { 'adapter:' + targets[upstream] } else { upstream }
+		egress := if welcome_route {
+			'adapter:${name}/welcome'
+		} else if legacy || route.external {
+			'adapter:' + targets[upstream]
+		} else {
+			upstream
+		}
 		text += '[[pipelines]]
 id = "${name}.route${i}"
 group = "site:builtin:${name}"
@@ -162,7 +185,9 @@ pub fn read_gateway(source string, name string) !GatewayEditor {
 		if !p.value('id').string().starts_with(name + '.route') { continue }
 		egress := p.value('egress').string()
 		mut upstream := egress
-		if egress.starts_with('adapter:') {
+		if egress == 'adapter:' + name + '/welcome' {
+			upstream = 'listener:' + gateway_welcome_target
+		} else if egress.starts_with('adapter:') {
 			engine := engines[egress.all_after('adapter:')] or { return error('网关目标不存在。') }
 			upstream = engine.value('upstream').string()
 			if upstream.starts_with('listener:') { legacy = true }

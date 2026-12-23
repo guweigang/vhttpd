@@ -464,6 +464,12 @@ fn workspace_action_row(actions []ui.Element, width f64, start_x f64, start_y f6
 	return result, y + actions.last().frame.height
 }
 
+fn is_gateway_application(application host.RuntimeApplication) bool {
+	return application.builtin_entry == 'builtin:acme'
+		&& (application.engines.any(it.kind == 'proxy')
+		|| application.pipelines.any(it.egress.starts_with('listener:') || it.id.contains('.route')))
+}
+
 fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width f64, height f64, remote bool) []ui.Element {
  list_width := if width >= 620 {174.0} else {144.0}
  detail_x := list_width+24
@@ -476,7 +482,7 @@ fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width 
   ports := application.listeners.filter(!it.control).map(
    (if it.protocol == 'websocket' { 'WS' } else { it.protocol }) + ' :' + it.port.str()).join(' · ')
   title := if application.label != '' {application.label} else {application.id}
-  items << ui.ListItem{id: 'workspace_application_'+application.id, title: title, description: if application.builtin_entry=='builtin:acme' && (application.engines.any(it.kind=='proxy') || application.pipelines.any(it.egress.starts_with('listener:'))) {ui_text('HTTPS 网关')} else if application.builtin_entry != '' {application.builtin_entry} else {ports}}
+  items << ui.ListItem{id: 'workspace_application_'+application.id, title: title, description: if is_gateway_application(application) {ui_text('HTTPS 网关')} else if application.builtin_entry != '' {application.builtin_entry} else {ports}}
  }
  mut selector := [label('workspace_apps_count',if data.applications_available() {'应用实例 · '+data.applications.len.str()} else {'应用实例 · 未确认'},10,14,list_width-20,12,workbench_colors.muted),
   button('application_new_open','新建应用…',10,pane_height-94,list_width-20,true,!app.server_busy),
@@ -506,7 +512,7 @@ fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width 
     header_actions << button('takeover_database_open',ui_text('数据库 Relay…'),0,0,112,false,application.engines.any(it.kind == 'vjsx') && !app.removal_busy())
     }
    }
-   if application.builtin_entry=='builtin:acme' && (application.engines.any(it.kind=='proxy') || application.pipelines.any(it.egress.starts_with('listener:'))) {
+   if is_gateway_application(application) {
     header_actions << button('workspace_gateway_'+application.id,ui_text('编辑路由…'),0,0,92,false,application.identity.installation_id!='' && !app.removal_busy())
    }
    header_actions << button('workspace_app_logs_'+application.id,ui_text('日志'),0,0,76,false,true)

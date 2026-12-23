@@ -2004,5 +2004,13 @@
   "导入应用变量": "Import application variables",
   "从 credentials.json 导入…": "Import from credentials.json…",
   "变量已导入。": "Variables imported.",
-  "将在当前应用的目录中读取 .runtime/credentials.json。已有变量值会保留，导入项按密钥处理。": "Import from .runtime/credentials.json in this app's directory. Existing values are kept and imports are stored as secrets."
+  "将在当前应用的目录中读取 .runtime/credentials.json。已有变量值会保留，导入项按密钥处理。": "Import from .runtime/credentials.json in this app's directory. Existing values are kept and imports are stored as secrets.",
+  "默认欢迎页（Welcome）": "Default welcome page (Welcome)",
+  "自动（按服务商推荐）": "Auto (recommended by provider)",
+  "DNS 验证解析器（DoH）": "DNS validation resolver (DoH)",
+  "传播超时（秒）": "Propagation timeout (s)",
+  "请输入有效的 HTTPS DoH 解析器地址。": "Enter a valid HTTPS DoH resolver URL.",
+  "DNS 传播超时应为 1–900 秒。": "DNS propagation timeout must be 1–900 seconds.",
+  "当前没有本地应用，可直接转发到“默认欢迎页（Welcome）”或外部地址。": "No local apps available. Route to the built-in Welcome page or an external URL.",
+  "本地应用走进程内 Forward，外部地址走 Proxy；也可指向内置默认欢迎页。": "Local apps use in-process forwarding, external URLs use Proxy, or route to the built-in Welcome page."
 }
