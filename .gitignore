@@ -38,3 +38,6 @@ examples/codexbot-app-ts/.var/
 
 # Generated release validation artifacts
 /design-docs/release-evidence/
+
+# VMarkdown Review files
+*.md.review.json
