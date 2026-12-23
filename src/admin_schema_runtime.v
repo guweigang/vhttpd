@@ -248,7 +248,7 @@ fn admin_schema_adapters() AdminSchemaDomain {
 			adapter_kind('static', 'Static Files', ['storage', 'root']),
 			adapter_kind('upload', 'Upload', ['storage', 'max_body_bytes', 'completed_pipeline']),
 			adapter_kind('http-upstream', 'HTTP Upstream', ['base_url', 'timeout_ms']),
-			adapter_kind('fixed-response', 'Fixed Response', ['status', 'body', 'location']),
+			adapter_kind('fixed-response', 'Fixed Response', ['status', 'body', 'location', 'content_type', 'preset']),
 			adapter_kind('event-ingress', 'Event Ingress', ['topic']),
 			adapter_kind('mcp', 'MCP', ['engine']),
 			adapter_kind('mcp-upstream', 'MCP Upstream', ['url', 'timeout_ms']),
@@ -298,6 +298,10 @@ fn adapter_field(name string) AdminSchemaField {
 		'body' { schema_field('options.body', 'Body', 'text', false, '', '', [], 'Response body.') }
 		'location' { schema_field('options.location', 'Location', 'string', false, '', '', [],
 				'Redirect location.') }
+		'content_type' { schema_field('options.content_type', 'Content-Type', 'string', false, '',
+				'', [], 'Response Content-Type header.') }
+		'preset' { schema_field('options.preset', 'Preset', 'enum', false, '', '', ['welcome'],
+				'Built-in response preset.') }
 		'topic' { schema_field('topic', 'Topic', 'string', false, '', '', [], 'Event topic.') }
 		'url' { schema_field('options.url', 'URL', 'string', true, '', '', [], 'Upstream URL.') }
 		'target' { schema_field('options.target', 'Target', 'ref', true, '', 'relay', [],

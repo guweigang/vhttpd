@@ -688,3 +688,68 @@ fn test_upload_completed_transform_dispatch_distinguishes_missing_from_failed_tr
 	assert failed.attempted
 	assert !failed.ok
 }
+
+fn test_runtime_routes_from_plan_projects_fixed_response_welcome_and_content_type() {
+	plan := runtime_plan.RuntimePlan{
+		listeners: {
+			'web': runtime_plan.ListenerPlan{
+				id:       'web'
+				protocol: 'http'
+			}
+		}
+		adapters:  {
+			'welcome': runtime_plan.AdapterPlan{
+				id:      'welcome'
+				kind:    'fixed-response'
+				options: runtime_plan.PlanOptions{
+					strings: {
+						'preset': 'welcome'
+					}
+				}
+			}
+			'custom': runtime_plan.AdapterPlan{
+				id:      'custom'
+				kind:    'fixed-response'
+				options: runtime_plan.PlanOptions{
+					strings: {
+						'status':       '201'
+						'content_type': 'application/json'
+						'body':         '{"ok":true}'
+					}
+				}
+			}
+		}
+		pipelines: [
+			runtime_plan.PipelinePlan{
+				id:      'web.welcome'
+				ingress: runtime_plan.ResourceRef{
+					domain: .listener
+					id:     'web'
+				}
+				egress:  runtime_plan.ResourceRef{
+					domain: .adapter
+					id:     'welcome'
+				}
+			},
+			runtime_plan.PipelinePlan{
+				id:      'web.custom'
+				ingress: runtime_plan.ResourceRef{
+					domain: .listener
+					id:     'web'
+				}
+				egress:  runtime_plan.ResourceRef{
+					domain: .adapter
+					id:     'custom'
+				}
+			},
+		]
+	}
+	routes := runtime_routes_from_plan(plan, 'web')
+	assert routes.len == 2
+	assert routes[0].status == 200
+	assert routes[0].content_type == 'text/html; charset=utf-8'
+	assert routes[0].body.contains('Welcome to vhttpd!')
+	assert routes[1].status == 201
+	assert routes[1].content_type == 'application/json'
+	assert routes[1].body == '{"ok":true}'
+}

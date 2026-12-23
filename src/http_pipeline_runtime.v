@@ -63,6 +63,9 @@ fn (view HttpDispatchView) try_handle_matched_http(mut app App, mut ctx Context,
 				outcome_headers['location'] = rule.location + req.path
 			}
 		}
+		if rule.content_type.trim_space() != '' {
+			outcome_headers['content-type'] = rule.content_type
+		}
 		terminal_body := if rule.status in [301, 302, 307, 308] && rule.body == '' {
 			'Redirecting...'
 		} else {

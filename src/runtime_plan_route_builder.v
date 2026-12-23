@@ -1,5 +1,6 @@
 module main
 
+import dispatch
 import regex
 import runtime_plan
 
@@ -238,10 +239,12 @@ fn runtime_route_from_pipeline(plan runtime_plan.RuntimePlan, pipeline runtime_p
 		}
 		'fixed-response' {
 			route.executor = 'none'
-			route.status = adapter.options.strings['status'].int()
+			payload := dispatch.resolve_fixed_response_payload(adapter.options)
+			route.status = payload.status
 			route.location = adapter.options.strings['location']
 			route.append_request_uri = adapter.options.strings['append_request_uri'] == 'true'
-			route.body = adapter.options.strings['body']
+			route.content_type = payload.content_type
+			route.body = payload.body
 		}
 		'relay-delivery' {
 			route.executor = 'relay-delivery'

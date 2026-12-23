@@ -33,3 +33,17 @@ fn test_admin_schema_provider_runtime_hooks_are_editable() {
 	assert fields.contains('runtime.engine')
 	assert fields.contains('hooks')
 }
+
+fn test_admin_schema_fixed_response_exposes_content_type_and_preset() {
+	fixed := admin_schema_kind('adapters', 'fixed-response') or {
+		panic('missing fixed-response adapter schema')
+	}
+	fields := fixed.fields.map(it.name)
+	assert fields.contains('options.status')
+	assert fields.contains('options.body')
+	assert fields.contains('options.location')
+	assert fields.contains('options.content_type')
+	assert fields.contains('options.preset')
+	preset := fixed.fields.filter(it.name == 'options.preset')[0]
+	assert preset.options == ['welcome']
+}

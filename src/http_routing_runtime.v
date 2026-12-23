@@ -49,6 +49,7 @@ pub mut:
 	status                          int
 	location                        string
 	append_request_uri              bool
+	content_type                    string
 	body                            string
 }
 

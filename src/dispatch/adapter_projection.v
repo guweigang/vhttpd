@@ -2,6 +2,8 @@ module dispatch
 
 import runtime_plan
 
+const default_welcome_html = $embed_file('welcome.html')
+
 pub fn adapter_descriptor_from_plan(adapter runtime_plan.AdapterPlan) AdapterDescriptor {
 	return AdapterDescriptor{
 		id:           adapter.id
@@ -62,18 +64,46 @@ fn adapter_capabilities(kind string) Capabilities {
 	}
 }
 
+pub struct FixedResponsePayload {
+pub:
+	status       int
+	content_type string
+	body         string
+}
+
+pub fn resolve_fixed_response_payload(options runtime_plan.PlanOptions) FixedResponsePayload {
+	status := fixed_response_status(options)
+	mut content_type := (options.strings['content_type'] or { '' }).trim_space()
+	preset := (options.strings['preset'] or { '' }).trim_space()
+	mut body := options.strings['body'] or { '' }
+	if preset == 'welcome' && body.trim_space() == '' {
+		body = default_welcome_html.to_string()
+		if content_type == '' {
+			content_type = 'text/html; charset=utf-8'
+		}
+	}
+	return FixedResponsePayload{
+		status:       status
+		content_type: content_type
+		body:         body
+	}
+}
+
 pub fn terminal_adapter_from_plan(adapter runtime_plan.AdapterPlan) ?EgressAdapter {
 	match adapter.kind {
 		'fixed-response' {
-			status := fixed_response_status(adapter.options)
+			payload := resolve_fixed_response_payload(adapter.options)
 			mut headers := map[string]string{}
 			if location := adapter.options.strings['location'] {
 				if location.trim_space() != '' {
 					headers['location'] = location
 				}
 			}
-			return EgressAdapter(fixed_response_adapter(adapter.id, status, headers,
-				adapter.options.strings['body']))
+			if payload.content_type != '' {
+				headers['content-type'] = payload.content_type
+			}
+			return EgressAdapter(fixed_response_adapter(adapter.id, payload.status, headers,
+				payload.body))
 		}
 		'reject' {
 			status := adapter.options.ints['status']

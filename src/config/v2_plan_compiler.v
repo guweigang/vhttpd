@@ -842,9 +842,14 @@ fn validate_adapter_semantics(plan runtime_plan.RuntimePlan) ! {
 				}
 			}
 			'fixed-response' {
+				preset := adapter.options.strings['preset'].trim_space()
+				if preset != '' && preset != 'welcome' {
+					return error('runtime_plan_adapter_invalid_preset:${id}')
+				}
 				if adapter.options.strings['status'].trim_space() == ''
 					&& adapter.options.strings['body'].trim_space() == ''
-					&& adapter.options.strings['location'].trim_space() == '' {
+					&& adapter.options.strings['location'].trim_space() == ''
+					&& preset == '' {
 					return error('runtime_plan_adapter_empty_fixed_response:${id}')
 				}
 			}

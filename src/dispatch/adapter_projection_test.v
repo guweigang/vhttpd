@@ -70,6 +70,49 @@ fn test_terminal_adapter_from_fixed_response_location_defaults_to_redirect() {
 	assert outcome.headers['location'] == '/login'
 }
 
+fn test_terminal_adapter_from_fixed_response_welcome_preset_and_content_type() {
+	welcome_adapter := runtime_plan.AdapterPlan{
+		id:      'welcome'
+		kind:    'fixed-response'
+		options: runtime_plan.PlanOptions{
+			strings: {
+				'preset': 'welcome'
+			}
+		}
+	}
+	mut adapter := terminal_adapter_from_plan(welcome_adapter) or { panic('missing adapter') }
+	mut services := RuntimeServices(ProjectionTestServices{
+		trace: 'trace-welcome'
+	})
+	exchange := http_request_exchange(HttpIngressRequest{
+		method:     'GET'
+		path:       '/'
+		request_id: 'req-welcome'
+		trace_id:   'trace-welcome'
+	})
+
+	outcome := adapter.deliver(mut services, exchange) or { panic(err) }
+	assert outcome.status == 200
+	assert outcome.headers['content-type'] == 'text/html; charset=utf-8'
+	assert outcome.body.contains('Welcome to vhttpd!')
+
+	custom_adapter := runtime_plan.AdapterPlan{
+		id:      'html'
+		kind:    'fixed-response'
+		options: runtime_plan.PlanOptions{
+			strings: {
+				'status':       '200'
+				'content_type': 'text/html; charset=utf-8'
+				'body':         '<h1>ok</h1>'
+			}
+		}
+	}
+	mut custom := terminal_adapter_from_plan(custom_adapter) or { panic('missing adapter') }
+	custom_outcome := custom.deliver(mut services, exchange) or { panic(err) }
+	assert custom_outcome.headers['content-type'] == 'text/html; charset=utf-8'
+	assert custom_outcome.body == '<h1>ok</h1>'
+}
+
 fn test_terminal_adapter_from_reject_plan() {
 	plan_adapter := runtime_plan.AdapterPlan{
 		id:      'blocked'

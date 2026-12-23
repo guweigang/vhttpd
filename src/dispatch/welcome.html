@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Welcome to vhttpd!</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fcfcfa;
+      --card: #ffffff;
+      --border: #e4e4e7;
+      --fg: #18181b;
+      --muted: #52525b;
+      --accent: #2563eb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0b0d;
+        --card: #121215;
+        --border: #27272a;
+        --fg: #f4f4f5;
+        --muted: #a1a1aa;
+        --accent: #60a5fa;
+      }
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 1.5rem;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+    }
+    main {
+      width: 100%;
+      max-width: 34rem;
+      padding: 2rem;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-sizing: border-box;
+    }
+    h1 {
+      margin: 0 0 0.75rem;
+      font-size: 1.5rem;
+      letter-spacing: -0.02em;
+    }
+    p {
+      margin: 0.75rem 0;
+      line-height: 1.65;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    .footer {
+      margin-top: 1.25rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Welcome to vhttpd!</h1>
+    <p>If you see this page, the <strong>vhttpd</strong> server is successfully installed and working. Further configuration is required to route requests to your application.</p>
+    <p>For documentation and support please refer to <a href="https://github.com/guweigang/vhttpd" target="_blank" rel="noopener noreferrer">github.com/guweigang/vhttpd</a> or <a href="https://www.bullsoft.org/" target="_blank" rel="noopener noreferrer">bullsoft.org</a>.</p>
+    <p class="footer"><em>Thank you for using vhttpd.</em></p>
+  </main>
+</body>
+</html>
