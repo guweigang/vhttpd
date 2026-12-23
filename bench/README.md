@@ -230,3 +230,10 @@ the full sample series across repeated runs to investigate smaller trends.
 A successful run ends with `"phase":"passed"` after shutdown and worker
 cleanup. SIGINT or SIGTERM to the Node driver requests an orderly early
 stop and produces `"phase":"stopped"`. An incomplete series is not a pass.
+
+## Sampled HTTP diagnostics
+
+See [HTTP profiling](diagnostics/README.md) for the opt-in stage timer, CSV
+summary and matched workload generator. The [Muse](diagnostics/muse.md) and
+[Cue](diagnostics/cue.md) briefs use the uninstrumented v0.9.7 release as
+their external baseline.

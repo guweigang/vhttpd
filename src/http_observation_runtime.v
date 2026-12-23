@@ -104,6 +104,12 @@ fn (mut app App) complete_http_observation(ctx &Context, started i64, observatio
 		source:'request'
 		message:'${ctx.req.method} ${status} ${duration_ms} ms'
 	})
+	if timing := ctx.observed_timing {
+		if timing.profile != none {
+			eprintln(http_profile_line(timing, observation_id, app.app_build_cfg.plan_listener_id,
+				pipeline, status, total_ns))
+		}
+	}
 	if http_observation_should_log(status, duration_ms, log.get_level()) {
 		entry := executor.AdminHttpObservationError{stages:stages,pipeline_id: pipeline, method: ctx.req.method.str(), status: status, duration_ms: duration_ms, observation_id: observation_id, at_unix: at_unix}
 		line := http_observation_log(app.app_build_cfg.plan_listener_id, entry)

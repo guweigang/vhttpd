@@ -158,7 +158,11 @@ mut:
 }
 
 pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port WorkerSocketFacade, config_port WorkerBackendConfigFacade, req HttpLogicDispatchRequest) !HttpLogicDispatchOutcome {
+	mut phases := http_phase_clock(req.timing)
+	phases.next('worker_select')
+	defer { phases.finish() }
 	selected_socket := socket_port.worker_backend_select_socket_for_kind(e.kind())!
+	phases.next('worker_connect')
 	supports_keep_alive := socket_port is WorkerHttpKeepAliveFacade
 	mut conn := connect_http_worker_socket(mut socket_port, selected_socket) or {
 		socket_port.on_worker_request_released(selected_socket)
@@ -168,6 +172,7 @@ pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port 
 	mut transferred := false
 	mut reusable := false
 	defer {
+		phases.finish()
 		if !transferred {
 			mut recycled := false
 			if reusable {
@@ -185,6 +190,7 @@ pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port 
 	if read_timeout > 0 {
 		conn.set_read_timeout(time.millisecond * read_timeout)
 	}
+	phases.next('worker_encode')
 	payload := if e.binary_http {
 		request := transport.WorkerHttpRequestCodec.request_payload(req.method, req.path, req.req,
 			req.remote_addr, req.trace_id, req.request_id)
@@ -194,8 +200,11 @@ pub fn (e SocketWorkerExecutor) dispatch_http_with_worker_ports(mut socket_port 
 			req.remote_addr, req.trace_id, req.request_id, keep_alive: supports_keep_alive)
 	}
 	// Once writing begins the worker may execute the request, even if no response arrives.
+	phases.next('worker_write')
 	transport.WorkerFrameCodec.write(mut conn, payload)!
+	phases.next('worker_first_frame')
 	first_frame := transport.WorkerFrameCodec.read_bytes(mut conn)!
+	phases.next('worker_decode')
 	if e.binary_http && transport.WorkerHttpBinaryCodec.matches(first_frame) {
 		resp := transport.WorkerHttpBinaryCodec.decode_response(first_frame)!
 		reusable = resp.keep_alive

@@ -50,7 +50,11 @@ fn HttpIngressRuntime.route(mut app App, mut ctx Context, method string, path st
 	if observe { ctx.set_custom_header('x-vhttpd-observation-id', observation_id) or {} }
 	if observe {
 		ctx.observed_start_ns = started
-		ctx.observed_timing = &executor.HttpRequestTiming{}
+		mut timing := &executor.HttpRequestTiming{}
+		if profile_http_request(observation_id, http_profile_every) {
+			timing.profile = &executor.HttpProfile{}
+		}
+		ctx.observed_timing = timing
 	}
 	defer { if observe { app.complete_http_observation(ctx, started, observation_id) } }
 	view := app.http_dispatch_view()
@@ -86,6 +90,9 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 	if is_websocket_upgrade(ctx.req) && !view.matches_proxy(ctx, method, path) {
 		return proxy_worker_websocket(mut app, mut ctx, method, path)
 	}
+	mut phases := executor.http_phase_clock(ctx.observed_timing)
+	phases.next('request_prepare')
+	defer { phases.finish() }
 	apply_data_plane_scheme(mut ctx, view.scheme)
 	remote_addr := http_client_address(&ctx)
 	req_id := if ctx.forward_depth > 0 { ctx.observed_request_id } else { resolve_request_id(ctx, path) }
@@ -109,6 +116,7 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 	}
 
 	// 1. Match the compiled RuntimePlan pipeline for this HTTP exchange.
+	phases.next('route_match')
 	matched_rule := view.pipelines.match_http_request(HttpPipelineMatchRequest{
 		method:            method
 		normalized_target: normalized_target
@@ -120,7 +128,9 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 		trace_id:          trace_id
 		start_ms:          start_ms
 	})
+	phases.next('pipeline_plan')
 	dispatch_plan := view.pipelines.http_dispatch_plan(matched_rule, path)
+	phases.finish()
 	ctx.observed_pipeline = dispatch_plan.pipeline_id
 	if ctx.observed_timing != none {
 		if rule := matched_rule {
@@ -203,9 +213,12 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 		timing:         ctx.observed_timing
 		proxy_response: reader
 	}
+	phases.next('dispatch')
 	mut outcome := engine_selection.dispatch_http(mut facade, dispatch_req) or {
+		phases.finish()
 		return HttpResponseRuntime.dispatch_error(mut app, mut ctx, ingress_req, err.msg())
 	}
+	phases.finish()
 	if mut stream := proxy_stream {
 		if stream.conn != none {
 			stream.finish(outcome.response.status in 200 .. 300)

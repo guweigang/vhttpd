@@ -307,6 +307,8 @@ fn HttpResponseRuntime.upstream_plan(mut app App, mut ctx Context, req HttpIngre
 }
 
 fn HttpResponseRuntime.normal(mut app App, mut ctx Context, req HttpIngressRequest, outcome executor.HttpLogicDispatchOutcome, dispatch_plan HttpPipelineDispatchPlan, pipelines PipelineRuntime) veb.Result {
+	mut phases := executor.http_phase_clock(ctx.observed_timing)
+	phases.next('response_prepare')
 	delivery := worker_response_delivery_outcome(outcome.response)
 	log.info('[http] ⇠ dispatch response method=${req.method.to_upper()} path=${req.path} trace_id=${req.trace_id} request_id=${req.request_id} status=${delivery.status} body_len=${delivery.body.len} duration_ms=${time.now().unix_milli() - req.start_ms}')
 	mut cache_result := ''
@@ -336,7 +338,10 @@ fn HttpResponseRuntime.normal(mut app App, mut ctx Context, req HttpIngressReque
 			event_fields['policies'] = rule.policy_refs.join(',')
 		}
 	}
+	phases.next('response_event')
 	app.emit('http.request', event_fields)
+	phases.next('response_render')
+	defer { phases.finish() }
 	return HttpResponseRuntime.response_outcome(mut ctx, req, delivery, dispatch_plan,
 		cache_result, cache_reason)
 }

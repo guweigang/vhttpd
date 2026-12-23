@@ -137,7 +137,8 @@ fn (e InProcVjsxExecutor) prepare_lane_http_dispatch(idx int, mut app EmbeddedHo
 	return VjsxLaneHost{}, false
 }
 
-fn (e InProcVjsxExecutor) finish_lane_http_dispatch(idx int, lane_id string, success bool, execution_ns i64) {
+fn (e InProcVjsxExecutor) finish_lane_http_dispatch(idx int, lane_id string, success bool, execution_ns i64) i64 {
+	mut gc_ns := i64(0)
 	mut state := e.state
 	state.mu.@lock()
 	if idx >= 0 && idx < state.hosts.len {
@@ -153,7 +154,7 @@ fn (e InProcVjsxExecutor) finish_lane_http_dispatch(idx int, lane_id string, suc
 			}
 			if i < state.lane_health.len { state.lane_health[i].observe_http(execution_ns) }
 			state.finish_lane_timer(i)
-			e.finish_lane_runtime_locked(mut state, i)
+			gc_ns = e.finish_lane_runtime_locked(mut state, i)
 			if state.lanes[i].inflight > 0 {
 				state.lanes[i].inflight--
 				memidle.end()
@@ -170,4 +171,5 @@ fn (e InProcVjsxExecutor) finish_lane_http_dispatch(idx int, lane_id string, suc
 		}
 	}
 	e.try_schedule_websocket_mailboxes()
+	return gc_ns
 }

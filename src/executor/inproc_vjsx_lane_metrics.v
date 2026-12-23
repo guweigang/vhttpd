@@ -143,9 +143,10 @@ fn (mut state VjsxExecutorState) note_lane_success(idx int) {
 
 // Called with state.mu held, after borrowed values are freed but before
 // relinquishing the exclusive lane. Never traverse a JS heap under state.mu.
-fn (e InProcVjsxExecutor) finish_lane_runtime_locked(mut state VjsxExecutorState, idx int) {
-	if idx < 0 || idx >= state.hosts.len { return }
-	session := state.hosts[idx].session_handle() or { return }
+fn (e InProcVjsxExecutor) finish_lane_runtime_locked(mut state VjsxExecutorState, idx int) i64 {
+	mut gc_ns := i64(0)
+	if idx < 0 || idx >= state.hosts.len { return 0 }
+	session := state.hosts[idx].session_handle() or { return 0 }
 	interrupted := session.is_interrupted()
 	mut recycle := false
 	if idx < state.lane_health.len {
@@ -171,7 +172,8 @@ fn (e InProcVjsxExecutor) finish_lane_runtime_locked(mut state VjsxExecutorState
 				bytes := session.memory_usage().memory_used_size
 				state.mu.@lock()
 				state.lane_health[idx].stats.gc_runs++
-				state.lane_health[idx].stats.gc_ns += i64(elapsed)
+				gc_ns = i64(elapsed)
+				state.lane_health[idx].stats.gc_ns += gc_ns
 				state.lane_health[idx].sample(bytes)
 			}
 		}
@@ -181,6 +183,7 @@ fn (e InProcVjsxExecutor) finish_lane_runtime_locked(mut state VjsxExecutorState
 		e.reset_lane_host(idx)
 		state.mu.@lock()
 	}
+	return gc_ns
 }
 
 fn (mut state VjsxExecutorState) finish_lane_timer(idx int) {

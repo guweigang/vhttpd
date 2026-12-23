@@ -4,6 +4,7 @@ module executor
 @[heap]
 pub struct HttpRequestTiming {
 pub mut:
+	profile ?&HttpProfile
 	queue_ns i64
 	vjsx_ns i64
 	adapter_ns i64

@@ -123,9 +123,16 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	}
 	mut succeeded := false
 	mut execution_ns := i64(-1)
+	mut phases := http_phase_clock(req.timing)
 	defer {
-		e.finish_lane_http_dispatch(idx, lane.id, succeeded, execution_ns)
+		phases.next('vjsx_finish')
+		gc_ns := e.finish_lane_http_dispatch(idx, lane.id, succeeded, execution_ns)
+		phases.finish()
+		if gc_ns > 0 {
+			if mut profile := phases.profile { profile.stages_ns['vjsx_gc'] += gc_ns }
+		}
 	}
+	phases.next('vjsx_prepare')
 	mut host, prepared_ok := e.prepare_lane_http_dispatch(idx, mut app, lane.id, req)
 	if !prepared_ok {
 		e.ensure_lane_host(idx) or {
@@ -139,6 +146,7 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 		host = e.enter_lane_http_request(idx, mut app, lane.id, req)
 	}
 	ctx := host.context()
+	phases.next('vjsx_request')
 	request_obj := build_http_request_js_object(ctx, req, host.fast_cache)
 	defer {
 		request_obj.free()
@@ -154,6 +162,7 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 			timing.vjsx_observed = true
 		}
 	}
+	phases.next('vjsx_handler')
 	dispatch := host.call_handler(dispatcher, request_obj, request_id) or {
 		if err.msg() == 'inproc_vjsx_executor_missing_http_handler'
 			|| err.msg() == 'inproc_vjsx_executor_missing_handler' {
@@ -175,6 +184,7 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	mut response_val := result
 	mut owns_resolved := false
 	if result.is_promise() {
+		phases.next('vjsx_promise')
 		response_val = host.resolve_value(result) or {
 			e.record_lane_error(lane.id, err.msg())
 			return error('inproc_vjsx_executor_handler_failed:${err.msg()}')
@@ -187,6 +197,7 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 		}
 	}
 	session := host.session_handle() or { return error('inproc_vjsx_executor_session_missing') }
+	phases.next('vjsx_response')
 	// Response accessors can execute user code too.
 	decode_turn := begin_vjsx_execution(session)
 	defer { session.clear_deadline() }
