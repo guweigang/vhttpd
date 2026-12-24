@@ -4,8 +4,20 @@ import host
 import ui
 
 fn (app &Workshop) server_form() host.RemoteServer {
-	return host.RemoteServer{id: app.remote_id, name: app.remote_name.trim_space(), ssh_host: app.remote_host.trim_space(), ssh_user: app.remote_user.trim_space(),
-		ssh_port: app.remote_port.int(), identity_file: app.remote_identity, auth_method: app.remote_auth}
+	transport := if app.remote_transport == 'relay' { 'relay' } else { 'ssh' }
+	return host.RemoteServer{
+		id:            app.remote_id
+		name:          app.remote_name.trim_space()
+		transport:     transport
+		ssh_host:      app.remote_host.trim_space()
+		ssh_user:      app.remote_user.trim_space()
+		ssh_port:      app.remote_port.int()
+		identity_file: app.remote_identity
+		auth_method:   app.remote_auth
+		relay_url:     app.remote_relay_url.trim_space()
+		relay_id:      if app.remote_relay_id.trim_space() != '' { app.remote_relay_id.trim_space() } else { 'workbench' }
+		relay_token:   app.remote_relay_token.trim_space()
+	}
 }
 
 fn (mut app Workshop) select_server(server host.RemoteServer) {
@@ -25,15 +37,23 @@ fn (app &Workshop) server_page_selected() bool {
 }
 
 fn (mut app Workshop) load_server_form(server host.RemoteServer) {
-	if app.remote_id != server.id { app.server_runtime_selection = ''; app.server_upgrade_project = '' }
+	if app.remote_id != server.id {
+		app.server_runtime_selection = ''
+		app.server_upgrade_project = ''
+		app.relay_target_env_id = ''
+	}
 	app.restore_server_session(server.id)
 	app.remote_id = server.id
 	app.remote_name = server.name
+	app.remote_transport = if server.is_relay() { 'relay' } else { 'ssh' }
 	app.remote_host = server.ssh_host
 	app.remote_user = server.ssh_user
 	app.remote_port = if server.ssh_port == 0 { '' } else { server.ssh_port.str() }
-	app.remote_auth = server.auth_method
+	app.remote_auth = if server.auth_method != '' { server.auth_method } else { 'key' }
 	app.remote_identity = server.identity_file
+	app.remote_relay_url = server.relay_url
+	app.remote_relay_id = if server.relay_id != '' { server.relay_id } else { 'workbench' }
+	app.remote_relay_token = server.relay_token
 	app.remote_password = ''
 	app.remote_message = ''
 }
@@ -388,26 +408,95 @@ fn (mut app Workshop) handle_server_event(event string) bool {
 		'server_new' {
 			app.select_server(host.RemoteServer{id: host.new_remote_id() or { return true }})
 		}
+		'server_transport_ssh' { app.remote_transport = 'ssh'; app.remote_message = '' }
+		'server_transport_relay' { app.remote_transport = 'relay'; if app.remote_relay_id == '' { app.remote_relay_id = 'workbench' }; app.remote_message = '' }
 		'server_name' { app.remote_name = ui.text(event) }
 		'server_host' { app.remote_host = ui.text(event) }
 		'server_user' { app.remote_user = ui.text(event) }
 		'server_port' { app.remote_port = ui.text(event) }
+		'server_relay_url' { app.remote_relay_url = ui.text(event) }
+		'server_relay_id' { app.remote_relay_id = ui.text(event) }
+		'server_relay_token' { app.remote_relay_token = ui.text(event) }
+		'server_relay_var_key' { app.relay_target_var_key = ui.text(event) }
+		'server_relay_var_value' { app.relay_target_var_value = ui.text(event) }
+		'server_relay_var_secret_toggle' { app.relay_target_var_secret = !app.relay_target_var_secret }
+		'server_relay_pick_dir' {
+			dirs := ui.open_folder_dialog(title: ui_text('选择要部署的本地业务目录'))
+			if dirs.len > 0 { app.relay_target_source_dir = dirs[0] }
+		}
+		'server_relay_prepare' {
+			env_id := app.selected_relay_env_id()
+			if env_id == '' || app.relay_target_source_dir.trim_space() == '' {
+				app.remote_message = '请先选择目标环境和本地业务目录。'
+				return true
+			}
+			app.send_relay_target_command(host.ServerCommand{
+				action:           .relay_deploy_prepare
+				server:           app.server_form()
+				relay_env_id:     env_id
+				relay_source_dir: app.relay_target_source_dir.trim_space()
+			})
+		}
+		'server_relay_commit' {
+			preview := app.server_snapshot.relay_preview
+			if preview.deployment_id != '' && ui_confirm('确认零停机发布', '将把预检通过的版本发布到托管环境 ' + preview.env_id + '（不重启宿主 vhttpd）。') {
+				app.send_relay_target_command(host.ServerCommand{
+					action:              .relay_deploy_commit
+					server:              app.server_form()
+					relay_env_id:        preview.env_id
+					relay_deployment_id: preview.deployment_id
+					relay_note:          'workbench-relay-deploy'
+				})
+			}
+		}
+		'server_relay_vars_refresh' {
+			env_id := app.selected_relay_env_id()
+			if env_id != '' {
+				app.send_relay_target_command(host.ServerCommand{ action: .relay_vars_list, server: app.server_form(), relay_env_id: env_id })
+			}
+		}
+		'server_relay_var_save' {
+			env_id := app.selected_relay_env_id()
+			if env_id != '' && app.relay_target_var_key.trim_space() != '' {
+				app.send_relay_target_command(host.ServerCommand{
+					action:           .relay_vars_upsert
+					server:           app.server_form()
+					relay_env_id:     env_id
+					relay_var_key:    app.relay_target_var_key.trim_space()
+					relay_var_value:  app.relay_target_var_value
+					relay_var_secret: app.relay_target_var_secret
+				})
+				app.relay_target_var_value = ''
+			}
+		}
+		'server_relay_logs_refresh' {
+			env_id := app.selected_relay_env_id()
+			if env_id != '' {
+				app.send_relay_target_command(host.ServerCommand{ action: .relay_target_logs, server: app.server_form(), relay_env_id: env_id })
+			}
+		}
+		'server_relay_releases_refresh' {
+			env_id := app.selected_relay_env_id()
+			if env_id != '' {
+				app.send_relay_target_command(host.ServerCommand{ action: .relay_releases, server: app.server_form(), relay_env_id: env_id })
+			}
+		}
 		'server_password' { app.remote_password = ui.text(event) }
 		'server_key' { app.remote_auth = 'key'; app.remote_password = '' }
 		'server_password_mode' { app.remote_auth = 'password'; app.remote_password = '' }
 		'server_identity' { files := ui.open_file_dialog(title: ui_text('选择 SSH 私钥')); if files.len > 0 { app.remote_identity = files[0] } }
 		'server_identity_clear' { app.remote_identity = '' }
 		'server_save', 'server_connect' {
-			if app.remote_port != '' && !app.remote_port.bytes().all(it.is_digit()) { app.remote_message = 'SSH 端口请填写数字。'; return true }
+			if app.remote_transport != 'relay' && app.remote_port != '' && !app.remote_port.bytes().all(it.is_digit()) { app.remote_message = 'SSH 端口请填写数字。'; return true }
 			s := app.server_form()
 			s.validate() or { app.remote_message = err.msg(); return true }
-			if event == 'server_connect' && s.auth_method == 'password' { host.validate_ssh_password(app.remote_password) or { app.remote_message = err.msg(); return true } }
+			if event == 'server_connect' && !s.is_relay() && s.auth_method == 'password' { host.validate_ssh_password(app.remote_password) or { app.remote_message = err.msg(); return true } }
 			mut items := app.remote_servers.filter(it.id != s.id)
 			items << s
 			host.save_remote_servers(items) or { app.remote_message = err.msg(); return true }
 			app.remote_servers = items
 			if (!app.show_component_install || !app.component_deploy) && !app.returning_to_server_workspace(s.id) { app.set_environment(s.id) }
-			app.remote_message = '服务器已保存。连接后可在运行环境中安装运行包并创建实例。'
+			app.remote_message = if s.is_relay() { 'Relay 远端目标已保存。' } else { '服务器已保存。连接后可在运行环境中安装运行包并创建实例。' }
 			if event == 'server_connect' { app.server_command(.connect, '') }
 		}
 		'server_delete' {
@@ -455,6 +544,15 @@ fn (mut app Workshop) handle_server_event(event string) bool {
 		else {
 			if event.starts_with('server_select_') {
 				for s in app.remote_servers { if s.id == event.all_after('server_select_') { app.select_server(s) } }
+			} else if event.starts_with('server_relay_env_') {
+				app.relay_target_env_id = event.all_after('server_relay_env_')
+				app.send_relay_target_command(host.ServerCommand{ action: .relay_releases, server: app.server_form(), relay_env_id: app.relay_target_env_id })
+			} else if event.starts_with('server_relay_rollback_') {
+				rel_id := event.all_after('server_relay_rollback_')
+				env_id := app.selected_relay_env_id()
+				if env_id != '' && rel_id != '' && ui_confirm('确认回滚版本', '将把托管环境 ' + env_id + ' 回滚到版本 ' + rel_id + '。') {
+					app.send_relay_target_command(host.ServerCommand{ action: .relay_rollback, server: app.server_form(), relay_env_id: env_id, relay_release_id: rel_id })
+				}
 			}
 		}
 	}
@@ -494,27 +592,51 @@ fn remote_servers_view(app &Workshop, width f64) []ui.Element {
 	return rows
 }
 
+fn (app &Workshop) selected_relay_env_id() string {
+	if app.relay_target_env_id != '' && app.server_snapshot.relay_environments.any(it.env_id == app.relay_target_env_id) {
+		return app.relay_target_env_id
+	}
+	if app.server_snapshot.relay_environments.len > 0 {
+		return app.server_snapshot.relay_environments[0].env_id
+	}
+	return ''
+}
+
+fn (mut app Workshop) send_relay_target_command(cmd host.ServerCommand) {
+	next := app.server_sequence + 1
+	command := host.ServerCommand{ ...cmd, sequence: next }
+	select {
+		app.server_worker.commands <- command {
+			app.server_sequence = next
+			app.server_busy = true
+			app.remote_message = ''
+		}
+		else { app.remote_message = '操作正在处理中，请稍候。' }
+	}
+}
+
 fn server_detail_view(app &Workshop, width f64, connection_only ...bool) []ui.Element {
 	deployment_connection := connection_only.len > 0 && connection_only[0]
 	if app.remote_id == '' {
-		return [label('server_empty_title', '先添加一台服务器', 0, 18, width, 20, workbench_colors.ink),
-			ui.label('server_empty_help', '只需 SSH 地址和登录方式。\n服务器尚未安装 vhttpd 也可以添加，\n这里不需要 Admin Token。', ui.rect(0, 60, width, 90), ui.TextStyle{size: 13, color: workbench_colors.muted, lines: 4})]
+		return [label('server_empty_title', '先添加一台远端目标', 0, 18, width, 20, workbench_colors.ink),
+			ui.label('server_empty_help', '支持 SSH 服务器或鉴权 Relay 远端目标。\n选择协议并保存连接后即可管理运行环境或部署托管应用。', ui.rect(0, 60, width, 90), ui.TextStyle{size: 13, color: workbench_colors.muted, lines: 4})]
 	}
 	state := app.server_snapshot
 	active := state.server_id == app.remote_id
 	busy := app.server_busy || state.busy
+	is_relay := app.remote_transport == 'relay'
 	session_connected := active && state.connected
 	connected := session_connected && app.server_form() == state.server
-	status_visible := connected && !deployment_connection && state.supports_host_metrics()
+	status_visible := connected && !deployment_connection && !is_relay && state.supports_host_metrics()
 	mut terminal_visible := false
 	$if macos {
-		terminal_visible = connected && !deployment_connection && state.host_key.id == ''
+		terminal_visible = connected && !deployment_connection && !is_relay && state.host_key.id == ''
 	}
 	status_width := if status_visible { 92.0 } else { 0.0 }
 	terminal_width := if terminal_visible { 145.0 } else { 0.0 }
 	gap := if terminal_visible && status_visible { 10.0 } else { 0.0 }
 	title_width := if status_visible || terminal_visible { width - status_width - terminal_width - gap - 12 } else { width }
-	mut rows := [label('server_detail_title', if app.remote_servers.any(it.id == app.remote_id) { app.remote_name } else { ui_text('添加服务器') }, 0, 0, title_width, 20, workbench_colors.ink)]
+	mut rows := [label('server_detail_title', if app.remote_servers.any(it.id == app.remote_id) { app.remote_name } else { ui_text('添加远端目标') }, 0, 0, title_width, 20, workbench_colors.ink)]
 	if terminal_visible {
 		rows << button('server_terminal_open', '打开 SSH 终端…', width - terminal_width - status_width - gap, 0, terminal_width, false, !busy && state.control_path != '')
 	}
@@ -530,37 +652,56 @@ fn server_detail_view(app &Workshop, width f64, connection_only ...bool) []ui.El
 	}
 	message := if app.remote_message != '' { app.remote_message } else if active { state.message } else { '填写连接信息后，保存并连接。' }
 	notice_height := if active && state.error { 100.0 } else { 76.0 }
-	rows << state_notice('server_state', if active && state.host_key_changed { '主机指纹变化 · 已阻止连接' } else if busy { '正在连接…' } else if connected { '已连接 · 下一步准备运行环境' } else if active && state.error { '连接未完成' } else { 'SSH 连接' }, message, ui.rect(0, 38, width, notice_height), if active && state.host_key_changed { 'danger' } else if active && state.error { 'warning' } else if connected { 'good' } else { 'info' })
+	rows << state_notice('server_state', if active && state.host_key_changed { '主机指纹变化 · 已阻止连接' } else if busy { '正在连接…' } else if connected { if is_relay { '已通过鉴权 Relay 连接' } else { '已连接 · 下一步准备运行环境' } } else if active && state.error { '连接未完成' } else if is_relay { 'Relay 远端目标（Token 鉴权）' } else { 'SSH 连接' }, message, ui.rect(0, 38, width, notice_height), if active && state.host_key_changed { 'danger' } else if active && state.error { 'warning' } else if connected { 'good' } else { 'info' })
 	mut y := notice_height + 55
-	rows << ui.label('server_connection_section', '连接地址', ui.rect(0, y, width, 23), ui.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
-	y += 33
 	half := (width - 14) / 2
-	rows << label('server_name_label', '显示名称', 0, y, half, 11, workbench_colors.muted)
-	rows << label('server_host_label', 'SSH 主机', half + 14, y, half, 11, workbench_colors.muted)
-	rows << input('server_name', app.remote_name, '例如：测试环境', 0, y + 20, half, !busy)
-	rows << input('server_host', app.remote_host, 'IP 或 Host 别名', half + 14, y + 20, half, !busy)
-	y += 73
-	rows << label('server_user_label', '用户（可选）', 0, y, half, 11, workbench_colors.muted)
-	rows << label('server_port_label', '端口（可选）', half + 14, y, half, 11, workbench_colors.muted)
-	rows << input('server_user', app.remote_user, '沿用 SSH 配置', 0, y + 20, half, !busy)
-	rows << input('server_port', app.remote_port, '沿用 SSH 配置', half + 14, y + 20, half, !busy)
-	y += 83
-	rows << ui.label('server_auth_heading', '登录方式', ui.rect(0, y, width, 23), ui.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
-	y += 31
-	if auth := ssh_auth_choices('server_auth_choices', ui.rect(4, y, width - 8, 36),
-		app.remote_auth, !busy, 'server_key', 'server_password_mode') {
-		rows << auth
-	}
-	y += 49
-	if app.remote_auth == 'password' {
-		rows << ui.Element{...input('server_password', app.remote_password, 'SSH 登录密码', 0, y, width, !busy), secure: true}
-		rows << label('server_password_help', '仅本次连接使用，不保存到磁盘。', 0, y + 44, width, 11, workbench_colors.muted)
+	rows << ui.label('server_transport_section', '连接协议', ui.rect(0, y, width, 23), ui.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
+	y += 30
+	rows << button('server_transport_ssh', 'SSH 服务器', 0, y, half, !is_relay, !busy && !session_connected)
+	rows << button('server_transport_relay', 'Relay 远端目标（Token 鉴权）', half + 14, y, half, is_relay, !busy && !session_connected)
+	y += 50
+	if is_relay {
+		rows << label('server_name_label', '显示名称', 0, y, half, 11, workbench_colors.muted)
+		rows << label('server_relay_id_label', 'Relay ID', half + 14, y, half, 11, workbench_colors.muted)
+		rows << input('server_name', app.remote_name, '例如：云托管环境', 0, y + 20, half, !busy)
+		rows << input('server_relay_id', app.remote_relay_id, 'workbench', half + 14, y + 20, half, !busy)
+		y += 73
+		rows << label('server_relay_url_label', 'Relay 地址 (wss://...)', 0, y, width, 11, workbench_colors.muted)
+		rows << input('server_relay_url', app.remote_relay_url, 'wss://cloud.example.com/relay', 0, y + 20, width, !busy)
+		y += 73
+		rows << label('server_relay_token_label', 'Access Token（鉴权凭据）', 0, y, width, 11, workbench_colors.muted)
+		rows << ui.Element{...input('server_relay_token', app.remote_relay_token, '粘贴平台签发的 Access Token', 0, y + 20, width, !busy), secure: true}
+		y += 80
 	} else {
-		rows << button('server_identity', '选择私钥…', 0, y, half, false, !busy)
-		rows << button('server_identity_clear', '使用 SSH 配置', half + 14, y, half, false, !busy)
-		rows << label('server_identity_path', if app.remote_identity == '' { ui_text('使用系统密钥和 ssh-agent。') } else { app.remote_identity }, 0, y + 44, width, 11, workbench_colors.muted)
+		rows << ui.label('server_connection_section', '连接地址', ui.rect(0, y, width, 23), ui.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
+		y += 33
+		rows << label('server_name_label', '显示名称', 0, y, half, 11, workbench_colors.muted)
+		rows << label('server_host_label', 'SSH 主机', half + 14, y, half, 11, workbench_colors.muted)
+		rows << input('server_name', app.remote_name, '例如：测试环境', 0, y + 20, half, !busy)
+		rows << input('server_host', app.remote_host, 'IP 或 Host 别名', half + 14, y + 20, half, !busy)
+		y += 73
+		rows << label('server_user_label', '用户（可选）', 0, y, half, 11, workbench_colors.muted)
+		rows << label('server_port_label', '端口（可选）', half + 14, y, half, 11, workbench_colors.muted)
+		rows << input('server_user', app.remote_user, '沿用 SSH 配置', 0, y + 20, half, !busy)
+		rows << input('server_port', app.remote_port, '沿用 SSH 配置', half + 14, y + 20, half, !busy)
+		y += 83
+		rows << ui.label('server_auth_heading', '登录方式', ui.rect(0, y, width, 23), ui.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
+		y += 31
+		if auth := ssh_auth_choices('server_auth_choices', ui.rect(4, y, width - 8, 36),
+			app.remote_auth, !busy, 'server_key', 'server_password_mode') {
+			rows << auth
+		}
+		y += 49
+		if app.remote_auth == 'password' {
+			rows << ui.Element{...input('server_password', app.remote_password, 'SSH 登录密码', 0, y, width, !busy), secure: true}
+			rows << label('server_password_help', '仅本次连接使用，不保存到磁盘。', 0, y + 44, width, 11, workbench_colors.muted)
+		} else {
+			rows << button('server_identity', '选择私钥…', 0, y, half, false, !busy)
+			rows << button('server_identity_clear', '使用 SSH 配置', half + 14, y, half, false, !busy)
+			rows << label('server_identity_path', if app.remote_identity == '' { ui_text('使用系统密钥和 ssh-agent。') } else { app.remote_identity }, 0, y + 44, width, 11, workbench_colors.muted)
+		}
+		y += 86
 	}
-	y += 86
 	if !deployment_connection {
 		rows << button('server_save', '保存', 0, y, 75, false, !busy)
 	}
@@ -578,9 +719,95 @@ fn server_detail_view(app &Workshop, width f64, connection_only ...bool) []ui.El
 	}
 	rows << label('server_keyboard_help', if show_disconnect || busy { 'Tab 切换 · Shift+Tab 返回' } else { 'Tab 切换 · Shift+Tab 返回 · Return 连接' },
 		0, y, width, 10, workbench_colors.muted)
-	if !deployment_connection && session_connected {
+	if !deployment_connection && session_connected && !is_relay {
 		rows << ui.view('server_runtime_divider', ui.rect(0, y + 37, width, 1), ui.BoxStyle{bg: workbench_colors.line}, [])
 		rows << button('server_runtime', '管理运行环境 →', width - 165, y + 50, 165, false, connected && !busy)
+	}
+	if !deployment_connection && connected && is_relay {
+		y += 40
+		rows << ui.view('relay_workspace_divider', ui.rect(0, y, width, 1), ui.BoxStyle{bg: workbench_colors.line}, [])
+		y += 18
+		rows << ui.label('relay_envs_title', '托管环境 · 零停机部署', ui.rect(0, y, width - 110, 22), ui.TextStyle{size: 14, bold: true, color: workbench_colors.ink})
+		rows << button('server_refresh', '刷新列表', width - 96, y - 4, 96, false, !busy)
+		y += 34
+		selected_env := app.selected_relay_env_id()
+		if state.relay_environments.len == 0 {
+			rows << label('relay_envs_empty', '当前账号下尚无托管环境，请在云端控制台创建后刷新。', 0, y, width, 12, workbench_colors.muted)
+			y += 28
+		} else {
+			env_items := state.relay_environments.map(ui.ListItem{
+				id:          'server_relay_env_' + it.env_id
+				title:       it.project_name + ' / ' + it.env_name
+				description: if it.active_release_id != '' { it.active_release_id } else { ui_text('未发布') }
+				enabled:     !busy
+			})
+			env_h := workbench_item_list_height(env_items, 150)
+			if list := workbench_item_list('workbench_list_relay_envs', ui_text('托管环境'),
+				ui.rect(0, y, width, env_h), env_items, 'server_relay_env_' + selected_env) {
+				rows << list
+				y += env_h + 12
+			}
+			for env in state.relay_environments {
+				if env.env_id == selected_env {
+					rows << label('relay_env_url', 'API 地址：' + env.public_base_url, 0, y, width, 11, workbench_colors.muted)
+					y += 24
+					break
+				}
+			}
+			if 'deploy' in state.relay_capabilities.capabilities {
+				rows << label('relay_dir_label', '本地业务目录：' + if app.relay_target_source_dir != '' { app.relay_target_source_dir } else { '尚未选择' }, 0, y, width, 11, workbench_colors.muted)
+				y += 24
+				rows << button('server_relay_pick_dir', '选择目录…', 0, y, 120, false, !busy)
+				rows << button('server_relay_prepare', '预览并校验部署', 132, y, 150, true, !busy && app.relay_target_source_dir != '')
+				y += 46
+				if state.relay_preview.deployment_id != '' && state.relay_preview.env_id == selected_env {
+					rows << label('relay_preview_summary', '预检通过 · 函数：' + state.relay_preview.functions.join(', ') + ' · 文件：${state.relay_preview.files.len}', 0, y, width, 12, workbench_colors.ink)
+					y += 28
+					rows << button('server_relay_commit', '确认零停机发布', 0, y, 160, true, !busy)
+					y += 46
+				}
+			}
+			if 'rollback' in state.relay_capabilities.capabilities {
+				rows << button('server_relay_releases_refresh', '加载历史版本', 0, y, 120, false, !busy)
+				rows << button('server_relay_vars_refresh', '加载环境变量', 132, y, 120, false, !busy)
+				rows << button('server_relay_logs_refresh', '加载运行日志', 264, y, 120, false, !busy)
+				y += 46
+				for i, rel in state.relay_releases {
+					if i >= 5 { break }
+					tag := if rel.active { ' [当前]' } else { '' }
+					rows << label('relay_rel_${i}', rel.release_id + tag + ' · ' + rel.functions.join(','), 0, y + 6, width - 92, 11, workbench_colors.ink)
+					if !rel.active {
+						rows << button('server_relay_rollback_' + rel.release_id, '回滚', width - 80, y, 80, false, !busy)
+					}
+					y += 36
+				}
+			}
+			if 'vars' in state.relay_capabilities.capabilities {
+				rows << label('relay_vars_heading', '环境变量 / 凭据', 0, y + 4, width, 12, workbench_colors.ink)
+				y += 26
+				rows << input('server_relay_var_key', app.relay_target_var_key, '变量名（如 WECHAT_APP_ID / GREETING）', 0, y, half, !busy)
+				rows << input('server_relay_var_value', app.relay_target_var_value, '变量值', half + 14, y, half, !busy)
+				y += 42
+				rows << button('server_relay_var_secret_toggle', if app.relay_target_var_secret { '密文：开启' } else { '密文：关闭' }, 0, y, 110, false, !busy)
+				rows << button('server_relay_var_save', '保存变量', 122, y, 110, true, !busy && app.relay_target_var_key.trim_space() != '')
+				y += 44
+				for i, v in state.relay_vars {
+					if i >= 8 { break }
+					rows << label('relay_var_${i}', v.key + ' = ' + if v.configured { v.value_preview } else { '（未配置）' }, 0, y, width, 11, workbench_colors.muted)
+					y += 20
+				}
+			}
+			if state.relay_logs_items.len > 0 {
+				y += 10
+				rows << label('relay_logs_heading', '最近运行日志', 0, y, width, 12, workbench_colors.ink)
+				y += 24
+				for i, item in state.relay_logs_items {
+					if i >= 8 { break }
+					rows << label('relay_log_${i}', '${item.function_name} · HTTP ${item.status} · ${item.duration_ms}ms ${item.error_code}', 0, y, width, 11, workbench_colors.muted)
+					y += 20
+				}
+			}
+		}
 	}
 	return rows
 }

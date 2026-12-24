@@ -9,19 +9,40 @@ import os
 import runtime_upgrade
 import time
 
-// A server is SSH access, independent of any installed runtime or Admin token.
+// A remote target is either SSH access or an authenticated Relay endpoint.
 pub struct RemoteServer {
 pub:
-	id string
-	name string
-	ssh_host string
-	ssh_user string
-	ssh_port int
+	id            string
+	name          string
+	transport     string = 'ssh'
+	ssh_host      string
+	ssh_user      string
+	ssh_port      int
 	identity_file string
-	auth_method string = 'key'
+	auth_method   string = 'key'
+	relay_url     string
+	relay_id      string = 'workbench'
+	relay_token   string
+}
+
+pub fn (s RemoteServer) is_relay() bool {
+	return s.transport.trim_space().to_lower() == 'relay'
 }
 
 pub fn (s RemoteServer) validate() ! {
+	if s.is_relay() {
+		if s.id.trim_space() == '' || s.name.trim_space() == '' {
+			return error('请填写连接名称。')
+		}
+		validate_relay_target_url(s.relay_url)!
+		if s.relay_id.trim_space() == '' {
+			return error('请填写 Relay ID（默认 workbench）。')
+		}
+		if s.relay_token.trim_space() == '' {
+			return error('请填写 Relay Access Token。')
+		}
+		return
+	}
 	// Reuse the transport validation without inventing an Admin credential.
 	RemoteProfile{id: s.id, name: s.name, ssh_host: s.ssh_host, ssh_user: s.ssh_user,
 		ssh_port: s.ssh_port, identity_file: s.identity_file, auth_method: s.auth_method,
@@ -60,9 +81,21 @@ pub fn save_remote_servers(items []RemoteServer) ! {
 	os.mv(temp, path)!
 }
 
-pub enum ServerAction { metrics application_variables takeover_auto  uninstall_application remove_environment remove_runtime relay_probe mcp_ordinary_relay mcp_package mcp_lifecycle mcp_inspect mcp_shared_config mcp_runtime_upgrade mcp_release mcp_hub mcp_public_ingress relay_logs relay_load relay_save relay_delete connect trust disconnect inspect install create start upgrade prepare_deploy deploy discard_deploy shutdown }
+pub enum ServerAction { metrics application_variables takeover_auto  uninstall_application remove_environment remove_runtime relay_probe mcp_ordinary_relay mcp_package mcp_lifecycle mcp_inspect mcp_shared_config mcp_runtime_upgrade mcp_release mcp_hub mcp_public_ingress relay_logs relay_load relay_save relay_delete relay_deploy_prepare relay_deploy_commit relay_releases relay_rollback relay_vars_list relay_vars_upsert relay_target_logs relay_takeover connect trust disconnect inspect install create start upgrade prepare_deploy deploy discard_deploy shutdown }
 pub struct ServerCommand {
 pub:
+	relay_env_id            string
+	relay_source_dir        string
+	relay_deployment_id     string
+	relay_release_id        string
+	relay_note              string
+	relay_var_key           string
+	relay_var_value         string
+	relay_var_secret        bool
+	relay_var_remove        string
+	relay_takeover_action   string
+	relay_takeover_accounts []string
+	relay_takeover_lease_id string
 	build_frontend bool
 	metrics_session string
 	metrics_reply chan ServerMetricsReply
@@ -158,6 +191,14 @@ pub:
 	mcp_upgrade_preview McpUpgradePreview
 	mcp_shared_config_preview McpSharedConfigReport
 	deployments []ApplicationDeploymentStatus
+	relay_capabilities RelayTargetCapabilities
+	relay_environments []RelayManagedEnvironment
+	relay_preview      RelayDeployPreview
+	relay_deploy_result RelayDeployResult
+	relay_releases     []RelayRelease
+	relay_vars         []RelayEnvVar
+	relay_logs_items   []RelayFunctionLog
+	relay_takeover_status string
 	upgrades []RemoteRuntimeUpgrade
 	runtimes []RemoteRuntime
 	release_tag string
@@ -192,6 +233,7 @@ mut:
 	ssh_executable string = ssh_tool('ssh')
 	scp_executable string = ssh_tool('scp')
 	server RemoteServer
+	relay_client &RelayTargetClient = unsafe { nil }
 	process &os.Process = unsafe { nil }
 	prompts &RemoteAskpass = unsafe { nil }
 	directory string
@@ -241,6 +283,10 @@ fn (mut s ServerSession) close() {
  $if windows { revoke_windows_session(s.windows_ticket) }
  s.windows_ticket = ''
  s.ready_output = ''
+	if !isnil(s.relay_client) {
+		s.relay_client.close()
+		s.relay_client = unsafe { nil }
+	}
 	if !isnil(s.prompts) { s.prompts.close(); s.prompts = unsafe { nil } }
 	if !isnil(s.process) {
 		s.process.signal_term()
@@ -266,6 +312,32 @@ fn (s &ServerSession) destination_args() []string {
 
 fn (mut s ServerSession) connect(server RemoteServer, password string) ! {
 	server.validate()!
+	if server.is_relay() {
+		s.close()
+		s.server = server
+		mut client := connect_relay_target(server.relay_url, server.relay_id, server.relay_token)!
+		s.relay_client = client
+		caps := client.fetch_capabilities() or {
+			s.close()
+			return err
+		}
+		envs := client.list_environments() or {
+			s.close()
+			return err
+		}
+		s.state = ServerSnapshot{
+			server:             server
+			server_id:          server.id
+			connected:          true
+			busy:               false
+			error:              false
+			platform:           'relay:' + caps.mode
+			message:            '已通过鉴权 Relay 连接（${caps.principal.email}），共发现 ${envs.len} 个托管环境。'
+			relay_capabilities: caps
+			relay_environments: envs
+		}
+		return
+	}
 	if server.auth_method == 'password' { validate_ssh_password(password)! }
 	if server.auth_method == 'key' && server.identity_file != '' && !os.is_file(server.identity_file) { return error('SSH 私钥不存在。') }
 	s.close()
@@ -360,6 +432,23 @@ fn (s &ServerSession) shell_limited(script string, timeout i64, max_output int) 
 }
 
 fn (mut s ServerSession) inspect() ! {
+	if s.server.is_relay() {
+		if isnil(s.relay_client) || !s.relay_client.is_connected() {
+			return error('Relay 连接已断开，请重新连接。')
+		}
+		caps := s.relay_client.fetch_capabilities()!
+		envs := s.relay_client.list_environments()!
+		s.state = ServerSnapshot{
+			...s.state
+			connected:          true
+			error:              false
+			platform:           'relay:' + caps.mode
+			message:            '已刷新托管环境列表，共 ${envs.len} 个环境。'
+			relay_capabilities: caps
+			relay_environments: envs
+		}
+		return
+	}
 	output := s.shell($embed_file('remote_scripts/inspect.sh').to_string(), 12000)!
 	mut platform := ''
 	mut root := ''
@@ -670,6 +759,127 @@ fn server_supervise(w ServerWorker, ssh_executable string) {
 					.metrics, .takeover_auto, .relay_probe, .mcp_ordinary_relay, .mcp_package, .mcp_lifecycle, .mcp_inspect, .mcp_hub, .mcp_release, .mcp_runtime_upgrade, .mcp_shared_config, .mcp_public_ingress {}
 					.relay_logs {s.read_relay_logs(command) or {s.state = ServerSnapshot{...s.state, relay_logs_error:'远端进程日志暂时不可用。'}}}
 					.relay_load, .relay_save, .relay_delete {s.relay_catalog_operation(command) or {failure = err.msg()}}
+					.relay_deploy_prepare {
+						if isnil(s.relay_client) || !s.relay_client.is_connected() {
+							failure = '请先连接 Relay 远端目标。'
+						} else {
+							preview := s.relay_client.prepare_deploy(command.relay_env_id, command.relay_source_dir,
+								s.state.relay_capabilities.limits.max_bundle_files,
+								s.state.relay_capabilities.limits.max_bundle_bytes) or {
+								failure = err.msg()
+								RelayDeployPreview{}
+							}
+							if failure == '' {
+								s.state = ServerSnapshot{...s.state, error: false, relay_preview: preview, message: '预检通过：发现 ${preview.functions.len} 个函数、${preview.files.len} 个文件。'}
+							}
+						}
+					}
+					.relay_deploy_commit {
+						if isnil(s.relay_client) || !s.relay_client.is_connected() {
+							failure = '请先连接 Relay 远端目标。'
+						} else {
+							res := s.relay_client.commit_deploy(command.relay_env_id, command.relay_deployment_id, command.relay_note) or {
+								failure = err.msg()
+								RelayDeployResult{}
+							}
+							if failure == '' {
+								envs := s.relay_client.list_environments() or { s.state.relay_environments }
+								releases := s.relay_client.list_releases(command.relay_env_id, 20) or { s.state.relay_releases }
+								s.state = ServerSnapshot{...s.state, error: false, relay_preview: RelayDeployPreview{}, relay_deploy_result: res, relay_environments: envs, relay_releases: releases, message: '零停机发布成功：当前生效版本 ${res.release_id}。'}
+							}
+						}
+					}
+					.relay_releases {
+						if isnil(s.relay_client) || !s.relay_client.is_connected() {
+							failure = '请先连接 Relay 远端目标。'
+						} else {
+							releases := s.relay_client.list_releases(command.relay_env_id, 20) or {
+								failure = err.msg()
+								[]RelayRelease{}
+							}
+							if failure == '' {
+								s.state = ServerSnapshot{...s.state, error: false, relay_releases: releases}
+							}
+						}
+					}
+					.relay_rollback {
+						if isnil(s.relay_client) || !s.relay_client.is_connected() {
+							failure = '请先连接 Relay 远端目标。'
+						} else {
+							res := s.relay_client.rollback_release(command.relay_env_id, command.relay_release_id) or {
+								failure = err.msg()
+								RelayDeployResult{}
+							}
+							if failure == '' {
+								envs := s.relay_client.list_environments() or { s.state.relay_environments }
+								releases := s.relay_client.list_releases(command.relay_env_id, 20) or { s.state.relay_releases }
+								s.state = ServerSnapshot{...s.state, error: false, relay_deploy_result: res, relay_environments: envs, relay_releases: releases, message: '已回滚至版本 ${res.active_release_id}。'}
+							}
+						}
+					}
+					.relay_vars_list {
+						if isnil(s.relay_client) || !s.relay_client.is_connected() {
+							failure = '请先连接 Relay 远端目标。'
+						} else {
+							vars := s.relay_client.list_vars(command.relay_env_id) or {
+								failure = err.msg()
+								[]RelayEnvVar{}
+							}
+							if failure == '' {
+								s.state = ServerSnapshot{...s.state, error: false, relay_vars: vars}
+							}
+						}
+					}
+					.relay_vars_upsert {
+						if isnil(s.relay_client) || !s.relay_client.is_connected() {
+							failure = '请先连接 Relay 远端目标。'
+						} else {
+							mut set_items := []RelayEnvVarInput{}
+							mut remove_keys := []string{}
+							if command.relay_var_remove != '' {
+								remove_keys << command.relay_var_remove
+							} else if command.relay_var_key != '' {
+								set_items << RelayEnvVarInput{
+									key:       command.relay_var_key
+									value:     command.relay_var_value
+									is_secret: command.relay_var_secret
+								}
+							}
+							s.relay_client.upsert_vars(command.relay_env_id, set_items, remove_keys) or { failure = err.msg() }
+							if failure == '' {
+								vars := s.relay_client.list_vars(command.relay_env_id) or { s.state.relay_vars }
+								s.state = ServerSnapshot{...s.state, error: false, relay_vars: vars, message: '环境变量已保存并生效。'}
+							}
+						}
+					}
+					.relay_target_logs {
+						if isnil(s.relay_client) || !s.relay_client.is_connected() {
+							failure = '请先连接 Relay 远端目标。'
+						} else {
+							logs := s.relay_client.query_logs(command.relay_env_id, '', 50) or {
+								failure = err.msg()
+								[]RelayFunctionLog{}
+							}
+							if failure == '' {
+								s.state = ServerSnapshot{...s.state, error: false, relay_logs_items: logs}
+							}
+						}
+					}
+					.relay_takeover {
+						if isnil(s.relay_client) || !s.relay_client.is_connected() {
+							failure = '请先连接 Relay 远端目标。'
+						} else {
+							status_json := s.relay_client.control_takeover(command.relay_takeover_action,
+								command.relay_env_id, command.relay_takeover_accounts,
+								command.relay_takeover_lease_id, 900000) or {
+								failure = err.msg()
+								''
+							}
+							if failure == '' {
+								s.state = ServerSnapshot{...s.state, error: false, relay_takeover_status: status_json, message: 'Takeover 状态已更新。'}
+							}
+						}
+					}
 					.connect { s.connect(command.server, command.password) or { s.close(); failure = err.msg() } }
 					.trust {
 						if !isnil(s.prompts) && command.host_key_id != '' && command.host_key_id == s.state.host_key.id && !s.state.host_key_changed {

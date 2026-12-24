@@ -160,9 +160,18 @@ mut:
 	remote_profiles []host.RemoteProfile
 	remote_id string
 	remote_name string
+	remote_transport string = 'ssh'
 	remote_host string
 	remote_user string
 	remote_port string
+	remote_relay_url string
+	remote_relay_id string = 'workbench'
+	remote_relay_token string
+	relay_target_env_id string
+	relay_target_source_dir string
+	relay_target_var_key string
+	relay_target_var_value string
+	relay_target_var_secret bool
 	remote_admin_port string
 	remote_identity string
 	remote_auth string = 'key'
