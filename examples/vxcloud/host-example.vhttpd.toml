@@ -1,0 +1,45 @@
+# Host environment reference configuration for running vxcloud as an installed plugin.
+# Operators configure the shared PostgreSQL resource and multi-session Relay Hub once,
+# then install examples/vxcloud/component.toml via Workbench ("安装独立应用").
+version = 2
+include = ["apps/vxcloud/component.toml"]
+
+[server]
+pid_file = ".runtime/vxcloud-host.pid"
+
+[observability]
+event_log = ".runtime/vxcloud-host.events.ndjson"
+
+[listeners.admin]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 19990
+
+[listeners.relay_edge]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 19891
+
+[control]
+listener = "listener:admin"
+token = "${env.VHTTPD_ADMIN_TOKEN}"
+
+[resources.db.vxcloud]
+kind = "pgsql"
+host = "${env.VXCLOUD_DB_HOST:-127.0.0.1}"
+port = 5432
+username = "${env.VXCLOUD_DB_USER}"
+password = "${env.VXCLOUD_DB_PASSWORD}"
+database = "${env.VXCLOUD_DB_NAME}"
+pool_size = 8
+
+[relays.workbench]
+mode = "hub"
+carrier = "websocket"
+listener = "listener:relay_edge"
+path = "/relay"
+multi_session = true
+auth_adapter = "adapter:vxcloud_relay_auth"
+auth_route = "relay/auth"

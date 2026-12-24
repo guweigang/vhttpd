@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>vxcloud · 微信小程序云托管控制台</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --line: #334155; --fg: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ok: #4ade80; --err: #f87171; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); line-height: 1.5; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+    main { max-width: 1040px; margin: 24px auto; padding: 0 20px 60px; display: grid; gap: 18px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    h1, h2, h3 { margin: 0 0 12px; }
+    h1 { font-size: 18px; }
+    h2 { font-size: 16px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+    input, select, button { font: inherit; }
+    input, select { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #0b1220; color: var(--fg); }
+    button { padding: 8px 14px; border-radius: 8px; border: 0; background: var(--accent); color: #082f49; font-weight: 600; cursor: pointer; }
+    button.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+    button.danger { background: var(--err); color: #450a0a; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .muted { color: var(--muted); font-size: 13px; }
+    code, pre { background: #0b1220; border: 1px solid var(--line); border-radius: 8px; padding: 2px 6px; font-size: 12px; }
+    pre { padding: 10px; overflow-x: auto; }
+    .item { padding: 12px; border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; }
+    .msg { padding: 10px 12px; border-radius: 8px; margin-bottom: 10px; display: none; }
+    .msg.ok { display: block; background: #052e16; border: 1px solid #166534; color: var(--ok); }
+    .msg.err { display: block; background: #450a0a; border: 1px solid #991b1b; color: var(--err); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>vxcloud · 微信云托管控制台（邀测版）</h1>
+    <div class="row" id="userBar"></div>
+  </header>
+  <main>
+    <div id="flash" class="msg"></div>
+
+    <section id="authView" class="grid2">
+      <div class="card">
+        <h2>开发者登录</h2>
+        <label>邮箱</label><input id="loginEmail" type="email" placeholder="dev@example.com" />
+        <label>密码</label><input id="loginPassword" type="password" />
+        <div class="row" style="margin-top:14px"><button onclick="doLogin()">登录</button></div>
+      </div>
+      <div class="card">
+        <h2>邀请码注册</h2>
+        <label>邀请码</label><input id="regInvite" placeholder="VXC-XXXXXXXXXXXX" />
+        <label>邮箱</label><input id="regEmail" type="email" placeholder="dev@example.com" />
+        <label>昵称</label><input id="regName" placeholder="开发者昵称" />
+        <label>密码（至少 8 位）</label><input id="regPassword" type="password" />
+        <div class="row" style="margin-top:14px"><button onclick="doRegister()">注册并登录</button></div>
+      </div>
+    </section>
+
+    <section id="appView" class="hidden">
+      <div class="grid2">
+        <div class="card">
+          <h2>创建小程序项目</h2>
+          <label>项目名称</label><input id="prjName" placeholder="例如：我的咖啡小程序" />
+          <label>描述（可选）</label><input id="prjDesc" />
+          <div class="row" style="margin-top:14px"><button onclick="createProject()">创建项目</button></div>
+        </div>
+        <div class="card">
+          <h2>创建云环境</h2>
+          <label>所属项目</label><select id="envProject"></select>
+          <label>环境标识（如 dev / prod）</label><input id="envName" value="prod" />
+          <label>微信 AppID（可选，稍后也可配置）</label><input id="envWxAppId" placeholder="wx..." />
+          <label>微信 AppSecret（加密保存）</label><input id="envWxSecret" type="password" />
+          <div class="row" style="margin-top:14px"><button onclick="createEnv()">创建环境</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>我的托管环境</h2>
+        <p class="muted">在小程序 <code>client/vhttpd.js</code> 中将 <code>baseURL</code> 配置为环境的 API 地址即可直接调用，所有小程序共用同一备案域名。</p>
+        <div id="envList"></div>
+      </div>
+
+      <div class="card">
+        <h2>Workbench Relay 接入令牌（PAT）</h2>
+        <p class="muted">在 vhttpd Workbench 选择「添加远端目标 → Relay（Token 鉴权）」，填入下方 Relay 地址与令牌即可零停机预览、发布云函数与开启真机 Takeover 调试。</p>
+        <div class="row">
+          <input id="tokName" placeholder="令牌名称（例如 MacBook Workbench）" style="max-width:280px" />
+          <button onclick="createToken()">生成新令牌</button>
+        </div>
+        <div id="newTokenBox" class="hidden" style="margin-top:12px">
+          <pre id="newTokenText"></pre>
+        </div>
+        <div id="tokenList"></div>
+      </div>
+    </section>
+  </main>
+<script>
+let token = localStorage.getItem('vxcloud_session') || '';
+const $ = id => document.getElementById(id);
+function flash(text, kind = 'ok') { const el = $('flash'); el.className = 'msg ' + kind; el.textContent = text; }
+async function api(path, method = 'GET', body) {
+  const res = await fetch(path, {
+    method,
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error?.message || data?.error?.code || ('HTTP ' + res.status));
+  return data;
+}
+async function doLogin() {
+  try {
+    const r = await api('/api/console/login', 'POST', { email: $('loginEmail').value, password: $('loginPassword').value });
+    token = r.token; localStorage.setItem('vxcloud_session', token); flash('登录成功'); await refresh();
+  } catch (e) { flash(e.message, 'err'); }
+}
+async function doRegister() {
+  try {
+    const r = await api('/api/console/register', 'POST', {
+      inviteCode: $('regInvite').value, email: $('regEmail').value, displayName: $('regName').value, password: $('regPassword').value,
+    });
+    token = r.token; localStorage.setItem('vxcloud_session', token); flash('注册成功'); await refresh();
+  } catch (e) { flash(e.message, 'err'); }
+}
+function logout() { token = ''; localStorage.removeItem('vxcloud_session'); $('appView').classList.add('hidden'); $('authView').classList.remove('hidden'); $('userBar').innerHTML = ''; }
+async function createProject() {
+  try { await api('/api/console/projects', 'POST', { name: $('prjName').value, description: $('prjDesc').value }); $('prjName').value = ''; flash('项目已创建'); await refresh(); }
+  catch (e) { flash(e.message, 'err'); }
+}
+async function createEnv() {
+  try {
+    await api('/api/console/envs', 'POST', {
+      projectId: $('envProject').value, name: $('envName').value, wxAppId: $('envWxAppId').value, wxAppSecret: $('envWxSecret').value,
+    });
+    $('envWxSecret').value = ''; flash('环境已创建'); await refresh();
+  } catch (e) { flash(e.message, 'err'); }
+}
+async function createToken() {
+  try {
+    const r = await api('/api/console/tokens', 'POST', { name: $('tokName').value || 'workbench' });
+    $('newTokenBox').classList.remove('hidden');
+    $('newTokenText').textContent = 'Relay URL: ' + r.relayURL + '\nAccess Token（仅展示一次，请立即保存）: ' + r.token;
+    flash('已生成 Workbench 令牌'); await refresh();
+  } catch (e) { flash(e.message, 'err'); }
+}
+async function revokeToken(id) {
+  try { await api('/api/console/tokens/revoke', 'POST', { tokenId: id }); flash('已撤销令牌'); await refresh(); }
+  catch (e) { flash(e.message, 'err'); }
+}
+async function refresh() {
+  if (!token) return;
+  try {
+    const me = await api('/api/console/me');
+    $('authView').classList.add('hidden'); $('appView').classList.remove('hidden');
+    $('userBar').innerHTML = `<span class="muted">${me.user.email}</span><button class="ghost" onclick="logout()">退出</button>`;
+    const [prjs, envs, toks] = await Promise.all([api('/api/console/projects'), api('/api/console/envs'), api('/api/console/tokens')]);
+    $('envProject').innerHTML = prjs.projects.map(p => `<option value="${p.projectId}">${p.name} (${p.projectId})</option>`).join('');
+    $('envList').innerHTML = envs.environments.length ? envs.environments.map(e => `
+      <div class="item">
+        <div class="row" style="justify-content:space-between">
+          <strong>${e.project_name} / ${e.env_name}</strong>
+          <code>${e.env_id}</code>
+        </div>
+        <div class="muted" style="margin-top:6px">小程序 baseURL：<code>${e.public_base_url}</code></div>
+        <div class="muted">当前版本：<code>${e.active_release_id || '未发布'}</code> · 微信 AppID：<code>${e.wx_app_id || '未配置'}</code> (${e.wx_secret_configured ? 'Secret 已加密存储' : '未配置 Secret'})</div>
+      </div>`).join('') : '<p class="muted">暂无环境，请先创建项目和环境。</p>';
+    $('tokenList').innerHTML = toks.tokens.map(t => `
+      <div class="item row" style="justify-content:space-between">
+        <div><strong>${t.name}</strong> <code>${t.tokenId}</code> <span class="muted">scopes: ${t.scopes} · ${t.revoked ? '已撤销' : '有效'}</span></div>
+        ${t.revoked ? '' : `<button class="danger" onclick="revokeToken('${t.tokenId}')">撤销</button>`}
+      </div>`).join('');
+  } catch (e) { logout(); flash(e.message, 'err'); }
+}
+refresh();
+</script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+version = 2
+
+[listeners.vxcloud]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 19890
+
+[engines.vxcloud]
+kind = "vjsx"
+entry = "app.mts"
+module_root = "."
+runtime_profile = "node"
+thread_count = 2
+execution_timeout_ms = 5000
+promise_timeout_ms = 10000
+memory_limit_mb = 128
+max_requests = 5000
+enable_fs = true
+enable_network = true
+resources = ["resource:db/vxcloud"]
+
+[adapters.vxcloud_http]
+kind = "http-handler"
+engine = "engine:vxcloud"
+
+[adapters.vxcloud_relay_auth]
+kind = "http-handler"
+engine = "engine:vxcloud"
+
+[adapters.vxcloud_relay_rpc]
+kind = "http-handler"
+engine = "engine:vxcloud"
+
+[adapters.vxcloud_takeover_control]
+kind = "debug-control"
+options.route = "debug/http"
+
+[[pipelines]]
+id = "vxcloud.http"
+group = "vxcloud"
+ingress = "listener:vxcloud"
+match.paths = ["*"]
+egress = "adapter:vxcloud_http"
+
+[[pipelines]]
+id = "workbench/remote/capabilities"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
+id = "workbench/remote/envs.list"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
+id = "workbench/remote/deploy.prepare"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
+id = "workbench/remote/deploy.commit"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
+id = "workbench/remote/releases.list"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
+id = "workbench/remote/deploy.rollback"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
+id = "workbench/remote/vars.list"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
+id = "workbench/remote/vars.upsert"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
+id = "workbench/remote/logs.query"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
+id = "debug/control"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_takeover_control"
