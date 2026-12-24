@@ -634,8 +634,8 @@ fn validate_v2_config_keys(doc toml.Doc, root map[string]toml.Any) ! {
 	validate_provider_specs(doc)!
 	validate_pipeline_specs(root)!
 	validate_named_specs(root, 'relays', ['mode', 'carrier', 'listener', 'auth', 'url', 'path',
-		'node_id', 'token', 'autostart', 'max_channels', 'channel_buffer', 'reconnect_delay_ms',
-		'options'])!
+		'node_id', 'token', 'autostart', 'multi_session', 'auth_adapter', 'auth_route',
+		'max_channels', 'channel_buffer', 'reconnect_delay_ms', 'options'])!
 }
 
 fn validate_provider_specs(doc toml.Doc) ! {

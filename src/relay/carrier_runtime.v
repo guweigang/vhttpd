@@ -41,6 +41,10 @@ pub fn (mut rt Runtime) receive_from_carrier(carrier_id string, frame WireFrame,
 	return rt.handle_inbound_frame(carrier_id, frame, default_buffer_limit)
 }
 
+pub fn (mut rt Runtime) receive_from_carrier_authenticated(carrier_id string, frame WireFrame, default_buffer_limit int) InboundOutcome {
+	return rt.handle_inbound_frame_with_auth(carrier_id, frame, default_buffer_limit, true)
+}
+
 pub fn (mut rt Runtime) receive_raw_from_carrier(carrier_id string, raw string, default_buffer_limit int) InboundOutcome {
 	frame := decode_frame(raw) or {
 		return InboundOutcome{

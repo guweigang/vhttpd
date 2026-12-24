@@ -36,7 +36,11 @@ pub:
 }
 
 pub fn (rt Runtime) prepare_outbound_delivery(outcome dispatch.DeliveryOutcome) OutboundOutcome {
-	projection := rt.project_delivery(outcome)
+	return rt.prepare_outbound_delivery_for_carrier(outcome, '')
+}
+
+pub fn (rt Runtime) prepare_outbound_delivery_for_carrier(outcome dispatch.DeliveryOutcome, target_carrier_id string) OutboundOutcome {
+	projection := rt.project_delivery_for_carrier(outcome, target_carrier_id)
 	if projection.error != '' {
 		return OutboundOutcome{
 			action: .rejected

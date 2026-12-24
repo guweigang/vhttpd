@@ -134,6 +134,10 @@ pub fn (rt Runtime) project_delivery(outcome dispatch.DeliveryOutcome) DeliveryP
 	return delivery_projection(rt.carriers, outcome)
 }
 
+pub fn (rt Runtime) project_delivery_for_carrier(outcome dispatch.DeliveryOutcome, target_carrier_id string) DeliveryProjection {
+	return delivery_projection_for_carrier(rt.carriers, outcome, target_carrier_id)
+}
+
 pub fn (rt Runtime) hub_relay_by_path(path string) ?RelayDescriptor {
 	normalized := normalize_relay_path(path)
 	mut ids := rt.descriptors.keys()

@@ -140,7 +140,7 @@ fn (app &App) relay_frame_targets_database(relay_id string, carrier_id string, f
 		pipeline := view.plan.pipeline(exchange.pipeline) or { continue }
 		if pipeline.egress.domain != .adapter { continue }
 		adapter := view.plan.adapters[pipeline.egress.id] or { continue }
-		if adapter.kind in ['db-resource', 'debug-http', 'debug-control'] { return true }
+		if adapter.kind in ['db-resource', 'debug-http', 'debug-control', 'http-handler'] { return true }
 	}
 	return false
 }

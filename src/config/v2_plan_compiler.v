@@ -182,10 +182,12 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 			auth:    auth_ref.option()
 			options: runtime_plan.PlanOptions{
 				strings: merge_string_options({
-					'url':     spec.url
-					'path':    spec.path
-					'node_id': spec.node_id
-					'token':   spec.token
+					'url':          spec.url
+					'path':         spec.path
+					'node_id':      spec.node_id
+					'token':        spec.token
+					'auth_adapter': spec.auth_adapter
+					'auth_route':   spec.auth_route
 				}, spec.options)
 				ints:    nonzero_int_options({
 					'max_channels':       spec.max_channels
@@ -193,7 +195,8 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 					'reconnect_delay_ms': spec.reconnect_delay_ms
 				})
 				bools:   {
-					'autostart': spec.autostart
+					'autostart':     spec.autostart
+					'multi_session': spec.multi_session
 				}
 			}
 		}
@@ -825,7 +828,8 @@ fn validate_adapter_semantics(plan runtime_plan.RuntimePlan) ! {
                     if pipeline.ingress.domain != .relay { return error('takeover_requires_relay_ingress:${id}') }
                     descriptor := plan.relays[pipeline.ingress.id] or { return error('takeover_unknown_relay:${id}') }
                     expected := if adapter.kind == 'debug-control' { 'hub' } else { 'agent' }
-                    if descriptor.mode != expected || descriptor.options.strings['token'] == '' { return error('takeover_requires_authenticated_${expected}:${id}') }
+                    has_auth := descriptor.options.strings['token'] != '' || (expected == 'hub' && descriptor.options.strings['auth_adapter'].trim_space() != '')
+                    if descriptor.mode != expected || !has_auth { return error('takeover_requires_authenticated_${expected}:${id}') }
                     if adapter.kind == 'debug-http' && pipeline.id != 'debug/http' { return error('takeover_invalid_receiver_route:${id}') }
                 }
                 if !bound { return error('takeover_unbound_adapter:${id}') }

@@ -76,13 +76,12 @@ pub fn (mut app App) vjsx_takeover_request(raw string) !string {
 
 pub fn (mut app App) vjsx_takeover_identity_required() bool {
  mut registry := app.takeovers
- if lease := registry.status(time.now().unix_milli()) {return lease.application_id != ''}
- return false
+ return registry.has_identity_bound(time.now().unix_milli())
 }
 
 pub fn (mut app App) vjsx_takeover_request_owned(raw string, application_id string, installation_id string) !string {
 	mut registry := app.takeovers
-	if registry.status(time.now().unix_milli()) == none { return '{"handled":false}' }
+	if !registry.has_active(time.now().unix_milli()) { return '{"handled":false}' }
 	decoded := json.decode[TakeoverRequest](raw)!
  input := TakeoverRequest{...decoded,application_id:application_id,installation_id:installation_id}
 	lease := registry.admit_identity(input.app_id,input.account,input.application_id,input.installation_id,time.now().unix_milli())!
@@ -141,7 +140,7 @@ fn (mut app App) request_takeover_relay_once(relay_id string, route string, body
 		'route':      route
 		'body':       body
 	}, 'wait', timeout_ms)
-	outbound := app.relay.prepare_outbound_delivery(outcome)
+	outbound := app.relay.prepare_outbound_delivery_for_carrier(outcome, binding.carrier_id)
 	if outbound.action != .ready || !binding.is_current() || outbound.carrier_id != binding.carrier_id {
 		return error('takeover_connection_changed')
 	}
@@ -165,9 +164,16 @@ fn (mut app App) request_takeover_relay_once(relay_id string, route string, body
 }
 
 fn (mut app App) dispatch_takeover_control(view PipelineDispatchView, adapter runtime_plan.AdapterPlan, exchange dispatch.Exchange) RelayPipelineDispatchOutcome {
-	binding := relay.carrier_dispatch_plan(app.relay.carriers, exchange.metadata['relay_id'], relay.WireFrame{})
+	relay_id := exchange.metadata['relay_id']
+	carrier_id := exchange.metadata['carrier_id']
+	binding := relay.carrier_dispatch_plan_for_carrier(app.relay.carriers, relay_id, carrier_id, relay.WireFrame{})
 	descriptor := view.plan.relays[binding.relay_id] or { return relay_pipeline_failure(exchange, 403, 'takeover_forbidden', 'takeover_forbidden') }
-	if descriptor.mode != 'hub' || descriptor.options.strings['token'] == '' || binding.carrier_id != exchange.metadata['carrier_id'] || !binding.is_current() {
+	dynamic_auth := descriptor.options.strings['auth_adapter'].trim_space() != ''
+	has_auth := descriptor.options.strings['token'] != '' || dynamic_auth
+	if descriptor.mode != 'hub' || !has_auth || binding.carrier_id != carrier_id || !binding.is_current() {
+		return relay_pipeline_failure(exchange, 403, 'takeover_forbidden', 'takeover_forbidden')
+	}
+	if dynamic_auth && exchange.metadata['auth_principal_id'] == '' {
 		return relay_pipeline_failure(exchange, 403, 'takeover_forbidden', 'takeover_forbidden')
 	}
 	body := relay_pipeline_exchange_body(exchange)
@@ -178,6 +184,11 @@ fn (mut app App) dispatch_takeover_control(view PipelineDispatchView, adapter ru
 	mut registry := app.takeovers
 	now := time.now().unix_milli()
 	if input.action == 'start' {
+		if dynamic_auth {
+			app.authorize_relay_takeover(view, descriptor, carrier_id, exchange.metadata['auth_principal_id'], exchange.metadata['auth_scopes'], input.app_id, input.accounts, exchange.identity.trace_id, exchange.identity.request_id) or {
+				return relay_pipeline_failure(exchange, 403, 'takeover_forbidden', 'takeover_forbidden')
+			}
+		}
         if input.application_id != '' || input.installation_id != '' {
             record := app_bundle.read_installation(os.dir(view.plan.source.config_path),input.component) or {return relay_pipeline_failure(exchange,409,'application_binding_mismatch','application_binding_mismatch')}
             if record.app_id != input.application_id || record.id != input.installation_id {return relay_pipeline_failure(exchange,409,'application_binding_mismatch','application_binding_mismatch')}
@@ -204,7 +215,11 @@ fn (mut app App) dispatch_takeover_control(view PipelineDispatchView, adapter ru
 		return relay_pipeline_failure(exchange, 400, 'takeover_invalid_action', 'takeover_invalid_action')
 	}
 	mut status := TakeoverStatus{binding_protocol:2}
-	if lease := registry.status(now) {
+	if dynamic_auth || descriptor.options.bools['multi_session'] {
+		if lease := registry.status_for_carrier(binding.carrier_id, now) {
+			status = TakeoverStatus{ binding_protocol:2, application_id:lease.application_id,installation_id:lease.installation_id, active: true, lease_id: lease.id, app_id: lease.app_id, accounts: lease.accounts, expires_ms: lease.expires_ms }
+		}
+	} else if lease := registry.status(now) {
 		if lease.binding.carrier_id != binding.carrier_id {
 			return relay_pipeline_failure(exchange, 409, 'takeover_owned_elsewhere', 'takeover_owned_elsewhere')
 		}
