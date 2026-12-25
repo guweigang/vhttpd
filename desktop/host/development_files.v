@@ -314,7 +314,7 @@ fn development_compensate(root string, files []DevelopmentChange) ! {
 
 fn development_apply(mut m Manager, p DevelopmentPreview) ! {
 	mut guard := development_source_guard(m, p)!
-	defer { if !isnil(guard) { guard.close() or {} } }
+	defer { guard.close() }
 	lock_dir := os.join_path(if p.source_workspace {
 		p.project.workdir
 	} else {
@@ -362,7 +362,7 @@ fn development_apply(mut m Manager, p DevelopmentPreview) ! {
 fn development_restore(mut m Manager, p DevelopmentPreview) ! {
 	if m.project != p.project { return error('selected_project_changed') }
 	mut guard := development_source_guard(m, p)!
-	defer { if !isnil(guard) { guard.close() or {} } }
+	defer { guard.close() }
 	lock_dir := os.join_path(if p.source_workspace {
 		p.project.workdir
 	} else {

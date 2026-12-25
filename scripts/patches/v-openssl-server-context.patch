@@ -1,15 +1,15 @@
 --- a/net/openssl/ssl_connection.c.v
 +++ b/net/openssl/ssl_connection.c.v
-@@ -35,6 +35,9 @@
- 	validate bool   // set this to true, if you want to stop requests, when their certificates are found to be invalid
+@@ -43,6 +43,9 @@
  
  	in_memory_verification bool // if true, verify, cert, and cert_key are read from memory, not from a file
-+
+ 
 +	// Load server credentials into a new SSL_CTX before it is published.
 +	server_context_setup ?fn (voidptr) !
++
+ 	write_timeout time.Duration = net.tcp_default_write_timeout // the SSL write timeout
  
  	alpn_protocols []string // the list of ALPN protocols to advertise, e.g. ['h2', 'http/1.1']; empty means no ALPN extension is sent
- }
 --- a/net/openssl/ssl_listener.c.v
 +++ b/net/openssl/ssl_listener.c.v
 @@ -89,7 +89,9 @@

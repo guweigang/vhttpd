@@ -426,9 +426,11 @@
  		eprint(s)
 --- a/net/http/backend.c.v
 +++ b/net/http/backend.c.v
-@@ -127,6 +127,9 @@
+@@ -127,8 +127,11 @@
+ 	defer {
  		ssl_conn.shutdown() or {}
  	}
+ 	ssl_conn.set_write_timeout(req.write_timeout)
  	ssl_conn.write_string(req_headers) or { return err }
 +	if mut upload := req.upload {
 +		upload.send_upload(mut ssl_conn)!

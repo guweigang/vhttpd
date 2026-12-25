@@ -38,6 +38,10 @@ static void vhttpd_workbench_normalize_menu(NSMenu *menu) {
         if ([action isEqualToString:@"toggleTabBar:"] ||
             [action isEqualToString:@"toggleTabOverview:"] ||
             [action isEqualToString:@"toggleFullScreen:"] ||
+            (item.target == nil && (
+                [action isEqualToString:@"performMiniaturize:"] ||
+                [action isEqualToString:@"performZoom:"] ||
+                [action isEqualToString:@"arrangeInFront:"])) ||
             (item.alternate && [action hasPrefix:@"terminate"])) {
             [menu removeItem:item];
         } else if (item.submenu) {
@@ -93,6 +97,15 @@ static void vhttpd_workbench_configure_app_menu(const char *about_title, const c
     NSMenu *bar = [NSApp mainMenu];
     if (bar.numberOfItems < 2) return;
     vhttpd_workbench_normalize_menu(bar);
+    // Upstream ui appends a default English "Window" menu when no menu is
+    // titled "Window". After stripping duplicate responder-chain window rows,
+    // remove any resulting empty top-level submenu (e.g., under Chinese UI).
+    for (NSInteger index = bar.numberOfItems - 1; index >= 1; --index) {
+        NSMenuItem *top = [bar itemAtIndex:index];
+        if (top.submenu && top.submenu.numberOfItems == 0) {
+            [bar removeItemAtIndex:index];
+        }
+    }
     vhttpd_workbench_track_menu(bar,tracker);
     NSMenu *application = [bar itemAtIndex:0].submenu;
     NSString *localizedAbout = [NSString stringWithUTF8String:about_title];

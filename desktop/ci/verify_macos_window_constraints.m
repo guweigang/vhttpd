@@ -58,7 +58,71 @@ int main(void) {
         [probe release];
         [editor release];
         [owned release];
-        puts("PASS owned NSWindow constraints, close-to-tray preservation, delegate preservation and explicit quit");
+
+        // Verify vhttpd_workbench_configure_app_menu removes duplicate upstream
+        // Window menus/items while preserving localized window commands and About/Quit.
+        {
+            NSMenu *bar = [[NSMenu alloc] init];
+            NSMenuItem *appItem = [[NSMenuItem alloc] init];
+            NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"vhttpd workbench"];
+            [appMenu addItem:[[[NSMenuItem alloc] initWithTitle:@"Hide vhttpd workbench" action:@selector(hide:) keyEquivalent:@"h"] autorelease]];
+            [appMenu addItem:[NSMenuItem separatorItem]];
+            [appMenu addItem:[[[NSMenuItem alloc] initWithTitle:@"Quit vhttpd workbench" action:@selector(terminate:) keyEquivalent:@"q"] autorelease]];
+            appItem.submenu = appMenu;
+            [bar addItem:appItem];
+
+            NSMenuItem *zhWinItem = [[NSMenuItem alloc] initWithTitle:@"窗口" action:nil keyEquivalent:@""];
+            NSMenu *zhWinMenu = [[NSMenu alloc] initWithTitle:@"窗口"];
+            NSMenuItem *minRow = [[[NSMenuItem alloc] initWithTitle:@"最小化" action:@selector(handleMenuItem:) keyEquivalent:@"m"] autorelease];
+            minRow.target = bar;
+            [zhWinMenu addItem:minRow];
+            zhWinItem.submenu = zhWinMenu;
+            [bar addItem:zhWinItem];
+
+            NSMenuItem *helpItem = [[NSMenuItem alloc] initWithTitle:@"帮助" action:nil keyEquivalent:@""];
+            NSMenu *helpMenu = [[NSMenu alloc] initWithTitle:@"帮助"];
+            NSMenuItem *aboutRow = [[[NSMenuItem alloc] initWithTitle:@"关于 vhttpd workbench" action:@selector(handleMenuItem:) keyEquivalent:@""] autorelease];
+            aboutRow.target = bar;
+            [helpMenu addItem:aboutRow];
+            helpItem.submenu = helpMenu;
+            [bar addItem:helpItem];
+
+            // Upstream ui appends an English Window menu under Chinese UI.
+            NSMenuItem *extraWinItem = [[NSMenuItem alloc] initWithTitle:@"Window" action:nil keyEquivalent:@""];
+            NSMenu *extraWinMenu = [[NSMenu alloc] initWithTitle:@"Window"];
+            [extraWinMenu addItem:[[[NSMenuItem alloc] initWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"] autorelease]];
+            [extraWinMenu addItem:[[[NSMenuItem alloc] initWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""] autorelease]];
+            [extraWinMenu addItem:[NSMenuItem separatorItem]];
+            [extraWinMenu addItem:[[[NSMenuItem alloc] initWithTitle:@"Bring All to Front" action:@selector(arrangeInFront:) keyEquivalent:@""] autorelease]];
+            extraWinItem.submenu = extraWinMenu;
+            [bar addItem:extraWinItem];
+
+            [NSApp setMainMenu:bar];
+            [NSApp setWindowsMenu:extraWinMenu];
+            vhttpd_workbench_configure_app_menu("关于 vhttpd workbench", "退出工作台");
+            NSCAssert(bar.numberOfItems == 3, @"duplicate upstream Window menu was not removed");
+            NSCAssert([[bar itemAtIndex:1].title isEqualToString:@"窗口"], @"localized Window menu disappeared");
+            NSCAssert([bar itemAtIndex:1].submenu.numberOfItems == 1, @"localized Window menu item count changed");
+            NSCAssert([[appMenu itemAtIndex:0].title isEqualToString:@"关于 vhttpd workbench"], @"About item was not moved to Application menu");
+            NSCAssert([appMenu itemWithTitle:@"退出工作台"] != nil, @"Quit item was not localized");
+
+            // English UI: upstream appends responder-chain items to the declared Window menu.
+            [zhWinMenu addItem:[NSMenuItem separatorItem]];
+            [zhWinMenu addItem:[[[NSMenuItem alloc] initWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"] autorelease]];
+            [zhWinMenu addItem:[[[NSMenuItem alloc] initWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""] autorelease]];
+            [zhWinMenu addItem:[NSMenuItem separatorItem]];
+            [zhWinMenu addItem:[[[NSMenuItem alloc] initWithTitle:@"Bring All to Front" action:@selector(arrangeInFront:) keyEquivalent:@""] autorelease]];
+            vhttpd_workbench_configure_app_menu("关于 vhttpd workbench", "退出工作台");
+            NSCAssert(zhWinMenu.numberOfItems == 1, @"duplicate responder-chain window items were not stripped");
+
+            [NSApp setMainMenu:nil];
+            [extraWinMenu release]; [extraWinItem release];
+            [helpMenu release]; [helpItem release];
+            [zhWinMenu release]; [zhWinItem release];
+            [appMenu release]; [appItem release];
+            [bar release];
+        }
+        puts("PASS owned NSWindow constraints, close-to-tray preservation, delegate preservation, menu normalization and explicit quit");
     }
     return 0;
 }

@@ -164,8 +164,8 @@
 -	threads         []thread                       = []thread{len: iocp_thread_count, cap: iocp_thread_count}
 +	threads         []thread                       
  	registry        &IocpConnRegistry              = &IocpConnRegistry{}
- 	request_handler fn (HttpRequest) !HttpResponse = unsafe { nil }
- 	append_handler  AppendHandler                  = unsafe { nil }
+ 	request_handler fn (HttpRequest) !HttpResponse = nil
+ 	append_handler  AppendHandler                  = nil
 @@ -101,7 +100,9 @@
  	if has_handler && has_append {
  		return error('set only one of `handler` or `append_handler`, not both')
@@ -179,7 +179,7 @@
 @@ -845,7 +846,7 @@
  		server.listen_fd = iocp_invalid_socket
  	}
- 	if server.iocp != unsafe { nil } {
+ 	if server.iocp != nil {
 -		for _ in 0 .. max_thread_pool_size {
 +		for _ in 0 .. (server.threads.len - 1) {
  			C.PostQueuedCompletionStatus(server.iocp, 0, 0, &C.OVERLAPPED(unsafe { nil }))
@@ -189,9 +189,9 @@
  // run starts the server and begins listening for incoming connections.
  pub fn (mut server Server) run() ! {
  	server.listen_fd = create_server_socket(server)!
--	server.iocp = C.CreateIoCompletionPort(C.INVALID_HANDLE_VALUE, unsafe { nil }, 0, C.DWORD(max_thread_pool_size))
-+	server.iocp = C.CreateIoCompletionPort(C.INVALID_HANDLE_VALUE, unsafe { nil }, 0, C.DWORD(server.threads.len - 1))
- 	if server.iocp == unsafe { nil } {
+-	server.iocp = C.CreateIoCompletionPort(C.INVALID_HANDLE_VALUE, nil, 0, C.DWORD(max_thread_pool_size))
++	server.iocp = C.CreateIoCompletionPort(C.INVALID_HANDLE_VALUE, nil, 0, C.DWORD(server.threads.len - 1))
+ 	if server.iocp == nil {
  		close_socket(server.listen_fd)
  		server.listen_fd = iocp_invalid_socket
 @@ -865,12 +866,12 @@
@@ -208,7 +208,7 @@
 +	for i in 0 .. server.threads.len {
  		server.threads[i].wait()
  	}
- 	if server.iocp != unsafe { nil } {
+ 	if server.iocp != nil {
 --- a/veb/ssl_d_use_openssl.v
 +++ b/veb/ssl_d_use_openssl.v
 @@ -13,6 +13,7 @@
