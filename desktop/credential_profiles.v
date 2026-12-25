@@ -164,7 +164,7 @@ fn (mut app Workshop) handle_profile_event(event string) bool {
 				p.title = info.name
 				p.kind = info.kind
 				if event == 'profile_remove' {
-					if ui_confirm('删除环境凭据', '确认删除这组凭据？已绑定的凭据需要先解绑。') {
+					if ui_confirm_action('删除环境凭据', '确认删除这组凭据？已绑定的凭据需要先解绑。', '删除', true) {
 						app.apply_application_variable('profile_delete')
 					}
 				} else {
@@ -176,7 +176,7 @@ fn (mut app Workshop) handle_profile_event(event string) bool {
 			}
 		}
 		'profile_save' {
-			if !p.rotating || ui_confirm('轮换环境凭据', '所有引用该凭据的应用将使用新值。确认整组替换？') {
+			if !p.rotating || ui_confirm_action('轮换环境凭据', '所有引用该凭据的应用将使用新值。确认整组替换？', '轮换', true) {
 				app.apply_application_variable(if p.rotating {
 					'profile_rotate'
 				} else {

@@ -137,7 +137,7 @@ fn (mut app Workshop) handle_removal_event(event string) bool {
 		} else {
 			'停止此环境及其中全部应用，并将整个环境归档到远端 removed-environments 目录。配置、应用、数据和日志保留；归档路径将在完成后显示。'
 		})
-		if ui_confirm('移除运行环境', text) {
+		if ui_confirm_action('移除运行环境', text, '移除', true) {
 			app.removal_command('remove_environment', '', '')
 		}
 		return true
@@ -157,7 +157,7 @@ fn (mut app Workshop) handle_removal_event(event string) bool {
 			} else {
 				app.environment_name()
 			}) + ' / ' + app.workspace_name() + '\n\n' + ui_text('影响应用：') + affected.join(', ') + '\n' + ui_text('路由：') + application.pipelines.map(it.id).join(', ') + '\n\n' + ui_text('解除此安装的全部 include 绑定；源码、数据和日志保留在原目录。整项目校验通过后发布；运行中的环境会短暂重启全部应用。生效检查失败时恢复原配置。')
-			if ui_confirm('卸载应用', text) {
+			if ui_confirm_action('卸载应用', text, '卸载', true) {
 				app.removal_command('uninstall_application', id, application.identity.installation_id)
 			}
 		}
@@ -172,11 +172,11 @@ fn (mut app Workshop) handle_removal_event(event string) bool {
 			event.all_after('remove_local_runtime_')
 		}
 		if remote != (app.runtime_server_id != '') { return true }
-		if ui_confirm('移除运行包', (if remote {
+		if ui_confirm_action('移除运行包', (if remote {
 			ui_text('远端 · ') + app.server_snapshot.server.name
 		} else {
 			host.local_environment_name()
-		}) + '\n' + id + '\n\n' + ui_text('仅移除未被使用的版本，并归档保留。默认版本、运行环境或进程仍使用的版本会被阻止移除。')) {
+		}) + '\n' + id + '\n\n' + ui_text('仅移除未被使用的版本，并归档保留。默认版本、运行环境或进程仍使用的版本会被阻止移除。'), '移除', true) {
 			app.removal_command('remove_runtime', id, '')
 		}
 		return true

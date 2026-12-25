@@ -98,7 +98,7 @@ fn (mut app Workshop) bind_default_relay() {
 		app.development_message = '请在本机 MCP 设置选择已保存的 Relay 连接，再返回此远端环境绑定。'
 		return
 	}
-	if !ui_confirm('绑定本机 Relay', targets[0].name + ' / ' + relays[0].name) { return }
+	if !ui_confirm_action('绑定本机 Relay', targets[0].name + ' / ' + relays[0].name, '绑定', false) { return }
 	binding := host.DefaultRelayBinding{ target_id: targets[0].id, connection_id: relays[0].id }
 	host.save_default_relay_binding(binding) or { app.development_message = err.msg(); return }
 	app.default_relay_binding = binding

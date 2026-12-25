@@ -330,13 +330,13 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 			if app.component_deploy {
 				targets := app.component_deploy_targets().filter(it.id == app.component_target)
 				if targets.len == 1 && preview.config_path == targets[0].config_path
-					&& ui_confirm('部署应用', ui_text('部署目标：') + app.remote_name + ' / ' + targets[0].name + '\n'
-						+ ui_text('目标运行环境会短暂重启，失败时自动恢复。')) {
+					&& ui_confirm_action('部署应用', ui_text('部署目标：') + app.remote_name + ' / ' + targets[0].name + '\n'
+						+ ui_text('目标运行环境会短暂重启，失败时自动恢复。'), '部署', false) {
 					app.component_command(true, false)
 				}
 				return true
 			}
-			if ui_confirm(if app.component_adopt_engines.len > 0 {'迁移旧安装身份'} else if app.component_installation_id != '' {'更新应用'} else {'独立安装应用'}, if app.component_adopt_engines.len > 0 {'将所选旧应用整理为独立组件并增加身份记录；保留私有配置、数据库、存储和其他应用，原代码不删除。运行环境将短暂重启，失败时恢复。是否继续？'} else if app.component_installation_id != '' {'只更新已绑定应用的代码及配置，保留目标环境、共享资源和其他应用。运行中的环境将短暂重启，失败时恢复。是否继续？'} else {'只增加此应用的代码及主配置 include，保留其他应用和共享资源。若运行环境正在运行，将短暂停止并重启其中所有应用；启动失败会恢复。是否继续？'}) {
+			if ui_confirm_action(if app.component_adopt_engines.len > 0 {'迁移旧安装身份'} else if app.component_installation_id != '' {'更新应用'} else {'独立安装应用'}, if app.component_adopt_engines.len > 0 {'将所选旧应用整理为独立组件并增加身份记录；保留私有配置、数据库、存储和其他应用，原代码不删除。运行环境将短暂重启，失败时恢复。是否继续？'} else if app.component_installation_id != '' {'只更新已绑定应用的代码及配置，保留目标环境、共享资源和其他应用。运行中的环境将短暂重启，失败时恢复。是否继续？'} else {'只增加此应用的代码及主配置 include，保留其他应用和共享资源。若运行环境正在运行，将短暂停止并重启其中所有应用；启动失败会恢复。是否继续？'}, if app.component_adopt_engines.len > 0 {'迁移'} else if app.component_installation_id != '' {'更新'} else {'安装'}, false) {
 				app.component_command(true, false)
 			}
 		}

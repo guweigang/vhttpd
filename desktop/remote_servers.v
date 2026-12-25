@@ -329,7 +329,7 @@ fn (mut app Workshop) handle_server_event(event string) bool {
   target := app.server_snapshot.runtimes.filter(it.id == app.selected_server_runtime())[0]
   previous := app.server_snapshot.runtimes.filter(it.id == project.runtime_id)
   previous_label := if previous.len == 1 { previous[0].label() } else { '当前运行包' }
-  if ui_confirm('切换运行环境版本', project.name + ' 将从 ' + previous_label + ' 切换到 ' + target.label() + '。该环境内全部应用会短暂停机；先校验完整配置，失败时自动恢复原运行包。') { app.server_upgrade_project=project.id; app.server_command(.upgrade, '') }
+  if ui_confirm_action('切换运行环境版本', project.name + ' 将从 ' + previous_label + ' 切换到 ' + target.label() + '。该环境内全部应用会短暂停机；先校验完整配置，失败时自动恢复原运行包。', '切换版本', true) { app.server_upgrade_project=project.id; app.server_command(.upgrade, '') }
   return true
  }
 
@@ -439,7 +439,7 @@ fn (mut app Workshop) handle_server_event(event string) bool {
 		}
 		'server_relay_commit' {
 			preview := app.server_snapshot.relay_preview
-			if preview.deployment_id != '' && ui_confirm('确认零停机发布', '将把预检通过的版本发布到托管环境 ' + preview.env_id + '（不重启宿主 vhttpd）。') {
+			if preview.deployment_id != '' && ui_confirm_action('确认零停机发布', '将把预检通过的版本发布到托管环境 ' + preview.env_id + '（不重启宿主 vhttpd）。', '发布', false) {
 				app.send_relay_target_command(host.ServerCommand{
 					action:              .relay_deploy_commit
 					server:              app.server_form()
@@ -500,7 +500,7 @@ fn (mut app Workshop) handle_server_event(event string) bool {
 			if event == 'server_connect' { app.server_command(.connect, '') }
 		}
 		'server_delete' {
-			if !ui_confirm('移除服务器', '仅移除本机服务器记录；远端运行包、实例和已保存的实例连接继续保留。') { return true }
+			if !ui_confirm_action('移除服务器', '仅移除本机服务器记录；远端运行包、实例和已保存的实例连接继续保留。', '移除', true) { return true }
 			items := app.remote_servers.filter(it.id != app.remote_id)
 			host.save_remote_servers(items) or { app.remote_message = err.msg(); return true }
 			if app.server_snapshot.server_id == app.remote_id { app.server_command(.disconnect, '') }
@@ -550,7 +550,7 @@ fn (mut app Workshop) handle_server_event(event string) bool {
 			} else if event.starts_with('server_relay_rollback_') {
 				rel_id := event.all_after('server_relay_rollback_')
 				env_id := app.selected_relay_env_id()
-				if env_id != '' && rel_id != '' && ui_confirm('确认回滚版本', '将把托管环境 ' + env_id + ' 回滚到版本 ' + rel_id + '。') {
+				if env_id != '' && rel_id != '' && ui_confirm_action('确认回滚版本', '将把托管环境 ' + env_id + ' 回滚到版本 ' + rel_id + '。', '回滚', true) {
 					app.send_relay_target_command(host.ServerCommand{ action: .relay_rollback, server: app.server_form(), relay_env_id: env_id, relay_release_id: rel_id })
 				}
 			}

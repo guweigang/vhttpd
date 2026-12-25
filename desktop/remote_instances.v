@@ -214,7 +214,7 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 			}
 		}
 		'remote_delete' {
-			if !ui_confirm('移除远端连接', '只移除本机连接记录，远端运行环境和配置继续保留。') {
+			if !ui_confirm_action('移除远端连接', '只移除本机连接记录，远端运行环境和配置继续保留。', '移除', true) {
 				return true
 			}
 			host.save_remote_profiles(app.remote_profiles.filter(it.id != app.remote_id)) or {
@@ -240,7 +240,7 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 		'remote_restart' {
             if app.removal_sequence > 0 {return true}
 			if app.remote_upgrade_running() || app.deployment_running() { app.remote_message = '远端正在升级或部署应用，请等待操作结果。'; return true }
-			if ui_confirm('重启远端 vhttpd', '将先校验全部配置，再重启远端 vhttpd 进程及其中全部应用。重启期间连接会短暂中断，随后自动检查所有 include 配置是否生效。') {
+			if ui_confirm_action('重启远端 vhttpd', '将先校验全部配置，再重启远端 vhttpd 进程及其中全部应用。重启期间连接会短暂中断，随后自动检查所有 include 配置是否生效。', '重启', true) {
 				app.remote_message = ''
 				app.send_remote(.restart)
 			}

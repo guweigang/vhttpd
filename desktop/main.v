@@ -68,7 +68,7 @@ mut:
 	component_port                   string = '0'
 	development_message              string
 	development_service              &devmcp.Service          = unsafe { nil }
-	confirm_restart fn (string, string) bool = ui.confirm
+	confirm_restart fn (string, string) bool = ui_confirm_restart
 	workspace_page WorkspacePage
 	workspace_server_return_id string
 	workspace_application string
@@ -943,7 +943,7 @@ fn handle_event(event string) {
 			app.send(.stop)
 		}
 		'force' {
-			if ui_confirm('强制停止', '仅强制结束此工作台启动的实例及其进程组。未完成的工作可能中断。') {
+			if ui_confirm_action('强制停止', '仅强制结束此工作台启动的实例及其进程组。未完成的工作可能中断。', '强制停止', true) {
 				app.restart_after = false
 				app.send(.force_stop)
 			}

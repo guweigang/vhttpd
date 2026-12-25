@@ -53,7 +53,7 @@ fn (mut app Workshop) poll_development() {
 		targets := app.development_relay_choices.filter(it.id == app.development_relay_id)
 		target := if targets.len == 1 { targets[0] } else { host.SharedRelay{} }
 		if app.development_service.poll_relay_calls(app.worker, desktop_version, target, app.development_relay_url.trim_space(), fn (message string) bool {
-			return ui_confirm('确认 Workbench MCP 操作', message)
+			return ui_confirm_action('确认 Workbench MCP 操作', message, '允许', false)
 		}, devmcp.ManagementTargets{ local: app.snapshot, worker: app.server_worker, servers: app.remote_servers, profiles: app.remote_profiles, server: app.server_snapshot, runtime: app.remote_snapshot, server_sessions: app.server_sessions, runtime_sessions: app.remote_sessions }, app.development_remote_hub) {
 			ui.refresh()
 		}
@@ -132,7 +132,7 @@ fn (mut app Workshop) sync_development_apps() {
 
 fn (mut app Workshop) start_development(directory string) {
 	if app.development_pending || (directory == '' && !isnil(app.development_service)) { return }
-	if isnil(app.development_service) && !ui_confirm('开启全局 MCP', '允许持有本机凭据的受信任客户端访问 Desktop 已登记的目标，编辑应用并操作运行环境？') { return }
+	if isnil(app.development_service) && !ui_confirm_action('开启全局 MCP', '允许持有本机凭据的受信任客户端访问 Desktop 已登记的目标，编辑应用并操作运行环境？', '开启', true) { return }
 	app.development_pending = true
 	app.development_message = '正在准备全局 MCP…'
 	spawn development_connect(app.worker, app.development_service, app.projects.clone(), directory, app.binary, app.development_results)
@@ -212,7 +212,7 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 						os.home_dir()
 					}
 				)
-				if dirs.len > 0 && ui_confirm('授权源码工作区 MCP', '允许受信任的客户端在此目录内绑定项目、编辑源码和运行 vhttpd？不会安装或复制现有项目。\n' + os.real_path(dirs[0])) {
+				if dirs.len > 0 && ui_confirm_action('授权源码工作区 MCP', '允许受信任的客户端在此目录内绑定项目、编辑源码和运行 vhttpd？不会安装或复制现有项目。\n' + os.real_path(dirs[0]), '授权', true) {
 					app.start_development(dirs[0])
 				}
 			}
@@ -279,7 +279,7 @@ fn (mut app Workshop) handle_development_event(event string) bool {
 				return true
 			}
 			writable := event == 'mcp_relay_edit'
-			if writable && !ui_confirm('授权 Relay 编辑', '授权远端客户端修改当前应用源码并启停整个本地运行环境。授权在一小时后到期。') {
+			if writable && !ui_confirm_action('授权 Relay 编辑', '授权远端客户端修改当前应用源码并启停整个本地运行环境。授权在一小时后到期。', '授权', true) {
 				return true
 			}
 			public_url := if app.development_relay_url.trim_space() == '' { app.default_public_mcp_url() } else { app.development_relay_url.trim_space() }
