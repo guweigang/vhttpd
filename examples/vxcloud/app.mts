@@ -33,11 +33,30 @@ export function createVxCloudApp(config, options = {}) {
   const tenantRuntime = createTenantRuntime(config, options);
   const relayHandler = createRelayHandler(config, tenantRuntime);
   let consoleHtml;
+  const staticAssetCache = new Map();
   const loadConsoleHtml = moduleRoot => {
     if (consoleHtml !== undefined) return consoleHtml;
     const htmlPath = path.join(moduleRoot || '.', 'console', 'index.html');
     consoleHtml = fs.existsSync(htmlPath) ? fs.readFileSync(htmlPath, 'utf8') : '<h1>vxcloud</h1>';
     return consoleHtml;
+  };
+  const loadConsoleAsset = (moduleRoot, fileName, contentType) => {
+    const key = `${moduleRoot || '.'}:${fileName}`;
+    if (staticAssetCache.has(key)) return staticAssetCache.get(key);
+    const assetPath = path.join(moduleRoot || '.', 'console', fileName);
+    if (!fs.existsSync(assetPath)) return null;
+    const data = fs.readFileSync(assetPath);
+    const entry = {
+      status: 200,
+      headers: {
+        'content-type': contentType,
+        'cache-control': 'public, max-age=86400',
+        'x-content-type-options': 'nosniff',
+      },
+      bodyBase64: Buffer.from(data).toString('base64'),
+    };
+    staticAssetCache.set(key, entry);
+    return entry;
   };
 
   return async function handle(ctx) {
@@ -59,10 +78,22 @@ export function createVxCloudApp(config, options = {}) {
         return await tenantRuntime.handleRequest(ctx, dpMatch[1], dpMatch[2]);
       }
 
-      // 3. Console static UI
+      // 3. Console static UI & brand assets (logo + favicon)
       if (ctx.method === 'GET' && (ctx.path === '/' || ctx.path === '/console' || ctx.path === '/console/')) {
         ctx.header('content-type', 'text/html; charset=utf-8');
         return ctx.text(loadConsoleHtml(ctx.runtime?.moduleRoot), 200);
+      }
+      if (ctx.method === 'GET' && ctx.path === '/logo.png') {
+        const asset = loadConsoleAsset(ctx.runtime?.moduleRoot, 'logo.png', 'image/png');
+        if (asset) return asset;
+      }
+      if (ctx.method === 'GET' && (ctx.path === '/favicon.ico')) {
+        const asset = loadConsoleAsset(ctx.runtime?.moduleRoot, 'favicon.ico', 'image/x-icon');
+        if (asset) return asset;
+      }
+      if (ctx.method === 'GET' && (ctx.path === '/favicon.png' || ctx.path === '/apple-touch-icon.png')) {
+        const asset = loadConsoleAsset(ctx.runtime?.moduleRoot, 'favicon.png', 'image/png');
+        if (asset) return asset;
       }
 
       // 4. Operator Admin API (create invite codes)

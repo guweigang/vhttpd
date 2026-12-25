@@ -3,102 +3,441 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>vxcloud · 微信小程序云托管控制台</title>
+  <meta name="application-name" content="vxcloud" />
+  <title>微客云 VMAN CLOUD · 微信小程序云托管控制台</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" href="/favicon.png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="/favicon.png" />
   <style>
-    :root { --bg: #0f172a; --card: #1e293b; --line: #334155; --fg: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ok: #4ade80; --err: #f87171; }
+    :root {
+      --bg: #f6f9fc;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --line: #e2e8f0;
+      --line-strong: #cbd5e1;
+      --ink: #0f172a;
+      --ink-2: #334155;
+      --muted: #64748b;
+      --brand-green: #07c160;
+      --brand-blue: #2563eb;
+      --brand-grad: linear-gradient(135deg, #10b981 0%, #0ea5e9 100%);
+      --brand-grad-hover: linear-gradient(135deg, #059669 0%, #0284c7 100%);
+      --ok-bg: #ecfdf5;
+      --ok-line: #a7f3d0;
+      --ok-fg: #047857;
+      --err-bg: #fef2f2;
+      --err-line: #fecaca;
+      --err-fg: #b91c1c;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-card: 0 14px 40px -12px rgba(15, 23, 42, 0.10), 0 2px 8px -2px rgba(15, 23, 42, 0.04);
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); line-height: 1.5; }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--line); }
-    main { max-width: 1040px; margin: 24px auto; padding: 0 20px 60px; display: grid; gap: 18px; }
-    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
-    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-    h1, h2, h3 { margin: 0 0 12px; }
-    h1 { font-size: 18px; }
-    h2 { font-size: 16px; }
-    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      background:
+        radial-gradient(920px 520px at 12% -10%, rgba(16, 185, 129, 0.10), transparent 60%),
+        radial-gradient(840px 500px at 90% 0%, rgba(14, 165, 233, 0.11), transparent 58%),
+        var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .hidden { display: none !important; }
+
+    /* Auth centered shell */
+    .auth-shell {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 16px 48px;
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid rgba(226, 232, 240, 0.9);
+      border-radius: 18px;
+      padding: 34px 32px 28px;
+      box-shadow: var(--shadow-card);
+    }
+    .auth-brand {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    .auth-brand img {
+      height: 54px;
+      width: auto;
+      display: block;
+      margin-bottom: 10px;
+    }
+    .auth-subtitle {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .auth-heading {
+      margin: 0 0 16px;
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.11);
+      color: #047857;
+      letter-spacing: 0.02em;
+    }
+    .auth-switch {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .link-btn {
+      background: none;
+      border: 0;
+      padding: 0 2px;
+      color: #0284c7;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: inherit;
+    }
+    .link-btn:hover { text-decoration: underline; color: #0369a1; }
+    .auth-footer {
+      margin-top: 20px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    /* App header & workspace */
+    header.topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 28px;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line);
+    }
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+    }
+    .brand-lockup img {
+      height: 36px;
+      width: auto;
+      display: block;
+    }
+    main.workspace {
+      max-width: 1080px;
+      margin: 24px auto;
+      padding: 0 20px 64px;
+      display: grid;
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px 22px;
+      box-shadow: var(--shadow-sm);
+    }
+    .grid2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 18px;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      margin: 12px 0 5px;
+    }
+    label:first-of-type { margin-top: 0; }
     input, select, button { font: inherit; }
-    input, select { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #0b1220; color: var(--fg); }
-    button { padding: 8px 14px; border-radius: 8px; border: 0; background: var(--accent); color: #082f49; font-weight: 600; cursor: pointer; }
-    button.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
-    button.danger { background: var(--err); color: #450a0a; }
-    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 14px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input::placeholder { color: #94a3b8; }
+    input:focus, select:focus {
+      outline: none;
+      border-color: #0ea5e9;
+      box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.14);
+    }
+    button.btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 0;
+      background: var(--brand-grad);
+      color: #ffffff;
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+      transition: filter 0.15s, transform 0.05s, opacity 0.15s;
+    }
+    button.btn:hover { background: var(--brand-grad-hover); }
+    button.btn:active { transform: translateY(1px); }
+    button.btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    button.btn.full { width: 100%; margin-top: 18px; padding: 11px 16px; }
+    button.btn.ghost {
+      background: var(--surface);
+      color: var(--ink-2);
+      border: 1px solid var(--line-strong);
+      padding: 7px 13px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    button.btn.ghost:hover { background: var(--surface-soft); border-color: #94a3b8; }
+    button.btn.danger {
+      background: #fff1f2;
+      color: #be123c;
+      border: 1px solid #fecdd3;
+      padding: 6px 12px;
+      font-size: 13px;
+    }
+    button.btn.danger:hover { background: #ffe4e6; }
+    button.btn.copy {
+      background: var(--surface-soft);
+      color: var(--ink-2);
+      border: 1px solid var(--line);
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 500;
+      border-radius: 6px;
+    }
+    button.btn.copy:hover { background: #eef2f7; }
+
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     .muted { color: var(--muted); font-size: 13px; }
-    code, pre { background: #0b1220; border: 1px solid var(--line); border-radius: 8px; padding: 2px 6px; font-size: 12px; }
-    pre { padding: 10px; overflow-x: auto; }
-    .item { padding: 12px; border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; }
-    .msg { padding: 10px 12px; border-radius: 8px; margin-bottom: 10px; display: none; }
-    .msg.ok { display: block; background: #052e16; border: 1px solid #166534; color: var(--ok); }
-    .msg.err { display: block; background: #450a0a; border: 1px solid #991b1b; color: var(--err); }
-    .hidden { display: none; }
+    code, pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 2px 6px;
+      font-size: 12px;
+      color: #0f172a;
+    }
+    pre { padding: 12px; overflow-x: auto; line-height: 1.6; margin: 0; }
+    .item {
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      margin-top: 10px;
+      background: #fcfdff;
+    }
+    .msg {
+      padding: 10px 14px;
+      border-radius: 10px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      display: none;
+    }
+    .msg.ok { display: block; background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--ok-fg); }
+    .msg.err { display: block; background: var(--err-bg); border: 1px solid var(--err-line); color: var(--err-fg); }
   </style>
 </head>
 <body>
-  <header>
-    <h1>vxcloud · 微信云托管控制台（邀测版）</h1>
-    <div class="row" id="userBar"></div>
-  </header>
-  <main>
-    <div id="flash" class="msg"></div>
-
-    <section id="authView" class="grid2">
-      <div class="card">
-        <h2>开发者登录</h2>
-        <label>邮箱</label><input id="loginEmail" type="email" placeholder="dev@example.com" />
-        <label>密码</label><input id="loginPassword" type="password" />
-        <div class="row" style="margin-top:14px"><button onclick="doLogin()">登录</button></div>
+  <!-- Unauthenticated: Single focused Login / Register card -->
+  <section id="authShell" class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="/logo.png" alt="微客云 VMAN CLOUD" />
+        <p class="auth-subtitle">微信小程序云托管控制台 · Powered by vxcloud</p>
       </div>
-      <div class="card">
-        <h2>邀请码注册</h2>
-        <label>邀请码</label><input id="regInvite" placeholder="VXC-XXXXXXXXXXXX" />
-        <label>邮箱</label><input id="regEmail" type="email" placeholder="dev@example.com" />
-        <label>昵称</label><input id="regName" placeholder="开发者昵称" />
-        <label>密码（至少 8 位）</label><input id="regPassword" type="password" />
-        <div class="row" style="margin-top:14px"><button onclick="doRegister()">注册并登录</button></div>
-      </div>
-    </section>
 
-    <section id="appView" class="hidden">
+      <div id="authFlash" class="msg"></div>
+
+      <!-- Default: Login View -->
+      <form id="loginForm" onsubmit="doLogin(event)">
+        <div class="auth-heading">
+          <span>登录控制台</span>
+          <span class="badge">邀测版</span>
+        </div>
+        <label for="loginEmail">邮箱</label>
+        <input id="loginEmail" type="email" autocomplete="email" placeholder="dev@example.com" required />
+        <label for="loginPassword">密码</label>
+        <input id="loginPassword" type="password" autocomplete="current-password" placeholder="请输入登录密码" required />
+        <button id="loginBtn" class="btn full" type="submit">登录</button>
+        <div class="auth-switch">
+          还没有微客云账号？
+          <button type="button" class="link-btn" onclick="switchAuthMode('register')">使用邀请码注册 →</button>
+        </div>
+      </form>
+
+      <!-- Secondary: Invite Register View -->
+      <form id="registerForm" class="hidden" onsubmit="doRegister(event)">
+        <div class="auth-heading">
+          <span>邀请码注册</span>
+          <span class="badge">内测通道</span>
+        </div>
+        <label for="regInvite">邀请码</label>
+        <input id="regInvite" autocomplete="off" placeholder="例如：VXC-XXXXXXXXXXXX" required />
+        <label for="regEmail">邮箱</label>
+        <input id="regEmail" type="email" autocomplete="email" placeholder="dev@example.com" required />
+        <label for="regName">开发者昵称</label>
+        <input id="regName" autocomplete="nickname" placeholder="可选，默认使用邮箱前缀" />
+        <label for="regPassword">密码（至少 8 位）</label>
+        <input id="regPassword" type="password" autocomplete="new-password" minlength="8" placeholder="请设置至少 8 位密码" required />
+        <button id="registerBtn" class="btn full" type="submit">注册并进入控制台</button>
+        <div class="auth-switch">
+          已有微客云账号？
+          <button type="button" class="link-btn" onclick="switchAuthMode('login')">← 返回登录</button>
+        </div>
+      </form>
+    </div>
+    <div class="auth-footer">微客云 VMAN CLOUD · 基于 vhttpd 与 PollyDB 构建</div>
+  </section>
+
+  <!-- Authenticated: Console Workspace -->
+  <div id="appShell" class="hidden">
+    <header class="topbar">
+      <a class="brand-lockup" href="/console">
+        <img src="/logo.png" alt="微客云 VMAN CLOUD" />
+        <span class="badge">邀测版</span>
+      </a>
+      <div class="row" id="userBar"></div>
+    </header>
+
+    <main class="workspace">
+      <div id="appFlash" class="msg"></div>
+
       <div class="grid2">
         <div class="card">
           <h2>创建小程序项目</h2>
-          <label>项目名称</label><input id="prjName" placeholder="例如：我的咖啡小程序" />
-          <label>描述（可选）</label><input id="prjDesc" />
-          <div class="row" style="margin-top:14px"><button onclick="createProject()">创建项目</button></div>
+          <label for="prjName">项目名称</label>
+          <input id="prjName" placeholder="例如：我的咖啡小程序" />
+          <label for="prjDesc">描述（可选）</label>
+          <input id="prjDesc" placeholder="简单记录项目用途" />
+          <div class="row" style="margin-top:16px">
+            <button class="btn" onclick="createProject()">创建项目</button>
+          </div>
         </div>
         <div class="card">
           <h2>创建云环境</h2>
-          <label>所属项目</label><select id="envProject"></select>
-          <label>环境标识（如 dev / prod）</label><input id="envName" value="prod" />
-          <label>微信 AppID（可选，稍后也可配置）</label><input id="envWxAppId" placeholder="wx..." />
-          <label>微信 AppSecret（加密保存）</label><input id="envWxSecret" type="password" />
-          <div class="row" style="margin-top:14px"><button onclick="createEnv()">创建环境</button></div>
+          <label for="envProject">所属项目</label>
+          <select id="envProject"></select>
+          <label for="envName">环境标识（如 dev / prod）</label>
+          <input id="envName" value="prod" />
+          <label for="envWxAppId">微信 AppID（可选，稍后也可配置）</label>
+          <input id="envWxAppId" placeholder="wx..." />
+          <label for="envWxSecret">微信 AppSecret（加密保存）</label>
+          <input id="envWxSecret" type="password" placeholder="••••••••" />
+          <div class="row" style="margin-top:16px">
+            <button class="btn" onclick="createEnv()">创建环境</button>
+          </div>
         </div>
       </div>
 
       <div class="card">
         <h2>我的托管环境</h2>
-        <p class="muted">在小程序 <code>client/vhttpd.js</code> 中将 <code>baseURL</code> 配置为环境的 API 地址即可直接调用，所有小程序共用同一备案域名。</p>
+        <p class="muted" style="margin-top:0">在小程序 <code>client/vhttpd.js</code> 中将 <code>baseURL</code> 配置为下方环境 API 地址即可直接调用，所有小程序共用同一 HTTPS 域名。</p>
         <div id="envList"></div>
       </div>
 
       <div class="card">
         <h2>Workbench Relay 接入令牌（PAT）</h2>
-        <p class="muted">在 vhttpd Workbench 选择「添加远端目标 → Relay（Token 鉴权）」，填入下方 Relay 地址与令牌即可零停机预览、发布云函数与开启真机 Takeover 调试。</p>
+        <p class="muted" style="margin-top:0">在 vhttpd Workbench 选择「添加远端目标 → Relay（Token 鉴权）」，填入 Relay 地址与令牌即可零停机预览、发布云函数与开启真机 Takeover 调试。</p>
         <div class="row">
-          <input id="tokName" placeholder="令牌名称（例如 MacBook Workbench）" style="max-width:280px" />
-          <button onclick="createToken()">生成新令牌</button>
+          <input id="tokName" placeholder="令牌名称（例如 MacBook Workbench）" style="max-width:300px" />
+          <button class="btn" onclick="createToken()">生成新令牌</button>
         </div>
         <div id="newTokenBox" class="hidden" style="margin-top:12px">
           <pre id="newTokenText"></pre>
         </div>
         <div id="tokenList"></div>
       </div>
-    </section>
-  </main>
+    </main>
+  </div>
+
 <script>
 let token = localStorage.getItem('vxcloud_session') || '';
 const $ = id => document.getElementById(id);
-function flash(text, kind = 'ok') { const el = $('flash'); el.className = 'msg ' + kind; el.textContent = text; }
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function clearFlash() {
+  for (const id of ['authFlash', 'appFlash']) {
+    const el = $(id);
+    el.className = 'msg';
+    el.textContent = '';
+  }
+}
+
+function flash(text, kind = 'ok') {
+  const target = $('appShell').classList.contains('hidden') ? $('authFlash') : $('appFlash');
+  target.className = 'msg ' + kind;
+  target.textContent = text;
+}
+
+function switchAuthMode(mode, updateHash = true) {
+  clearFlash();
+  const isReg = mode === 'register';
+  $('loginForm').classList.toggle('hidden', isReg);
+  $('registerForm').classList.toggle('hidden', !isReg);
+  if (updateHash) {
+    history.replaceState(null, '', isReg ? '#register' : '#login');
+  }
+  setTimeout(() => {
+    const first = isReg ? ($('regInvite').value ? $('regEmail') : $('regInvite')) : $('loginEmail');
+    first?.focus();
+  }, 0);
+}
+
+async function copyText(text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    flash(`已复制${label}`);
+  } catch (_) {
+    flash('复制失败，请手动选中复制', 'err');
+  }
+}
+
 async function api(path, method = 'GET', body) {
   const res = await fetch(path, {
     method,
@@ -109,70 +448,164 @@ async function api(path, method = 'GET', body) {
   if (!res.ok) throw new Error(data?.error?.message || data?.error?.code || ('HTTP ' + res.status));
   return data;
 }
-async function doLogin() {
+
+async function doLogin(ev) {
+  if (ev) ev.preventDefault();
+  clearFlash();
+  const btn = $('loginBtn');
+  btn.disabled = true;
   try {
-    const r = await api('/api/console/login', 'POST', { email: $('loginEmail').value, password: $('loginPassword').value });
-    token = r.token; localStorage.setItem('vxcloud_session', token); flash('登录成功'); await refresh();
-  } catch (e) { flash(e.message, 'err'); }
+    const r = await api('/api/console/login', 'POST', {
+      email: $('loginEmail').value.trim(),
+      password: $('loginPassword').value,
+    });
+    token = r.token;
+    localStorage.setItem('vxcloud_session', token);
+    $('loginPassword').value = '';
+    await refresh();
+    flash('欢迎回到微客云控制台');
+  } catch (e) {
+    flash(e.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
 }
-async function doRegister() {
+
+async function doRegister(ev) {
+  if (ev) ev.preventDefault();
+  clearFlash();
+  const btn = $('registerBtn');
+  btn.disabled = true;
   try {
     const r = await api('/api/console/register', 'POST', {
-      inviteCode: $('regInvite').value, email: $('regEmail').value, displayName: $('regName').value, password: $('regPassword').value,
+      inviteCode: $('regInvite').value.trim(),
+      email: $('regEmail').value.trim(),
+      displayName: $('regName').value.trim(),
+      password: $('regPassword').value,
     });
-    token = r.token; localStorage.setItem('vxcloud_session', token); flash('注册成功'); await refresh();
+    token = r.token;
+    localStorage.setItem('vxcloud_session', token);
+    $('regPassword').value = '';
+    await refresh();
+    flash('注册成功，欢迎使用微客云');
+  } catch (e) {
+    flash(e.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function logout() {
+  token = '';
+  localStorage.removeItem('vxcloud_session');
+  $('appShell').classList.add('hidden');
+  $('authShell').classList.remove('hidden');
+  $('userBar').innerHTML = '';
+  switchAuthMode('login', false);
+}
+
+async function createProject() {
+  try {
+    await api('/api/console/projects', 'POST', { name: $('prjName').value, description: $('prjDesc').value });
+    $('prjName').value = '';
+    $('prjDesc').value = '';
+    flash('项目已创建');
+    await refresh();
   } catch (e) { flash(e.message, 'err'); }
 }
-function logout() { token = ''; localStorage.removeItem('vxcloud_session'); $('appView').classList.add('hidden'); $('authView').classList.remove('hidden'); $('userBar').innerHTML = ''; }
-async function createProject() {
-  try { await api('/api/console/projects', 'POST', { name: $('prjName').value, description: $('prjDesc').value }); $('prjName').value = ''; flash('项目已创建'); await refresh(); }
-  catch (e) { flash(e.message, 'err'); }
-}
+
 async function createEnv() {
   try {
     await api('/api/console/envs', 'POST', {
-      projectId: $('envProject').value, name: $('envName').value, wxAppId: $('envWxAppId').value, wxAppSecret: $('envWxSecret').value,
+      projectId: $('envProject').value,
+      name: $('envName').value,
+      wxAppId: $('envWxAppId').value,
+      wxAppSecret: $('envWxSecret').value,
     });
-    $('envWxSecret').value = ''; flash('环境已创建'); await refresh();
+    $('envWxSecret').value = '';
+    flash('云环境已创建');
+    await refresh();
   } catch (e) { flash(e.message, 'err'); }
 }
+
 async function createToken() {
   try {
     const r = await api('/api/console/tokens', 'POST', { name: $('tokName').value || 'workbench' });
     $('newTokenBox').classList.remove('hidden');
     $('newTokenText').textContent = 'Relay URL: ' + r.relayURL + '\nAccess Token（仅展示一次，请立即保存）: ' + r.token;
-    flash('已生成 Workbench 令牌'); await refresh();
+    flash('已生成 Workbench 接入令牌');
+    await refresh();
   } catch (e) { flash(e.message, 'err'); }
 }
+
 async function revokeToken(id) {
-  try { await api('/api/console/tokens/revoke', 'POST', { tokenId: id }); flash('已撤销令牌'); await refresh(); }
-  catch (e) { flash(e.message, 'err'); }
+  try {
+    await api('/api/console/tokens/revoke', 'POST', { tokenId: id });
+    flash('已撤销令牌');
+    await refresh();
+  } catch (e) { flash(e.message, 'err'); }
 }
+
 async function refresh() {
   if (!token) return;
   try {
     const me = await api('/api/console/me');
-    $('authView').classList.add('hidden'); $('appView').classList.remove('hidden');
-    $('userBar').innerHTML = `<span class="muted">${me.user.email}</span><button class="ghost" onclick="logout()">退出</button>`;
-    const [prjs, envs, toks] = await Promise.all([api('/api/console/projects'), api('/api/console/envs'), api('/api/console/tokens')]);
-    $('envProject').innerHTML = prjs.projects.map(p => `<option value="${p.projectId}">${p.name} (${p.projectId})</option>`).join('');
+    $('authShell').classList.add('hidden');
+    $('appShell').classList.remove('hidden');
+    $('userBar').innerHTML = `<span class="muted">${escapeHtml(me.user.email)}</span><button class="btn ghost" onclick="logout()">退出登录</button>`;
+    const [prjs, envs, toks] = await Promise.all([
+      api('/api/console/projects'),
+      api('/api/console/envs'),
+      api('/api/console/tokens'),
+    ]);
+    $('envProject').innerHTML = prjs.projects.length
+      ? prjs.projects.map(p => `<option value="${escapeHtml(p.projectId)}">${escapeHtml(p.name)} (${escapeHtml(p.projectId)})</option>`).join('')
+      : '<option value="">请先创建项目</option>';
     $('envList').innerHTML = envs.environments.length ? envs.environments.map(e => `
       <div class="item">
         <div class="row" style="justify-content:space-between">
-          <strong>${e.project_name} / ${e.env_name}</strong>
-          <code>${e.env_id}</code>
+          <strong>${escapeHtml(e.project_name)} / ${escapeHtml(e.env_name)}</strong>
+          <code>${escapeHtml(e.env_id)}</code>
         </div>
-        <div class="muted" style="margin-top:6px">小程序 baseURL：<code>${e.public_base_url}</code></div>
-        <div class="muted">当前版本：<code>${e.active_release_id || '未发布'}</code> · 微信 AppID：<code>${e.wx_app_id || '未配置'}</code> (${e.wx_secret_configured ? 'Secret 已加密存储' : '未配置 Secret'})</div>
-      </div>`).join('') : '<p class="muted">暂无环境，请先创建项目和环境。</p>';
-    $('tokenList').innerHTML = toks.tokens.map(t => `
+        <div class="row muted" style="margin-top:8px">
+          <span>小程序 baseURL：</span>
+          <code>${escapeHtml(e.public_base_url)}</code>
+          <button class="btn copy" onclick="copyText('${escapeHtml(e.public_base_url)}', ' baseURL')">复制</button>
+        </div>
+        <div class="muted" style="margin-top:6px">
+          当前版本：<code>${escapeHtml(e.active_release_id || '未发布')}</code> ·
+          微信 AppID：<code>${escapeHtml(e.wx_app_id || '未配置')}</code>
+          (${e.wx_secret_configured ? 'Secret 已加密存储' : '未配置 Secret'})
+        </div>
+      </div>`).join('') : '<p class="muted">暂无托管环境，请先在上方创建项目与云环境。</p>';
+    $('tokenList').innerHTML = toks.tokens.length ? toks.tokens.map(t => `
       <div class="item row" style="justify-content:space-between">
-        <div><strong>${t.name}</strong> <code>${t.tokenId}</code> <span class="muted">scopes: ${t.scopes} · ${t.revoked ? '已撤销' : '有效'}</span></div>
-        ${t.revoked ? '' : `<button class="danger" onclick="revokeToken('${t.tokenId}')">撤销</button>`}
-      </div>`).join('');
-  } catch (e) { logout(); flash(e.message, 'err'); }
+        <div>
+          <strong>${escapeHtml(t.name)}</strong>
+          <code>${escapeHtml(t.tokenId)}</code>
+          <span class="muted" style="margin-left:6px">scopes: ${escapeHtml(t.scopes)} · ${t.revoked ? '已撤销' : '有效'}</span>
+        </div>
+        ${t.revoked ? '' : `<button class="btn danger" onclick="revokeToken('${escapeHtml(t.tokenId)}')">撤销</button>`}
+      </div>`).join('') : '<p class="muted" style="margin-top:12px">尚未创建接入令牌。</p>';
+  } catch (e) {
+    logout();
+    flash(e.message, 'err');
+  }
 }
-refresh();
+
+(function init() {
+  const params = new URLSearchParams(location.search);
+  const invite = params.get('invite') || params.get('code');
+  if (invite) {
+    $('regInvite').value = invite;
+    switchAuthMode('register', false);
+  } else if (location.hash === '#register') {
+    switchAuthMode('register', false);
+  } else {
+    switchAuthMode('login', false);
+  }
+  refresh();
+})();
 </script>
 </body>
 </html>
