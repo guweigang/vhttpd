@@ -38,6 +38,7 @@ if [[ -n "${VHTTPD_PACKAGE_RUNTIME:-}" ]]; then
   fi
 else
   cp "$root/v.mod" "$build_dir/v.mod"
+  cp -R "$root/vjsx-dns" "$build_dir/vjsx-dns"
   make -C "$root" prod BUILD_STAGE_ROOT="$build_dir/src" \
     BUILD_STAGE_DIR="$build_dir/src" VHTTPD_BIN="$build_dir/vhttpd" \
     V_CC="$build_dir/clang-compatible" VPHP_V_GC=boehm \
