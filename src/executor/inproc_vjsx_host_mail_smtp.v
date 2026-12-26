@@ -6,11 +6,9 @@ import net
 import net.sasl
 import net.ssl
 import strings
+import vjsx
 
-struct MailSmtpReply {
-	code int
-	text string
-}
+const mail_smtp_failed = 'mail_smtp_failed'
 
 struct MailSmtpConnection {
 mut:
@@ -33,7 +31,7 @@ fn mail_smtp_tls_hostname(hostname string) string {
 	return hostname
 }
 
-fn mail_smtp_deliver(cfg VjsxMailConfig, recipients []string, raw_message string) ! {
+fn mail_smtp_deliver(cfg VjsxMailConfig, recipients []string, raw_message string, token vjsx.RuntimeHostAsyncCancelToken) ! {
 	mut conn := mail_smtp_open(cfg)!
 	defer {
 		conn.close()
@@ -41,51 +39,57 @@ fn mail_smtp_deliver(cfg VjsxMailConfig, recipients []string, raw_message string
 	conn.ehlo(cfg)!
 	if cfg.smtp_tls == MailTlsMode.starttls {
 		conn.write('STARTTLS\r\n')!
-		reply := conn.read_reply()!
-		if reply.code != 220 {
-			return error('mail_smtp_error:starttls_refused:${reply.code}')
+		reply := conn.read_reply_code()!
+		if reply != 220 {
+			return error(mail_smtp_failed)
 		}
 		conn.upgrade_tls(cfg)!
 		conn.ehlo(cfg)!
 	}
 	plain := mail_sasl_plain(cfg.address, cfg.password) or {
-		return error('mail_smtp_error:auth_encode_failed')
+		return error(mail_smtp_failed)
 	}
 	conn.write('AUTH PLAIN ${base64.encode_str(plain)}\r\n')!
-	auth_reply := conn.read_reply()!
-	if auth_reply.code != 235 {
-		return error('mail_smtp_error:auth_failed:${auth_reply.code}')
+	auth_reply := conn.read_reply_code()!
+	if auth_reply != 235 {
+		return error(mail_smtp_failed)
 	}
 	conn.write('MAIL FROM:<${cfg.from_address}>\r\n')!
-	from_reply := conn.read_reply()!
-	if from_reply.code != 250 {
-		return error('mail_smtp_error:mail_from_failed:${from_reply.code}')
+	from_reply := conn.read_reply_code()!
+	if from_reply != 250 {
+		return error(mail_smtp_failed)
 	}
 	for recipient in recipients {
 		conn.write('RCPT TO:<${recipient}>\r\n')!
-		rcpt_reply := conn.read_reply()!
-		if rcpt_reply.code != 250 && rcpt_reply.code != 251 {
-			return error('mail_smtp_error:rcpt_failed:${rcpt_reply.code}')
+		rcpt_reply := conn.read_reply_code()!
+		if rcpt_reply != 250 && rcpt_reply != 251 {
+			return error(mail_smtp_failed)
 		}
 	}
+	if token.is_cancelled() {
+		return error('mail_smtp_cancelled')
+	}
 	conn.write('DATA\r\n')!
-	data_reply := conn.read_reply()!
-	if data_reply.code != 354 {
-		return error('mail_smtp_error:data_refused:${data_reply.code}')
+	data_reply := conn.read_reply_code()!
+	if data_reply != 354 {
+		return error(mail_smtp_failed)
+	}
+	if token.is_cancelled() {
+		return error('mail_smtp_cancelled')
 	}
 	conn.write(mail_dot_stuff(raw_message) + '.\r\n')!
-	done_reply := conn.read_reply()!
-	if done_reply.code != 250 {
-		return error('mail_smtp_error:delivery_failed:${done_reply.code}')
+	done_reply := conn.read_reply_code()!
+	if done_reply != 250 {
+		return error(mail_smtp_failed)
 	}
 	conn.write('QUIT\r\n') or {}
-	_ := conn.read_reply() or { MailSmtpReply{} }
+	_ := conn.read_reply_code() or { 0 }
 }
 
 fn mail_smtp_open(cfg VjsxMailConfig) !&MailSmtpConnection {
 	mut conn := &MailSmtpConnection{}
 	conn.tcp = net.dial_tcp('${cfg.smtp_host}:${cfg.smtp_port}') or {
-		return error('mail_smtp_error:connect_failed')
+		return error(mail_smtp_failed)
 	}
 	conn.tcp.set_read_timeout(cfg.timeout)
 	conn.tcp.set_write_timeout(cfg.timeout)
@@ -97,13 +101,13 @@ fn mail_smtp_open(cfg VjsxMailConfig) !&MailSmtpConnection {
 	} else {
 		conn.reader = io.new_buffered_reader(reader: conn.tcp)
 	}
-	reply := conn.read_reply() or {
+	reply := conn.read_reply_code() or {
 		conn.close()
 		return err
 	}
-	if reply.code != 220 {
+	if reply != 220 {
 		conn.close()
-		return error('mail_smtp_error:unexpected_greeting:${reply.code}')
+		return error(mail_smtp_failed)
 	}
 	return conn
 }
@@ -113,10 +117,10 @@ fn (mut c MailSmtpConnection) upgrade_tls(cfg VjsxMailConfig) ! {
 		validate:               true
 		verify:                 cfg.ca_bundle
 		in_memory_verification: false
-	) or { return error('mail_smtp_error:tls_init_failed') }
-	mut ssl_conn := c.ssl_conn or { return error('mail_smtp_error:tls_not_ready') }
+	) or { return error(mail_smtp_failed) }
+	mut ssl_conn := c.ssl_conn or { return error(mail_smtp_failed) }
 	ssl_conn.connect(mut c.tcp, mail_smtp_tls_hostname(cfg.smtp_host)) or {
-		return error('mail_smtp_error:tls_handshake_failed')
+		return error(mail_smtp_failed)
 	}
 	c.encrypted = true
 	c.reader = io.new_buffered_reader(reader: ssl_conn)
@@ -126,41 +130,33 @@ fn (mut c MailSmtpConnection) ehlo(cfg VjsxMailConfig) ! {
 	domain := cfg.address.all_after('@')
 	host := if domain != '' { domain } else { 'localhost' }
 	c.write('EHLO ${host}\r\n')!
-	reply := c.read_reply()!
-	if reply.code != 250 {
-		return error('mail_smtp_error:ehlo_failed:${reply.code}')
+	reply := c.read_reply_code()!
+	if reply != 250 {
+		return error(mail_smtp_failed)
 	}
 }
 
 fn (mut c MailSmtpConnection) write(data string) ! {
 	bytes := data.bytes()
 	if c.encrypted {
-		mut ssl_conn := c.ssl_conn or { return error('mail_smtp_error:tls_not_ready') }
-		ssl_conn.write(bytes) or { return error('mail_smtp_error:write_failed') }
+		mut ssl_conn := c.ssl_conn or { return error(mail_smtp_failed) }
+		ssl_conn.write(bytes) or { return error(mail_smtp_failed) }
 		return
 	}
-	c.tcp.write(bytes) or { return error('mail_smtp_error:write_failed') }
+	c.tcp.write(bytes) or { return error(mail_smtp_failed) }
 }
 
-fn (mut c MailSmtpConnection) read_reply() !MailSmtpReply {
-	mut code := 0
-	mut text := ''
+fn (mut c MailSmtpConnection) read_reply_code() !int {
 	for {
-		mut reader := c.reader or { return error('mail_smtp_error:not_connected') }
-		line := reader.read_line() or { return error('mail_smtp_error:read_failed') }
+		mut reader := c.reader or { return error(mail_smtp_failed) }
+		line := reader.read_line() or { return error(mail_smtp_failed) }
 		if line.len < 3 || !mail_is_digits(line[..3]) {
-			return error('mail_smtp_error:invalid_response')
+			return error(mail_smtp_failed)
 		}
-		code = line[..3].int()
-		text = if line.len > 4 { line[4..].trim_space() } else { '' }
 		if line.len > 3 && line[3] == `-` {
 			continue
 		}
-		break
-	}
-	return MailSmtpReply{
-		code: code
-		text: text
+		return line[..3].int()
 	}
 }
 

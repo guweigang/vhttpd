@@ -154,12 +154,12 @@ fn test_request_host_lookup_absence_priority_and_request_end() {
 fn test_embedded_host_callbacks_report_absence_and_expired_request() {
 	mut session := vjsx.new_runtime_session()
 	defer { session.close() }
-	mut ctx := session.context()
+	ctx := session.context()
 	mut state := &VjsxExecutorState{
 		hosts: [VjsxLaneHost.empty()]
 		lanes: [VjsxExecutionLane{ id: 'lane_0' }]
 	}
-	mut config_cache := InProcVjsxHostApi.install(mut ctx, mut state, 0)
+	mut config_cache := InProcVjsxHostApi.install(mut session, mut state, 0)
 	defer { config_cache.close() }
 	empty := ctx.eval('JSON.stringify({creation: vhttpdHost.issueFeishuStream("stream", "main"), config: vhttpdHost.config(), emitted: vhttpdHost.emit("test"), snapshot: typeof vhttpdHost.snapshot(), bridge: vhttpdHost.bridgeDispatch("{}"), websocket: vhttpdHost.websocketDispatch("{}")})') or { panic(err) }
 	defer { empty.free() }

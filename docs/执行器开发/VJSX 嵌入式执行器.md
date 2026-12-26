@@ -238,13 +238,64 @@ Timeout --> |否| Sleep["sleep 固定周期"] --> TryPick
 - [inproc_vjsx_lane_pool.v:5-144](file://src/executor/inproc_vjsx_lane_pool.v#L5-L144)
 
 ### 宿主 API 与 JS Facade
-- globalThis.vhttpdHost：统一宿主能力入口，包括 emit/snapshot/sessionStore/config/readTextFile/findCodexSessionPath/httpFetch/bridgeDispatch/websocketDispatch
+- globalThis.vhttpdHost：统一宿主能力入口，包括 emit/snapshot/sessionStore/config/readTextFile/findCodexSessionPath/httpFetch/mail/bridgeDispatch/websocketDispatch
 - ctx.runtime：只读执行元数据与方法（now/log/warn/error/emit/snapshot/readTextFile/findCodexSessionPath/httpFetch/bridgeDispatch/websocketDispatch）
 - 入口解析顺序：export default > export const handle > globalThis.__vhttpd_handle
 
 章节来源
 - [VJSX_FACADE_REFERENCE.md:1-280](file://docs/VJSX_FACADE_REFERENCE.md#L1-L280)
 - [inproc_vjsx_host_api.v:18-58](file://src/executor/inproc_vjsx_host_api.v#L18-L58)
+
+### 邮件宿主 API
+
+`globalThis.vhttpdHost.mail` 的四个方法均返回 Promise。应用须启用 `enable_network`，并通过应用变量或 `mail` 凭据配置邮箱。发送使用 SMTP，查询和读取使用 IMAP 的 `INBOX`。
+
+| 调用 | 参数 | Promise 成功值 |
+| --- | --- | --- |
+| `mail.send(options)` | `to` 为收件地址字符串或字符串数组，单个字符串可用逗号或分号分隔多个地址。必填的 `subject` 和 `text` 均为字符串，主题最多 4096 字节。可选的 `headers` 为字符串键值对象，可传入 `In-Reply-To` 和 `References`。宿主保留 `From`、`To`、`Cc`、`Bcc`、`Date`、`Subject`、`Message-ID`、`MIME-Version`、`Content-Type` 和 `Content-Transfer-Encoding`。 | `{ message_id: string }`，表示 SMTP 服务器已接受邮件。 |
+| `mail.list(options?)` | 可省略参数，也可传入 `null` 或 `undefined`。可选的 `limit` 为 1 到 200 的整数，默认 20。可选的 `unseen_only` 为布尔值，默认 `false`。 | 邮件摘要数组，按 UID 降序排列。 |
+| `mail.search(query)` | IMAP 搜索条件字符串，例如 `UNSEEN` 或 `FROM "alice@example.com"`。条件去除首尾空白后须非空，最多 4096 字节，且不能含控制字符。 | 匹配的邮件摘要数组，按 UID 降序排列。 |
+| `mail.read(uid)` | 1 到 4294967295 的整数 UID，可从摘要中取得。 | 邮件详情对象。读取正文时保留邮件原有的已读状态。 |
+
+摘要包含 `uid`（数字）以及 `from`、`subject`、`date`、`message_id`、`in_reply_to`（字符串）。详情另有 `to`（字符串数组）、`references` 和 `text`（字符串）。没有匹配邮件时，`list` 和 `search` 返回空数组。
+
+Promise 拒绝时，`error.message` 是稳定的错误码，`error.name` 表示错误类型。
+
+| `error.message` | `error.name` | 含义 |
+| --- | --- | --- |
+| `invalid_mail_request` | `TypeError` | 参数的数量、类型或内容无效。 |
+| `network_disabled` | `Error` | 应用未启用网络。 |
+| `mail_config_missing` | `Error` | 缺少当前操作必需的邮箱配置。 |
+| `invalid_mail_config` | `Error` | 邮箱配置值无效。 |
+| `mail_smtp_failed` | `Error` | SMTP 连接、认证或发送失败。 |
+| `mail_imap_failed` | `Error` | IMAP 连接、认证或命令失败。 |
+| `mail_message_not_found` | `Error` | 指定的 UID 不在收件箱中。 |
+| `mail_timeout` | `TimeoutError` | 邮件操作超过 `mail_timeout_ms`，默认 10000 毫秒。SMTP 服务器可能已在超时前接收邮件。 |
+| `mail_busy` | `Error` | 当前 lane 已有 16 个正在执行的邮件 worker。 |
+| `mail_unavailable` | `Error` 或 `SessionClosedError` | 运行时无法接受新操作，或会话已关闭。 |
+
+```js
+const mail = globalThis.vhttpdHost.mail
+
+try {
+  const recent = await mail.list({ limit: 5, unseen_only: true })
+  const matches = await mail.search('FROM "alice@example.com"')
+  const latest = recent[0] ?? matches[0]
+  if (latest) {
+    const message = await mail.read(latest.uid)
+    console.log(message.subject)
+  }
+
+  const sent = await mail.send({
+    to: 'alice@example.com',
+    subject: '收到',
+    text: '谢谢，我已收到你的邮件。'
+  })
+  console.log(sent.message_id)
+} catch (error) {
+  console.error(error.name, error.message)
+}
+```
 
 ### 事件与快照
 - emit：从 JS 侧触发结构化事件，自动附加 lane/request/trace/method/path/executor/provider 等维度

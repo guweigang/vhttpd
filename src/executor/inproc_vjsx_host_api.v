@@ -16,7 +16,7 @@ fn InProcVjsxHostApi.install_http_facade(mut ctx vjsx.Context) ! {
 	ctx.end()
 }
 
-fn InProcVjsxHostApi.builder(mut state VjsxExecutorState, idx int, mut cache configcache.Cache) vjsx.HostValueBuilder {
+fn InProcVjsxHostApi.builder(mut state VjsxExecutorState, idx int, mut cache configcache.Cache, mut session vjsx.RuntimeSession) vjsx.HostValueBuilder {
 	return vjsx.host_object(vjsx.HostObjectField{
 		name: 'commands'
 		value: InProcVjsxHostApi.commands_builder(mut state, idx)
@@ -55,7 +55,7 @@ fn InProcVjsxHostApi.builder(mut state VjsxExecutorState, idx int, mut cache con
 		value: InProcVjsxHostApi.variable_builder(state.facade.config.variables)
 	}, vjsx.HostObjectField{
 		name:  'mail'
-		value: InProcVjsxHostApi.mail_builder(mut state, idx)
+		value: InProcVjsxHostApi.mail_builder(mut state, mut session)
 	}, vjsx.HostObjectField{
 		name:  'config'
 		value: InProcVjsxHostApi.config_builder(mut state, idx, mut cache)
@@ -80,14 +80,15 @@ fn InProcVjsxHostApi.builder(mut state VjsxExecutorState, idx int, mut cache con
 	})
 }
 
-fn InProcVjsxHostApi.install(mut ctx vjsx.Context, mut state VjsxExecutorState, idx int) &configcache.Cache {
+fn InProcVjsxHostApi.install(mut session vjsx.RuntimeSession, mut state VjsxExecutorState, idx int) &configcache.Cache {
+	mut ctx := session.context()
 	mut cache := &configcache.Cache{}
 	InProcVjsxHostApi.install_application_console(ctx, mut state, idx)
 	ctx.install_host_api(vjsx.HostApiConfig{
 		globals: [
 			vjsx.HostGlobalBinding{
 				name:  'vhttpdHost'
-				value: InProcVjsxHostApi.builder(mut state, idx, mut cache)
+				value: InProcVjsxHostApi.builder(mut state, idx, mut cache, mut session)
 			},
 		]
 	})

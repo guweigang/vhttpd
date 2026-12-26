@@ -7,6 +7,7 @@ import encoding.base64
 import io
 import json2 as json
 import net
+import net.http
 import os
 import time
 import vjsx
@@ -41,15 +42,15 @@ pub:
 
 struct MailHostTestOutcome {
 pub:
-	ok      bool
-	payload string
-	error   string
+	ok         bool
+	payload    string
+	error      string
+	error_name string
 }
 
 struct MailHostTestFixture {
 mut:
-	session vjsx.RuntimeSession
-	state   &VjsxExecutorState
+	session &vjsx.RuntimeSession
 	cache   &configcache.Cache
 }
 
@@ -154,17 +155,11 @@ fn mail_host_test_fixture(store app_variables.Store, enable_network bool) MailHo
 			}
 		}
 	}
-	mut ctx := session.context()
-	cache := InProcVjsxHostApi.install(mut ctx, mut state, 0)
+	cache := InProcVjsxHostApi.install(mut session, mut state, 0)
 	return MailHostTestFixture{
-		session: session
-		state:   state
+		session: &session
 		cache:   cache
 	}
-}
-
-fn (mut f MailHostTestFixture) ctx() &vjsx.Context {
-	return f.session.context()
 }
 
 fn (mut f MailHostTestFixture) close() {
@@ -172,28 +167,45 @@ fn (mut f MailHostTestFixture) close() {
 	f.session.close()
 }
 
-fn mail_host_test_call_outcome(ctx &vjsx.Context, expr string) MailHostTestOutcome {
-	code := '(() => { try { const value = (${expr}); return JSON.stringify({ ok: true, payload: JSON.stringify(value === undefined ? null : value) }); } catch (error) { return JSON.stringify({ ok: false, error: String(error && error.message !== undefined ? error.message : error) }); } })()'
-	result := ctx.eval(code) or { panic(err) }
+fn (f MailHostTestFixture) call_outcome(expr string) MailHostTestOutcome {
+	ctx := f.session.context()
+	code := '(() => {
+		const pending = (${expr});
+		if (!(pending instanceof Promise)) throw Error("mail did not return a Promise");
+		return pending.then(
+			value => JSON.stringify({ ok: true, payload: JSON.stringify(value) }),
+			error => JSON.stringify({ ok: false, error: error.message, error_name: error.name })
+		);
+	})()'
+	pending := ctx.eval(code) or { panic(err) }
+	defer { pending.free() }
+	host := VjsxLaneHost{ session: f.session, promise_timeout_ms: 5000 }
+	result := host.resolve_value(pending) or { panic(err) }
 	defer { result.free() }
 	return json.decode[MailHostTestOutcome](result.to_string()) or { panic(err) }
 }
 
-fn mail_host_test_call_json(ctx &vjsx.Context, expr string) string {
-	outcome := mail_host_test_call_outcome(ctx, expr)
+fn (f MailHostTestFixture) call_json(expr string) string {
+	outcome := f.call_outcome(expr)
 	assert outcome.ok, 'expected ${expr} to succeed, got error: ${outcome.error}'
 	return outcome.payload
 }
 
-fn mail_host_test_call_error(ctx &vjsx.Context, expr string) string {
-	outcome := mail_host_test_call_outcome(ctx, expr)
+fn (f MailHostTestFixture) call_error(expr string) string {
+	outcome := f.call_outcome(expr)
 	assert !outcome.ok, 'expected ${expr} to fail, got payload: ${outcome.payload}'
 	return outcome.error
 }
 
-fn mail_host_test_expect_error(ctx &vjsx.Context, expr string, expected string) {
-	actual := mail_host_test_call_error(ctx, expr)
-	assert actual == expected, '${expr}: expected error ${expected}, got ${actual}'
+fn (f MailHostTestFixture) expect_error(expr string, expected string) {
+	outcome := f.call_outcome(expr)
+	assert !outcome.ok, 'expected ${expr} to reject'
+	assert outcome.error == expected, '${expr}: expected error ${expected}, got ${outcome.error}'
+	assert outcome.error_name == match expected {
+		'invalid_mail_request' { 'TypeError' }
+		'mail_timeout' { 'TimeoutError' }
+		else { 'Error' }
+	}
 }
 
 fn mail_host_test_transcript_has(transcript []string, needle string) bool {
@@ -490,47 +502,47 @@ fn test_mail_host_surface_and_config_validation() {
 	store := mail_host_test_store(root)
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	surface := mail_host_test_call_json(ctx, '({send: typeof vhttpdHost.mail.send, list: typeof vhttpdHost.mail.list, search: typeof vhttpdHost.mail.search, read: typeof vhttpdHost.mail.read})')
-	assert surface == '{"send":"function","list":"function","search":"function","read":"function"}'
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_missing:mail_address')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list()', 'mail_config_missing:mail_address')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list(null)', 'mail_config_missing:mail_address')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list(undefined)', 'mail_config_missing:mail_address')
+	surface := fixture.session.context().eval('JSON.stringify({send: typeof vhttpdHost.mail.send, list: typeof vhttpdHost.mail.list, search: typeof vhttpdHost.mail.search, read: typeof vhttpdHost.mail.read})') or { panic(err) }
+	defer { surface.free() }
+	assert surface.to_string() == '{"send":"function","list":"function","search":"function","read":"function"}'
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_missing')
+	fixture.expect_error('vhttpdHost.mail.list()', 'mail_config_missing')
+	fixture.expect_error('vhttpdHost.mail.list(null)', 'mail_config_missing')
+	fixture.expect_error('vhttpdHost.mail.list(undefined)', 'mail_config_missing')
 	mail_host_test_set(store, 'mail_address', 'not-an-address')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_invalid:mail_address')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'invalid_mail_config')
 	mail_host_test_set(store, 'mail_address', 'agent@example.com')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_missing:mail_password')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list()', 'mail_config_missing:mail_password')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_missing')
+	fixture.expect_error('vhttpdHost.mail.list()', 'mail_config_missing')
 	mail_host_test_set(store, 'mail_password', 's3cr3t-pass')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_missing:mail_smtp_host')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_missing')
 	mail_host_test_set(store, 'mail_smtp_host', '127.0.0.1')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_missing:mail_smtp_port')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_missing')
 	mail_host_test_set(store, 'mail_smtp_port', 'abc')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_invalid:mail_smtp_port')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'invalid_mail_config')
 	mail_host_test_set(store, 'mail_smtp_port', '70000')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_invalid:mail_smtp_port')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'invalid_mail_config')
 	mail_host_test_set(store, 'mail_smtp_port', '2525')
 	mail_host_test_set(store, 'mail_smtp_tls', 'bogus')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_invalid:mail_smtp_tls')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'invalid_mail_config')
 	mail_host_test_set(store, 'mail_smtp_tls', 'ssl')
 	mail_host_test_set(store, 'mail_ca_bundle', '/nonexistent/vhttpd-ca.pem')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_invalid:mail_ca_bundle')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'invalid_mail_config')
 	mail_host_test_set(store, 'mail_smtp_tls', 'none')
 	mail_host_test_set(store, 'mail_identity', 'bad id')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_invalid:mail_identity')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'invalid_mail_config')
 	mail_host_test_set(store, 'mail_identity', '')
 	mail_host_test_set(store, 'mail_timeout_ms', '5')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_invalid:mail_timeout_ms')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'invalid_mail_config')
 	mail_host_test_set(store, 'mail_timeout_ms', 'abc')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_config_invalid:mail_timeout_ms')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'invalid_mail_config')
 	mail_host_test_set(store, 'mail_timeout_ms', '1000')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list()', 'mail_config_missing:mail_imap_host')
+	fixture.expect_error('vhttpdHost.mail.list()', 'mail_config_missing')
 	mail_host_test_set(store, 'mail_imap_host', '127.0.0.1')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list()', 'mail_config_missing:mail_imap_port')
+	fixture.expect_error('vhttpdHost.mail.list()', 'mail_config_missing')
 	mail_host_test_set(store, 'mail_imap_port', '993')
 	mail_host_test_set(store, 'mail_imap_tls', 'bogus')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list()', 'mail_config_invalid:mail_imap_tls')
+	fixture.expect_error('vhttpdHost.mail.list()', 'invalid_mail_config')
 }
 
 fn test_mail_host_rejects_invalid_arguments() {
@@ -539,48 +551,47 @@ fn test_mail_host_rejects_invalid_arguments() {
 	store := mail_host_test_store(root)
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send()', 'invalid_mail_request')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send("x")', 'invalid_mail_request')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send([])', 'invalid_mail_request')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({}, {})', 'invalid_mail_request')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({})', 'mail_request_invalid:to')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "", subject: "s", text: "t"})', 'mail_request_invalid:to')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "not-an-address", subject: "s", text: "t"})', 'mail_request_invalid:to')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: 123, subject: "s", text: "t"})', 'mail_request_invalid:to')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: ["a@example.com", 7], subject: "s", text: "t"})', 'mail_request_invalid:to')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "a@example.com", subject: 5, text: "t"})', 'mail_request_invalid:subject')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "a@example.com", subject: "bad" + String.fromCharCode(13) + String.fromCharCode(10) + "Bcc: x", text: "t"})', 'mail_request_invalid:subject')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: 5})', 'mail_request_invalid:text')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "a" + String.fromCharCode(0) + "b"})', 'mail_request_invalid:text')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: "x"})', 'mail_request_invalid:headers')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"X-A": 1}})', 'mail_request_invalid:headers')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"Bad Name": "x"}})', 'mail_request_invalid:headers')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"X-A": "x" + String.fromCharCode(10) + "Bcc: evil@example.com"}})', 'mail_request_invalid:headers')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"Subject": "override"}})', 'mail_request_invalid_header:Subject')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"Message-ID": "x"}})', 'mail_request_invalid_header:Message-ID')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list(1)', 'invalid_mail_request')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list([])', 'invalid_mail_request')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list({}, 1)', 'invalid_mail_request')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list({limit: 0})', 'mail_request_invalid:limit')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list({limit: 201})', 'mail_request_invalid:limit')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list({limit: "5"})', 'mail_request_invalid:limit')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list({limit: null})', 'mail_request_invalid:limit')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list({limit: 1.5})', 'mail_request_invalid:limit')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list({unseen_only: "yes"})', 'mail_request_invalid:unseen_only')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.search()', 'mail_request_invalid:query')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.search(1)', 'mail_request_invalid:query')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.search("   ")', 'mail_request_invalid:query')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.search("a" + String.fromCharCode(10) + "b")', 'mail_request_invalid:query')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.search("a", "b")', 'mail_request_invalid:query')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.read()', 'mail_request_invalid:uid')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.read("101")', 'mail_request_invalid:uid')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.read(0)', 'mail_request_invalid:uid')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.read(-1)', 'mail_request_invalid:uid')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.read(1.5)', 'mail_request_invalid:uid')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.read(true)', 'mail_request_invalid:uid')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.read(1, 2)', 'mail_request_invalid:uid')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.read(4294967296)', 'mail_request_invalid:uid')
+	fixture.expect_error('vhttpdHost.mail.send()', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send("x")', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send([])', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({}, {})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "", subject: "s", text: "t"})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "not-an-address", subject: "s", text: "t"})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: 123, subject: "s", text: "t"})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: ["a@example.com", 7], subject: "s", text: "t"})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: 5, text: "t"})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "bad" + String.fromCharCode(13) + String.fromCharCode(10) + "Bcc: x", text: "t"})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: 5})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "a" + String.fromCharCode(0) + "b"})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: "x"})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"X-A": 1}})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"Bad Name": "x"}})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"X-A": "x" + String.fromCharCode(10) + "Bcc: evil@example.com"}})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"Subject": "override"}})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"Message-ID": "x"}})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list(1)', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list([])', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list({}, 1)', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list({limit: 0})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list({limit: 201})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list({limit: "5"})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list({limit: null})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list({limit: 1.5})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list({unseen_only: "yes"})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.search()', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.search(1)', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.search("   ")', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.search("a" + String.fromCharCode(10) + "b")', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.search("a", "b")', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.read()', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.read("101")', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.read(0)', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.read(-1)', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.read(1.5)', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.read(true)', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.read(1, 2)', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.read(4294967296)', 'invalid_mail_request')
 }
 
 fn test_mail_host_network_disabled() {
@@ -589,11 +600,10 @@ fn test_mail_host_network_disabled() {
 	store := mail_host_test_store(root)
 	mut fixture := mail_host_test_fixture(store, false)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'network_disabled')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.list()', 'network_disabled')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.search("ALL")', 'network_disabled')
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.read(1)', 'network_disabled')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'network_disabled')
+	fixture.expect_error('vhttpdHost.mail.list()', 'network_disabled')
+	fixture.expect_error('vhttpdHost.mail.search("ALL")', 'network_disabled')
+	fixture.expect_error('vhttpdHost.mail.read(1)', 'network_disabled')
 }
 
 fn test_mail_send_delivers_message_with_headers_and_identity() {
@@ -606,8 +616,7 @@ fn test_mail_send_delivers_message_with_headers_and_identity() {
 	mail_host_test_set(store, 'mail_identity', 'codex')
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	payload := mail_host_test_call_json(ctx, 'vhttpdHost.mail.send({to: "Bob <bob@example.com>", subject: "Hello 世界", text: "Line 1\\nLine 2", headers: {"X-Trace-Id": "abc-123"}})')
+	payload := fixture.call_json('vhttpdHost.mail.send({to: "Bob <bob@example.com>", subject: "Hello 世界", text: "Line 1\\nLine 2", headers: {"X-Trace-Id": "abc-123"}})')
 	response := json.decode[MailHostTestSendResponse](payload) or { panic(err) }
 	assert response.message_id.starts_with('<')
 	assert response.message_id.ends_with('@example.com>')
@@ -643,8 +652,7 @@ fn test_mail_send_without_identity_uses_address_and_recipient_list() {
 	mail_host_test_set_many(store, mail_host_test_full_config('pw', 2525, smtp_port))
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	payload := mail_host_test_call_json(ctx, 'vhttpdHost.mail.send({to: ["bob@example.com", "Carol <carol@example.com>"], subject: "Plain", text: "Hi"})')
+	payload := fixture.call_json('vhttpdHost.mail.send({to: ["bob@example.com", "Carol <carol@example.com>"], subject: "Plain", text: "Hi"})')
 	response := json.decode[MailHostTestSendResponse](payload) or { panic(err) }
 	assert response.message_id.ends_with('@example.com>')
 	result := mail_fake_smtp_wait(done)
@@ -665,14 +673,13 @@ fn test_mail_send_smtp_auth_failure() {
 	store := mail_host_test_store(root)
 	password := 's3cr3t-pass'
 	smtp_port, done := mail_fake_smtp_start(MailFakeSmtpOptions{
-		auth_reply: '535 5.7.8 Authentication credentials invalid\r\n'
+		auth_reply: '535 5.7.8 Invalid credentials: ${password}\r\n'
 	})
 	mail_host_test_set_many(store, mail_host_test_full_config(password, 2525, smtp_port))
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	actual := mail_host_test_call_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})')
-	assert actual == 'mail_smtp_error:auth_failed:535'
+	actual := fixture.call_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})')
+	assert actual == 'mail_smtp_failed'
 	assert !actual.contains(password)
 	_ := mail_fake_smtp_wait(done)
 }
@@ -687,8 +694,7 @@ fn test_mail_send_smtp_rcpt_failure() {
 	mail_host_test_set_many(store, mail_host_test_full_config('s3cr3t-pass', 2525, smtp_port))
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_smtp_error:rcpt_failed:550')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_smtp_failed')
 	_ := mail_fake_smtp_wait(done)
 }
 
@@ -702,8 +708,7 @@ fn test_mail_send_smtp_greeting_failure() {
 	mail_host_test_set_many(store, mail_host_test_full_config('s3cr3t-pass', 2525, smtp_port))
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_smtp_error:unexpected_greeting:554')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_smtp_failed')
 	_ := mail_fake_smtp_wait(done)
 }
 
@@ -715,8 +720,7 @@ fn test_mail_send_smtp_connect_failure() {
 	mail_host_test_set_many(store, mail_host_test_full_config('s3cr3t-pass', 2525, port))
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_smtp_error:connect_failed')
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_smtp_failed')
 }
 
 fn test_mail_send_smtp_timeout() {
@@ -732,10 +736,48 @@ fn test_mail_send_smtp_timeout() {
 	mail_host_test_set(store, 'mail_timeout_ms', '100')
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	actual := mail_host_test_call_error(ctx, 'vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})')
-	assert actual == 'mail_smtp_error:read_failed'
-	assert !actual.contains(password)
+	fixture.expect_error('vhttpdHost.mail.send({to: "bob@example.com", subject: "s", text: "t"})', 'mail_timeout')
+	_ := mail_fake_smtp_wait(done)
+}
+
+fn test_mail_host_pending_smtp_does_not_block_lane_timers() {
+	root := mail_host_test_root()
+	defer { os.rmdir_all(root) or {} }
+	store := mail_host_test_store(root)
+	port, done := mail_fake_smtp_start(MailFakeSmtpOptions{
+		silent_greeting: true
+		greeting_delay_ms: 600
+	})
+	mail_host_test_set_many(store, mail_host_test_full_config('test-password', 2525, port))
+	mail_host_test_set(store, 'mail_timeout_ms', '400')
+	entry := os.join_path(root, 'app.js')
+	os.write_file(entry, '
+		globalThis.__vhttpd_handle = async ctx => {
+			const pending = vhttpdHost.mail.send({ to: "bob@example.com", subject: "s", text: "t" });
+			if (!(pending instanceof Promise)) throw Error("expected a Promise");
+			const settled = pending.then(() => "sent", error => error.name + ":" + error.message);
+			const timer = new Promise(resolve => setTimeout(() => resolve("timer"), 5));
+			if (await Promise.race([settled, timer]) !== "timer") throw Error("SMTP blocked the timer");
+			return ctx.text(await settled);
+		};
+	') or { panic(err) }
+	exec := new_inproc_vjsx_executor(VjsxRuntimeFacadeConfig{
+		thread_count: 1
+		app_entry: entry
+		module_root: root
+		runtime_profile: 'node'
+		enable_network: true
+		variables: store
+	})
+	defer { exec.close() }
+	mut host := NoOpAppFacade{}
+	result := exec.dispatch_http_with_host(mut host, HttpLogicDispatchRequest{
+		method: 'GET'
+		path: '/'
+		req: http.Request{ method: .get, url: '/', host: 'example.test' }
+	}) or { panic(err) }
+	assert result.response.status == 200, result.response.body
+	assert result.response.body == 'TimeoutError:mail_timeout'
 	_ := mail_fake_smtp_wait(done)
 }
 
@@ -750,8 +792,7 @@ fn test_mail_list_and_search_imap() {
 	mail_host_test_set_many(store, mail_host_test_full_config('s3cr3t-pass', imap_port, 2525))
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	all_payload := mail_host_test_call_json(ctx, 'vhttpdHost.mail.list()')
+	all_payload := fixture.call_json('vhttpdHost.mail.list()')
 	all_messages := json.decode[[]MailHostTestSummary](all_payload) or { panic(err) }
 	assert all_messages.len == 3
 	assert all_messages[0].uid == 103
@@ -767,16 +808,16 @@ fn test_mail_list_and_search_imap() {
 	assert all_messages[1].in_reply_to == ''
 	assert all_messages[2].subject == 'Hello'
 	assert all_messages[2].in_reply_to == '<msg-100@example.com>'
-	limited_payload := mail_host_test_call_json(ctx, 'vhttpdHost.mail.list({limit: 2})')
+	limited_payload := fixture.call_json('vhttpdHost.mail.list({limit: 2})')
 	limited := json.decode[[]MailHostTestSummary](limited_payload) or { panic(err) }
 	assert limited.len == 2
 	assert limited[0].uid == 103
 	assert limited[1].uid == 102
-	unseen_payload := mail_host_test_call_json(ctx, 'vhttpdHost.mail.list({unseen_only: true})')
+	unseen_payload := fixture.call_json('vhttpdHost.mail.list({unseen_only: true})')
 	unseen := json.decode[[]MailHostTestSummary](unseen_payload) or { panic(err) }
 	assert unseen.len == 1
 	assert unseen[0].uid == 102
-	search_payload := mail_host_test_call_json(ctx, 'vhttpdHost.mail.search("SUBJECT hello")')
+	search_payload := fixture.call_json('vhttpdHost.mail.search("SUBJECT hello")')
 	searched := json.decode[[]MailHostTestSummary](search_payload) or { panic(err) }
 	assert searched.len == 1
 	assert searched[0].uid == 102
@@ -811,8 +852,7 @@ fn test_mail_read_imap_full_message_uses_body_peek() {
 	mail_host_test_set_many(store, mail_host_test_full_config('s3cr3t-pass', imap_port, 2525))
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	payload := mail_host_test_call_json(ctx, 'vhttpdHost.mail.read(101)')
+	payload := fixture.call_json('vhttpdHost.mail.read(101)')
 	message := json.decode[MailHostTestFull](payload) or { panic(err) }
 	assert message.uid == 101
 	assert message.from == 'Alice <alice@example.com>'
@@ -837,8 +877,7 @@ fn test_mail_read_missing_uid() {
 	mail_host_test_set_many(store, mail_host_test_full_config('s3cr3t-pass', imap_port, 2525))
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
-	mail_host_test_expect_error(ctx, 'vhttpdHost.mail.read(999)', 'mail_message_not_found:999')
+	fixture.expect_error('vhttpdHost.mail.read(999)', 'mail_message_not_found')
 	result := mail_fake_imap_wait(done)
 	assert result.error == ''
 	assert mail_host_test_transcript_has(result.transcript, 'UID FETCH 999 (UID ENVELOPE BODY.PEEK[])')
@@ -853,16 +892,14 @@ fn test_mail_imap_error_paths_redact_password() {
 	mail_host_test_set_many(store, mail_host_test_full_config(password, 2525, 2525))
 	mut fixture := mail_host_test_fixture(store, true)
 	defer { fixture.close() }
-	ctx := fixture.ctx()
 	// LOGIN rejected, and the server echoes the password in its error text.
 	login_port, login_done := mail_fake_imap_start(MailFakeImapOptions{
 		login_fail:       true
 		login_error_text: 'bad password ${password}'
 	})
 	mail_host_test_set(store, 'mail_imap_port', login_port.str())
-	login_error := mail_host_test_call_error(ctx, 'vhttpdHost.mail.list()')
-	assert login_error.starts_with('mail_imap_error:')
-	assert login_error.contains('[redacted]')
+	login_error := fixture.call_error('vhttpdHost.mail.list()')
+	assert login_error == 'mail_imap_failed'
 	assert !login_error.contains(password)
 	_ := mail_fake_imap_wait(login_done)
 	// EXAMINE rejected.
@@ -870,9 +907,8 @@ fn test_mail_imap_error_paths_redact_password() {
 		examine_fail: true
 	})
 	mail_host_test_set(store, 'mail_imap_port', examine_port.str())
-	examine_error := mail_host_test_call_error(ctx, 'vhttpdHost.mail.list()')
-	assert examine_error.starts_with('mail_imap_error:')
-	assert examine_error.contains('EXAMINE failed')
+	examine_error := fixture.call_error('vhttpdHost.mail.list()')
+	assert examine_error == 'mail_imap_failed'
 	assert !examine_error.contains(password)
 	_ := mail_fake_imap_wait(examine_done)
 	// UID SEARCH rejected.
@@ -880,9 +916,8 @@ fn test_mail_imap_error_paths_redact_password() {
 		search_fail: true
 	})
 	mail_host_test_set(store, 'mail_imap_port', search_port.str())
-	search_error := mail_host_test_call_error(ctx, 'vhttpdHost.mail.search("ALL")')
-	assert search_error.starts_with('mail_imap_error:')
-	assert search_error.contains('SEARCH failed')
+	search_error := fixture.call_error('vhttpdHost.mail.search("ALL")')
+	assert search_error == 'mail_imap_failed'
 	assert !search_error.contains(password)
 	_ := mail_fake_imap_wait(search_done)
 	// Server refuses the session at the greeting.
@@ -890,9 +925,8 @@ fn test_mail_imap_error_paths_redact_password() {
 		greeting: '* BYE maintenance\r\n'
 	})
 	mail_host_test_set(store, 'mail_imap_port', bye_port.str())
-	bye_error := mail_host_test_call_error(ctx, 'vhttpdHost.mail.list()')
-	assert bye_error.starts_with('mail_imap_error:')
-	assert bye_error.contains('maintenance')
+	bye_error := fixture.call_error('vhttpdHost.mail.list()')
+	assert bye_error == 'mail_imap_failed'
 	assert !bye_error.contains(password)
 	_ := mail_fake_imap_wait(bye_done)
 	// No response within the configured timeout.
@@ -902,9 +936,7 @@ fn test_mail_imap_error_paths_redact_password() {
 	})
 	mail_host_test_set(store, 'mail_imap_port', timeout_port.str())
 	mail_host_test_set(store, 'mail_timeout_ms', '100')
-	timeout_error := mail_host_test_call_error(ctx, 'vhttpdHost.mail.list()')
-	assert timeout_error.starts_with('mail_imap_error:')
-	assert !timeout_error.contains(password)
+	fixture.expect_error('vhttpdHost.mail.list()', 'mail_timeout')
 	_ := mail_fake_imap_wait(timeout_done)
 }
 
@@ -942,21 +974,11 @@ fn test_mail_config_resolution_identity_and_tls_defaults() ! {
 	assert cfg_plain_identity.from_address == 'agent@example.com'
 }
 
-fn test_mail_header_encoding_and_redaction_helpers() {
+fn test_mail_header_encoding_helpers() {
 	encoded := mail_encode_header('Hello 世界')
 	assert encoded.starts_with('=?UTF-8?B?')
 	assert mail_decode_header(encoded) == 'Hello 世界'
 	assert mail_decode_header('=?UTF-8?Q?Hello_=E4=B8=96=E7=95=8C?=') == 'Hello 世界'
 	assert mail_decode_header('plain subject') == 'plain subject'
 	assert mail_dot_stuff('a\r\n.b\r\n..c\r\n') == 'a\r\n..b\r\n...c\r\n'
-	cfg := VjsxMailConfig{
-		address:  'agent@example.com'
-		password: 's3cr3t-pass'
-	}
-	plain := mail_sasl_plain(cfg.address, cfg.password) or { panic('sasl encode failed') }
-	token := base64.encode_str(plain)
-	redacted := mail_redact('failed password s3cr3t-pass token ${token}', cfg)
-	assert !redacted.contains('s3cr3t-pass')
-	assert !redacted.contains(token)
-	assert redacted.contains('[redacted]')
 }

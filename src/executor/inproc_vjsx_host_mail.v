@@ -8,6 +8,7 @@ import net.mail
 import os
 import rand
 import strings
+import sync
 import time
 import vjsx
 
@@ -91,143 +92,204 @@ struct MailEncodedWord {
 	end     int
 }
 
-fn InProcVjsxHostApi.mail_builder(mut state VjsxExecutorState, idx int) vjsx.HostValueBuilder {
-	_ = idx
-	return fn [mut state] (ctx &vjsx.Context) vjsx.Value {
+enum VjsxMailMethod {
+	send
+	list
+	search
+	read
+}
+
+struct VjsxMailRequest {
+mut:
+	method VjsxMailMethod
+	send   VjsxMailSendInput
+	list   VjsxMailListInput
+	query  string
+	uid    u32
+}
+
+@[heap]
+struct VjsxMailWorkers {
+mut:
+	mu     sync.Mutex
+	active int
+}
+
+const mail_max_workers = 16
+const invalid_mail_request = 'invalid_mail_request'
+const mail_config_missing = 'mail_config_missing'
+const invalid_mail_config = 'invalid_mail_config'
+const mail_imap_failed = 'mail_imap_failed'
+
+// The async wrapper turns native validation throws into Promise rejections
+// and decodes worker JSON on the owning lane.
+const mail_wrap_method = '((parse) => (start) => async (...args) => {
+	try {
+		return parse(await start(...args));
+	} catch (error) {
+		if (error.name === "TimeoutError") error.message = "mail_timeout";
+		if (error.name === "SessionClosedError") error.message = "mail_unavailable";
+		throw error;
+	}
+})(JSON.parse)'
+
+fn InProcVjsxHostApi.mail_builder(mut state VjsxExecutorState, mut session vjsx.RuntimeSession) vjsx.HostValueBuilder {
+	return fn [mut state, mut session] (ctx &vjsx.Context) vjsx.Value {
+		wrap := ctx.eval(mail_wrap_method) or {
+			return ctx.js_throw(ctx.js_error(message: 'mail_unavailable'))
+		}
+		defer { wrap.free() }
+		mut workers := &VjsxMailWorkers{}
 		obj := ctx.js_object()
-		send_fn := ctx.js_function(fn [ctx, mut state] (args []vjsx.Value) vjsx.Value {
-			return vjsx_mail_host_call(ctx, mut state, 'send', args)
-		})
-		obj.set('send', send_fn)
-		send_fn.free()
-		list_fn := ctx.js_function(fn [ctx, mut state] (args []vjsx.Value) vjsx.Value {
-			return vjsx_mail_host_call(ctx, mut state, 'list', args)
-		})
-		obj.set('list', list_fn)
-		list_fn.free()
-		search_fn := ctx.js_function(fn [ctx, mut state] (args []vjsx.Value) vjsx.Value {
-			return vjsx_mail_host_call(ctx, mut state, 'search', args)
-		})
-		obj.set('search', search_fn)
-		search_fn.free()
-		read_fn := ctx.js_function(fn [ctx, mut state] (args []vjsx.Value) vjsx.Value {
-			return vjsx_mail_host_call(ctx, mut state, 'read', args)
-		})
-		obj.set('read', read_fn)
-		read_fn.free()
+		for method in [VjsxMailMethod.send, .list, .search, .read] {
+			native := ctx.js_function(fn [ctx, mut state, mut session, mut workers, method] (args []vjsx.Value) vjsx.Value {
+				return vjsx_mail_host_call(ctx, mut state, mut session, mut workers, method, args)
+			})
+			wrapped := ctx.call(wrap, native) or {
+				native.free()
+				obj.free()
+				return ctx.js_throw(ctx.js_error(message: 'mail_unavailable'))
+			}
+			native.free()
+			obj.set(method.str(), wrapped)
+			wrapped.free()
+		}
 		return obj
 	}
 }
 
-fn vjsx_mail_host_call(ctx &vjsx.Context, mut state VjsxExecutorState, method string, args []vjsx.Value) vjsx.Value {
+fn vjsx_mail_host_call(ctx &vjsx.Context, mut state VjsxExecutorState, mut session vjsx.RuntimeSession, mut workers VjsxMailWorkers, method VjsxMailMethod, args []vjsx.Value) vjsx.Value {
 	state.mu.@lock()
 	enabled := state.facade.config.enable_network
 	store := state.facade.config.variables
 	state.mu.unlock()
 	if !enabled {
-		return ctx.js_throw(ctx.js_error(message: 'network_disabled'))
+		return ctx.js_throw(ctx.js_error(message: 'network_disabled', name: 'Error'))
 	}
+	request := mail_parse_request(method, args) or {
+		return ctx.js_throw(ctx.js_error(message: invalid_mail_request, name: 'TypeError'))
+	}
+	cfg := mail_resolve_config(store, method != .send, method == .send) or {
+		return ctx.js_throw(ctx.js_error(message: err.msg(), name: 'Error'))
+	}
+	workers.mu.@lock()
+	if workers.active >= mail_max_workers {
+		workers.mu.unlock()
+		return ctx.js_throw(ctx.js_error(message: 'mail_busy', name: 'Error'))
+	}
+	workers.active++
+	workers.mu.unlock()
+	clock := time.new_stopwatch()
+	operation := session.start_host_async_operation(kind: 'mail', timeout_ms: cfg.timeout_ms) or {
+		workers.mu.@lock()
+		workers.active--
+		workers.mu.unlock()
+		return ctx.js_throw(ctx.js_error(message: 'mail_unavailable', name: 'Error'))
+	}
+	spawn vjsx_mail_worker(mut workers, cfg, request, clock, operation.completion, operation.cancel)
+	return operation.promise
+}
+
+fn vjsx_mail_worker(mut workers VjsxMailWorkers, cfg VjsxMailConfig, request VjsxMailRequest, clock time.StopWatch, port vjsx.RuntimeHostAsyncCompletionPort, token vjsx.RuntimeHostAsyncCancelToken) {
+	defer {
+		workers.mu.@lock()
+		workers.active--
+		workers.mu.unlock()
+	}
+	if token.is_cancelled() {
+		return
+	}
+	response := mail_run_request(cfg, request, token) or {
+		if clock.elapsed() >= cfg.timeout {
+			port.timeout()
+		} else {
+			port.reject(err.msg())
+		}
+		return
+	}
+	if clock.elapsed() >= cfg.timeout {
+		port.timeout()
+	} else {
+		port.resolve_text(response)
+	}
+}
+
+fn mail_run_request(cfg VjsxMailConfig, request VjsxMailRequest, token vjsx.RuntimeHostAsyncCancelToken) !string {
+	return match request.method {
+		.send {
+			json.encode(mail_send_message(cfg, request.send, token)!, escape_unicode: true)
+		}
+		.list {
+			json.encode(mail_list_messages(cfg, request.list.limit, request.list.unseen_only)!, escape_unicode: true)
+		}
+		.search {
+			json.encode(mail_search_messages(cfg, request.query)!, escape_unicode: true)
+		}
+		.read {
+			json.encode(mail_read_message(cfg, request.uid)!, escape_unicode: true)
+		}
+	}
+}
+
+fn mail_parse_request(method VjsxMailMethod, args []vjsx.Value) !VjsxMailRequest {
+	mut req := VjsxMailRequest{method: method}
 	match method {
-		'send' {
-			out := mail_host_send(store, args) or {
-				return ctx.js_throw(ctx.js_error(message: err.msg()))
+		.send {
+			if args.len != 1 || !args[0].is_object() || args[0].is_array() {
+				return error(invalid_mail_request)
 			}
-			return ctx.json_parse(out)
+			req.send = mail_parse_send_request(args[0].json_stringify())!
 		}
-		'list' {
-			out := mail_host_list(store, args) or {
-				return ctx.js_throw(ctx.js_error(message: err.msg()))
+		.list {
+			if args.len > 1 {
+				return error(invalid_mail_request)
 			}
-			return ctx.json_parse(out)
-		}
-		'search' {
-			out := mail_host_search(store, args) or {
-				return ctx.js_throw(ctx.js_error(message: err.msg()))
+			has_arg := args.len == 1 && !args[0].is_undefined() && !args[0].is_null()
+			mut raw := ''
+			if has_arg {
+				if !args[0].is_object() || args[0].is_array() {
+					return error(invalid_mail_request)
+				}
+				raw = args[0].json_stringify()
 			}
-			return ctx.json_parse(out)
+			req.list = mail_parse_list_request(raw, has_arg)!
 		}
-		'read' {
-			out := mail_host_read(store, args) or {
-				return ctx.js_throw(ctx.js_error(message: err.msg()))
+		.search {
+			if args.len != 1 || !args[0].is_string() {
+				return error(invalid_mail_request)
 			}
-			return ctx.json_parse(out)
-		}
-		else {
-			return ctx.js_throw(ctx.js_error(message: 'invalid_mail_method'))
-		}
-	}
-}
-
-fn mail_host_send(store app_variables.Store, args []vjsx.Value) !string {
-	if args.len != 1 || !args[0].is_object() || args[0].is_array() {
-		return error('invalid_mail_request')
-	}
-	input := mail_parse_send_request(args[0].json_stringify())!
-	cfg := mail_resolve_config(store, false, true)!
-	response := mail_send_message(cfg, input)!
-	return json.encode(response, escape_unicode: true, time_as_unix: true)
-}
-
-fn mail_host_list(store app_variables.Store, args []vjsx.Value) !string {
-	if args.len > 1 {
-		return error('invalid_mail_request')
-	}
-	mut raw := ''
-	mut has_arg := false
-	if args.len == 1 {
-		if !args[0].is_undefined() && !args[0].is_null() {
-			if !args[0].is_object() || args[0].is_array() {
-				return error('invalid_mail_request')
+			query := args[0].to_string().trim_space()
+			if query == '' || query.len > mail_max_query_len || mail_has_control(query) {
+				return error(invalid_mail_request)
 			}
-			raw = args[0].json_stringify()
-			has_arg = true
+			req.query = query
+		}
+		.read {
+			if args.len != 1 || !args[0].is_number() {
+				return error(invalid_mail_request)
+			}
+			req.uid = mail_parse_uid_value(args[0].json_stringify())!
 		}
 	}
-	input := mail_parse_list_request(raw, has_arg)!
-	cfg := mail_resolve_config(store, true, false)!
-	summaries := mail_list_messages(cfg, input.limit, input.unseen_only)!
-	return json.encode(summaries, escape_unicode: true, time_as_unix: true)
-}
-
-fn mail_host_search(store app_variables.Store, args []vjsx.Value) !string {
-	if args.len != 1 || !args[0].is_string() {
-		return error('mail_request_invalid:query')
-	}
-	query := args[0].to_string().trim_space()
-	if query == '' || query.len > mail_max_query_len || mail_has_control(query) {
-		return error('mail_request_invalid:query')
-	}
-	cfg := mail_resolve_config(store, true, false)!
-	summaries := mail_search_messages(cfg, query)!
-	return json.encode(summaries, escape_unicode: true, time_as_unix: true)
-}
-
-fn mail_host_read(store app_variables.Store, args []vjsx.Value) !string {
-	if args.len != 1 || !args[0].is_number() {
-		return error('mail_request_invalid:uid')
-	}
-	uid := mail_parse_uid_value(args[0].json_stringify())!
-	cfg := mail_resolve_config(store, true, false)!
-	message := mail_read_message(cfg, uid)!
-	return json.encode(message, escape_unicode: true, time_as_unix: true)
+	return req
 }
 
 fn mail_parse_uid_value(raw string) !u32 {
-	value := json.decode[json.Any](raw) or { return error('mail_request_invalid:uid') }
-	n := mail_json_int(value) or { return error('mail_request_invalid:uid') }
+	value := json.decode[json.Any](raw) or { return error(invalid_mail_request) }
+	n := mail_json_int(value) or { return error(invalid_mail_request) }
 	if n <= 0 || n > 0xffffffff {
-		return error('mail_request_invalid:uid')
+		return error(invalid_mail_request)
 	}
 	return u32(n)
 }
 
 fn mail_parse_send_request(raw string) !VjsxMailSendInput {
-	root := json.decode[json.Any](raw) or { return error('invalid_mail_request') }
+	root := json.decode[json.Any](raw) or { return error(invalid_mail_request) }
 	if !(root is map[string]json.Any) {
-		return error('invalid_mail_request')
+		return error(invalid_mail_request)
 	}
 	fields := root as map[string]json.Any
-	to_value := fields['to'] or { return error('mail_request_invalid:to') }
+	to_value := fields['to'] or { return error(invalid_mail_request) }
 	mut raw_recipients := []string{}
 	if to_value is string {
 		raw_recipients = mail_split_recipients(to_value)
@@ -236,11 +298,11 @@ fn mail_parse_send_request(raw string) !VjsxMailSendInput {
 			if item is string {
 				raw_recipients << mail_split_recipients(item)
 			} else {
-				return error('mail_request_invalid:to')
+				return error(invalid_mail_request)
 			}
 		}
 	} else {
-		return error('mail_request_invalid:to')
+		return error(invalid_mail_request)
 	}
 	mut recipients := []string{}
 	for raw_recipient in raw_recipients {
@@ -250,50 +312,50 @@ fn mail_parse_send_request(raw string) !VjsxMailSendInput {
 		}
 		addr := mail_extract_addr(trimmed)
 		if !mail_valid_mailbox(addr) {
-			return error('mail_request_invalid:to')
+			return error(invalid_mail_request)
 		}
 		recipients << addr
 	}
 	if recipients.len == 0 {
-		return error('mail_request_invalid:to')
+		return error(invalid_mail_request)
 	}
-	subject_value := fields['subject'] or { return error('mail_request_invalid:subject') }
+	subject_value := fields['subject'] or { return error(invalid_mail_request) }
 	if !(subject_value is string) {
-		return error('mail_request_invalid:subject')
+		return error(invalid_mail_request)
 	}
 	subject := subject_value as string
 	if mail_has_control(subject) || subject.len > 4096 {
-		return error('mail_request_invalid:subject')
+		return error(invalid_mail_request)
 	}
-	text_value := fields['text'] or { return error('mail_request_invalid:text') }
+	text_value := fields['text'] or { return error(invalid_mail_request) }
 	if !(text_value is string) {
-		return error('mail_request_invalid:text')
+		return error(invalid_mail_request)
 	}
 	text := text_value as string
 	if text.contains('\x00') {
-		return error('mail_request_invalid:text')
+		return error(invalid_mail_request)
 	}
 	mut headers := map[string]string{}
 	if headers_value := fields['headers'] {
 		if headers_value is map[string]json.Any {
 			for name, value in headers_value {
 				if !mail_valid_header_name(name) {
-					return error('mail_request_invalid:headers')
+					return error(invalid_mail_request)
 				}
 				if !(value is string) {
-					return error('mail_request_invalid:headers')
+					return error(invalid_mail_request)
 				}
 				header_value := value as string
 				if !mail_valid_header_value(header_value) {
-					return error('mail_request_invalid:headers')
+					return error(invalid_mail_request)
 				}
 				if name.to_lower() in mail_reserved_headers {
-					return error('mail_request_invalid_header:${name}')
+					return error(invalid_mail_request)
 				}
 				headers[name] = header_value
 			}
 		} else {
-			return error('mail_request_invalid:headers')
+			return error(invalid_mail_request)
 		}
 	}
 	return VjsxMailSendInput{
@@ -313,24 +375,24 @@ fn mail_parse_list_request(raw string, has_arg bool) !VjsxMailListInput {
 	if !has_arg {
 		return input
 	}
-	root := json.decode[json.Any](raw) or { return error('invalid_mail_request') }
+	root := json.decode[json.Any](raw) or { return error(invalid_mail_request) }
 	if !(root is map[string]json.Any) {
-		return error('invalid_mail_request')
+		return error(invalid_mail_request)
 	}
 	fields := root as map[string]json.Any
 	if limit_value := fields['limit'] {
 		if limit_value is json.Null {
-			return error('mail_request_invalid:limit')
+			return error(invalid_mail_request)
 		}
-		limit := mail_json_int(limit_value) or { return error('mail_request_invalid:limit') }
+		limit := mail_json_int(limit_value) or { return error(invalid_mail_request) }
 		if limit < 1 || limit > mail_max_limit {
-			return error('mail_request_invalid:limit')
+			return error(invalid_mail_request)
 		}
 		input.limit = limit
 	}
 	if unseen_value := fields['unseen_only'] {
 		if !(unseen_value is bool) {
-			return error('mail_request_invalid:unseen_only')
+			return error(invalid_mail_request)
 		}
 		input.unseen_only = unseen_value as bool
 	}
@@ -395,14 +457,14 @@ fn mail_resolve_config(store app_variables.Store, need_imap bool, need_smtp bool
 	creds := store.credentials('mail') or { map[string]string{} }
 	address := mail_config_value(store, creds, 'mail_address').trim_space()
 	if address == '' {
-		return error('mail_config_missing:mail_address')
+		return error(mail_config_missing)
 	}
 	if !mail_valid_mailbox(address) {
-		return error('mail_config_invalid:mail_address')
+		return error(invalid_mail_config)
 	}
 	password := mail_config_value(store, creds, 'mail_password')
 	if password == '' {
-		return error('mail_config_missing:mail_password')
+		return error(mail_config_missing)
 	}
 	identity := mail_config_value(store, creds, 'mail_identity').trim_space()
 	from_address := mail_from_address(address, identity)!
@@ -416,11 +478,11 @@ fn mail_resolve_config(store app_variables.Store, need_imap bool, need_smtp bool
 	mut timeout_ms := mail_default_timeout_ms
 	if timeout_raw != '' {
 		if !mail_is_digits(timeout_raw) {
-			return error('mail_config_invalid:mail_timeout_ms')
+			return error(invalid_mail_config)
 		}
 		timeout_ms = timeout_raw.int()
 		if timeout_ms < mail_min_timeout_ms || timeout_ms > mail_max_timeout_ms {
-			return error('mail_config_invalid:mail_timeout_ms')
+			return error(invalid_mail_config)
 		}
 	}
 	cfg.timeout_ms = timeout_ms
@@ -429,10 +491,10 @@ fn mail_resolve_config(store app_variables.Store, need_imap bool, need_smtp bool
 	if need_imap {
 		host := mail_config_value(store, creds, 'mail_imap_host').trim_space()
 		if host == '' {
-			return error('mail_config_missing:mail_imap_host')
+			return error(mail_config_missing)
 		}
 		if !mail_valid_host(host) {
-			return error('mail_config_invalid:mail_imap_host')
+			return error(invalid_mail_config)
 		}
 		port := mail_config_port(store, creds, 'mail_imap_port')!
 		tls := mail_config_tls(store, creds, 'mail_imap_tls', port)!
@@ -446,10 +508,10 @@ fn mail_resolve_config(store app_variables.Store, need_imap bool, need_smtp bool
 	if need_smtp {
 		host := mail_config_value(store, creds, 'mail_smtp_host').trim_space()
 		if host == '' {
-			return error('mail_config_missing:mail_smtp_host')
+			return error(mail_config_missing)
 		}
 		if !mail_valid_host(host) {
-			return error('mail_config_invalid:mail_smtp_host')
+			return error(invalid_mail_config)
 		}
 		port := mail_config_port(store, creds, 'mail_smtp_port')!
 		tls := mail_config_tls(store, creds, 'mail_smtp_tls', port)!
@@ -477,14 +539,14 @@ fn mail_config_value(store app_variables.Store, creds map[string]string, name st
 fn mail_config_port(store app_variables.Store, creds map[string]string, name string) !int {
 	raw := mail_config_value(store, creds, name).trim_space()
 	if raw == '' {
-		return error('mail_config_missing:${name}')
+		return error(mail_config_missing)
 	}
 	if !mail_is_digits(raw) {
-		return error('mail_config_invalid:${name}')
+		return error(invalid_mail_config)
 	}
 	port := raw.int()
 	if port < 1 || port > 65535 {
-		return error('mail_config_invalid:${name}')
+		return error(invalid_mail_config)
 	}
 	return port
 }
@@ -501,7 +563,7 @@ fn mail_config_tls(store app_variables.Store, creds map[string]string, name stri
 		'ssl', 'tls', 'implicit' { MailTlsMode.ssl }
 		'starttls', 'start-tls' { MailTlsMode.starttls }
 		'none', 'plain', 'insecure' { MailTlsMode.none }
-		else { return error('mail_config_invalid:${name}') }
+		else { return error(invalid_mail_config) }
 	}
 }
 
@@ -509,7 +571,7 @@ fn mail_ca_bundle(store app_variables.Store, creds map[string]string) !string {
 	configured := mail_config_value(store, creds, 'mail_ca_bundle').trim_space()
 	if configured != '' {
 		if !os.exists(configured) {
-			return error('mail_config_invalid:mail_ca_bundle')
+			return error(invalid_mail_config)
 		}
 		return configured
 	}
@@ -518,7 +580,7 @@ fn mail_ca_bundle(store app_variables.Store, creds map[string]string) !string {
 			return path
 		}
 	}
-	return error('mail_config_missing:mail_ca_bundle')
+	return error(mail_config_missing)
 }
 
 fn mail_from_address(address string, identity string) !string {
@@ -526,11 +588,11 @@ fn mail_from_address(address string, identity string) !string {
 		return address
 	}
 	if !mail_valid_identity(identity) {
-		return error('mail_config_invalid:mail_identity')
+		return error(invalid_mail_config)
 	}
 	at := address.last_index_u8(`@`)
 	if at <= 0 || at >= address.len - 1 {
-		return error('mail_config_invalid:mail_address')
+		return error(invalid_mail_config)
 	}
 	return '${address[..at]}+${identity}${address[at..]}'
 }
@@ -635,27 +697,10 @@ fn mail_valid_header_value(value string) bool {
 	return true
 }
 
-fn mail_redact(message string, cfg VjsxMailConfig) string {
-	if message == '' || cfg.password == '' {
-		return message
-	}
-	mut out := message.replace(cfg.password, '[redacted]')
-	if plain := mail_auth_plain(cfg) {
-		out = out.replace(base64.encode_str(plain), '[redacted]')
-	}
-	return out
-}
-
-fn mail_auth_plain(cfg VjsxMailConfig) ?string {
-	return mail_sasl_plain(cfg.address, cfg.password)
-}
-
-fn mail_send_message(cfg VjsxMailConfig, input VjsxMailSendInput) !VjsxMailSendResponse {
+fn mail_send_message(cfg VjsxMailConfig, input VjsxMailSendInput, token vjsx.RuntimeHostAsyncCancelToken) !VjsxMailSendResponse {
 	message_id := mail_new_message_id(cfg)
 	raw := mail_build_outgoing_message(cfg, input, message_id)
-	mail_smtp_deliver(cfg, input.to, raw) or {
-		return error(mail_redact(err.msg(), cfg))
-	}
+	mail_smtp_deliver(cfg, input.to, raw, token) or { return error(mail_smtp_failed) }
 	return VjsxMailSendResponse{
 		message_id: message_id
 	}
@@ -879,12 +924,8 @@ fn mail_imap_client(cfg VjsxMailConfig) !&imap.Client {
 		validate: validate
 		verify: verify
 		allow_insecure_auth: cfg.imap_tls == MailTlsMode.none
-	}) or { return error(mail_imap_error(cfg, err.msg())) }
+	}) or { return error(mail_imap_failed) }
 	return client
-}
-
-fn mail_imap_error(cfg VjsxMailConfig, message string) string {
-	return 'mail_imap_error:${mail_redact(message, cfg)}'
 }
 
 fn mail_list_messages(cfg VjsxMailConfig, limit int, unseen_only bool) ![]VjsxMailSummary {
@@ -893,14 +934,14 @@ fn mail_list_messages(cfg VjsxMailConfig, limit int, unseen_only bool) ![]VjsxMa
 		client.close() or {}
 	}
 	client.examine_mailbox('INBOX') or {
-		return error(mail_imap_error(cfg, err.msg()))
+		return error(mail_imap_failed)
 	}
 	criteria := if unseen_only { 'UNSEEN' } else { 'ALL' }
 	set := client.uid_search(criteria) or {
-		return error(mail_imap_error(cfg, err.msg()))
+		return error(mail_imap_failed)
 	}
 	uids := mail_seqset_uids_desc(set, limit)
-	return mail_imap_summaries(mut client, cfg, uids)!
+	return mail_imap_summaries(mut client, uids)!
 }
 
 fn mail_search_messages(cfg VjsxMailConfig, query string) ![]VjsxMailSummary {
@@ -909,13 +950,13 @@ fn mail_search_messages(cfg VjsxMailConfig, query string) ![]VjsxMailSummary {
 		client.close() or {}
 	}
 	client.examine_mailbox('INBOX') or {
-		return error(mail_imap_error(cfg, err.msg()))
+		return error(mail_imap_failed)
 	}
 	set := client.uid_search(query) or {
-		return error(mail_imap_error(cfg, err.msg()))
+		return error(mail_imap_failed)
 	}
 	uids := mail_seqset_uids_desc(set, 0)
-	return mail_imap_summaries(mut client, cfg, uids)!
+	return mail_imap_summaries(mut client, uids)!
 }
 
 fn mail_seqset_uids_desc(set imap.SeqSet, limit int) []u32 {
@@ -942,12 +983,12 @@ fn mail_seqset_uids_desc(set imap.SeqSet, limit int) []u32 {
 	return out
 }
 
-fn mail_imap_summaries(mut client imap.Client, cfg VjsxMailConfig, uids []u32) ![]VjsxMailSummary {
+fn mail_imap_summaries(mut client imap.Client, uids []u32) ![]VjsxMailSummary {
 	if uids.len == 0 {
 		return []VjsxMailSummary{}
 	}
 	messages := client.uid_fetch(imap.seq_set(uids), '(UID ENVELOPE)') or {
-		return error(mail_imap_error(cfg, err.msg()))
+		return error(mail_imap_failed)
 	}
 	mut by_uid := map[u32]VjsxMailSummary{}
 	for message in messages {
@@ -1008,13 +1049,13 @@ fn mail_read_message(cfg VjsxMailConfig, uid u32) !VjsxMailFull {
 		client.close() or {}
 	}
 	client.examine_mailbox('INBOX') or {
-		return error(mail_imap_error(cfg, err.msg()))
+		return error(mail_imap_failed)
 	}
 	messages := client.uid_fetch(imap.seq_set([uid]), '(UID ENVELOPE BODY.PEEK[])') or {
-		return error(mail_imap_error(cfg, err.msg()))
+		return error(mail_imap_failed)
 	}
 	if messages.len == 0 {
-		return error('mail_message_not_found:${uid}')
+		return error('mail_message_not_found')
 	}
 	message := messages[0]
 	raw := message.body()
