@@ -1,0 +1,1135 @@
+module executor
+
+import app_variables
+import encoding.base64
+import json2 as json
+import net.imap
+import net.mail
+import os
+import rand
+import strings
+import time
+import vjsx
+
+const mail_default_limit = 20
+const mail_max_limit = 200
+const mail_default_timeout_ms = 10000
+const mail_min_timeout_ms = 10
+const mail_max_timeout_ms = 120000
+const mail_max_query_len = 4096
+
+const mail_reserved_headers = ['from', 'to', 'cc', 'bcc', 'date', 'subject', 'message-id',
+	'mime-version', 'content-type', 'content-transfer-encoding']
+
+const mail_ca_bundle_candidates = ['/etc/ssl/cert.pem', '/etc/ssl/certs/ca-certificates.crt',
+	'/etc/pki/tls/certs/ca-bundle.crt', '/usr/local/etc/openssl/cert.pem']
+
+enum MailTlsMode {
+	none
+	starttls
+	ssl
+}
+
+struct VjsxMailConfig {
+mut:
+	address      string
+	password     string
+	identity     string
+	from_address string
+	imap_host    string
+	imap_port    int
+	imap_tls     MailTlsMode
+	smtp_host    string
+	smtp_port    int
+	smtp_tls     MailTlsMode
+	ca_bundle    string
+	timeout_ms   int
+	timeout      time.Duration
+}
+
+struct VjsxMailSendInput {
+	to       []string
+	to_raw   []string
+	subject  string
+	text     string
+	headers  map[string]string
+}
+
+struct VjsxMailSendResponse {
+	message_id string
+}
+
+struct VjsxMailSummary {
+	uid         u32
+	from        string
+	subject     string
+	date        string
+	message_id  string
+	in_reply_to string
+}
+
+struct VjsxMailFull {
+	uid         u32
+	from        string
+	to          []string
+	subject     string
+	date        string
+	message_id  string
+	in_reply_to string
+	references  string
+	text        string
+}
+
+struct VjsxMailListInput {
+mut:
+	limit       int
+	unseen_only bool
+}
+
+struct MailEncodedWord {
+	decoded string
+	end     int
+}
+
+fn InProcVjsxHostApi.mail_builder(mut state VjsxExecutorState, idx int) vjsx.HostValueBuilder {
+	_ = idx
+	return fn [mut state] (ctx &vjsx.Context) vjsx.Value {
+		obj := ctx.js_object()
+		send_fn := ctx.js_function(fn [ctx, mut state] (args []vjsx.Value) vjsx.Value {
+			return vjsx_mail_host_call(ctx, mut state, 'send', args)
+		})
+		obj.set('send', send_fn)
+		send_fn.free()
+		list_fn := ctx.js_function(fn [ctx, mut state] (args []vjsx.Value) vjsx.Value {
+			return vjsx_mail_host_call(ctx, mut state, 'list', args)
+		})
+		obj.set('list', list_fn)
+		list_fn.free()
+		search_fn := ctx.js_function(fn [ctx, mut state] (args []vjsx.Value) vjsx.Value {
+			return vjsx_mail_host_call(ctx, mut state, 'search', args)
+		})
+		obj.set('search', search_fn)
+		search_fn.free()
+		read_fn := ctx.js_function(fn [ctx, mut state] (args []vjsx.Value) vjsx.Value {
+			return vjsx_mail_host_call(ctx, mut state, 'read', args)
+		})
+		obj.set('read', read_fn)
+		read_fn.free()
+		return obj
+	}
+}
+
+fn vjsx_mail_host_call(ctx &vjsx.Context, mut state VjsxExecutorState, method string, args []vjsx.Value) vjsx.Value {
+	state.mu.@lock()
+	enabled := state.facade.config.enable_network
+	store := state.facade.config.variables
+	state.mu.unlock()
+	if !enabled {
+		return ctx.js_throw(ctx.js_error(message: 'network_disabled'))
+	}
+	match method {
+		'send' {
+			out := mail_host_send(store, args) or {
+				return ctx.js_throw(ctx.js_error(message: err.msg()))
+			}
+			return ctx.json_parse(out)
+		}
+		'list' {
+			out := mail_host_list(store, args) or {
+				return ctx.js_throw(ctx.js_error(message: err.msg()))
+			}
+			return ctx.json_parse(out)
+		}
+		'search' {
+			out := mail_host_search(store, args) or {
+				return ctx.js_throw(ctx.js_error(message: err.msg()))
+			}
+			return ctx.json_parse(out)
+		}
+		'read' {
+			out := mail_host_read(store, args) or {
+				return ctx.js_throw(ctx.js_error(message: err.msg()))
+			}
+			return ctx.json_parse(out)
+		}
+		else {
+			return ctx.js_throw(ctx.js_error(message: 'invalid_mail_method'))
+		}
+	}
+}
+
+fn mail_host_send(store app_variables.Store, args []vjsx.Value) !string {
+	if args.len != 1 || !args[0].is_object() || args[0].is_array() {
+		return error('invalid_mail_request')
+	}
+	input := mail_parse_send_request(args[0].json_stringify())!
+	cfg := mail_resolve_config(store, false, true)!
+	response := mail_send_message(cfg, input)!
+	return json.encode(response, escape_unicode: true, time_as_unix: true)
+}
+
+fn mail_host_list(store app_variables.Store, args []vjsx.Value) !string {
+	if args.len > 1 {
+		return error('invalid_mail_request')
+	}
+	mut raw := ''
+	mut has_arg := false
+	if args.len == 1 {
+		if !args[0].is_undefined() && !args[0].is_null() {
+			if !args[0].is_object() || args[0].is_array() {
+				return error('invalid_mail_request')
+			}
+			raw = args[0].json_stringify()
+			has_arg = true
+		}
+	}
+	input := mail_parse_list_request(raw, has_arg)!
+	cfg := mail_resolve_config(store, true, false)!
+	summaries := mail_list_messages(cfg, input.limit, input.unseen_only)!
+	return json.encode(summaries, escape_unicode: true, time_as_unix: true)
+}
+
+fn mail_host_search(store app_variables.Store, args []vjsx.Value) !string {
+	if args.len != 1 || !args[0].is_string() {
+		return error('mail_request_invalid:query')
+	}
+	query := args[0].to_string().trim_space()
+	if query == '' || query.len > mail_max_query_len || mail_has_control(query) {
+		return error('mail_request_invalid:query')
+	}
+	cfg := mail_resolve_config(store, true, false)!
+	summaries := mail_search_messages(cfg, query)!
+	return json.encode(summaries, escape_unicode: true, time_as_unix: true)
+}
+
+fn mail_host_read(store app_variables.Store, args []vjsx.Value) !string {
+	if args.len != 1 || !args[0].is_number() {
+		return error('mail_request_invalid:uid')
+	}
+	uid := mail_parse_uid_value(args[0].json_stringify())!
+	cfg := mail_resolve_config(store, true, false)!
+	message := mail_read_message(cfg, uid)!
+	return json.encode(message, escape_unicode: true, time_as_unix: true)
+}
+
+fn mail_parse_uid_value(raw string) !u32 {
+	value := json.decode[json.Any](raw) or { return error('mail_request_invalid:uid') }
+	n := mail_json_int(value) or { return error('mail_request_invalid:uid') }
+	if n <= 0 || n > 0xffffffff {
+		return error('mail_request_invalid:uid')
+	}
+	return u32(n)
+}
+
+fn mail_parse_send_request(raw string) !VjsxMailSendInput {
+	root := json.decode[json.Any](raw) or { return error('invalid_mail_request') }
+	if !(root is map[string]json.Any) {
+		return error('invalid_mail_request')
+	}
+	fields := root as map[string]json.Any
+	to_value := fields['to'] or { return error('mail_request_invalid:to') }
+	mut raw_recipients := []string{}
+	if to_value is string {
+		raw_recipients = mail_split_recipients(to_value)
+	} else if to_value is []json.Any {
+		for item in to_value {
+			if item is string {
+				raw_recipients << mail_split_recipients(item)
+			} else {
+				return error('mail_request_invalid:to')
+			}
+		}
+	} else {
+		return error('mail_request_invalid:to')
+	}
+	mut recipients := []string{}
+	for raw_recipient in raw_recipients {
+		trimmed := raw_recipient.trim_space()
+		if trimmed == '' {
+			continue
+		}
+		addr := mail_extract_addr(trimmed)
+		if !mail_valid_mailbox(addr) {
+			return error('mail_request_invalid:to')
+		}
+		recipients << addr
+	}
+	if recipients.len == 0 {
+		return error('mail_request_invalid:to')
+	}
+	subject_value := fields['subject'] or { return error('mail_request_invalid:subject') }
+	if !(subject_value is string) {
+		return error('mail_request_invalid:subject')
+	}
+	subject := subject_value as string
+	if mail_has_control(subject) || subject.len > 4096 {
+		return error('mail_request_invalid:subject')
+	}
+	text_value := fields['text'] or { return error('mail_request_invalid:text') }
+	if !(text_value is string) {
+		return error('mail_request_invalid:text')
+	}
+	text := text_value as string
+	if text.contains('\x00') {
+		return error('mail_request_invalid:text')
+	}
+	mut headers := map[string]string{}
+	if headers_value := fields['headers'] {
+		if headers_value is map[string]json.Any {
+			for name, value in headers_value {
+				if !mail_valid_header_name(name) {
+					return error('mail_request_invalid:headers')
+				}
+				if !(value is string) {
+					return error('mail_request_invalid:headers')
+				}
+				header_value := value as string
+				if !mail_valid_header_value(header_value) {
+					return error('mail_request_invalid:headers')
+				}
+				if name.to_lower() in mail_reserved_headers {
+					return error('mail_request_invalid_header:${name}')
+				}
+				headers[name] = header_value
+			}
+		} else {
+			return error('mail_request_invalid:headers')
+		}
+	}
+	return VjsxMailSendInput{
+		to: recipients
+		to_raw: raw_recipients
+		subject: subject
+		text: text
+		headers: headers
+	}
+}
+
+fn mail_parse_list_request(raw string, has_arg bool) !VjsxMailListInput {
+	mut input := VjsxMailListInput{
+		limit: mail_default_limit
+		unseen_only: false
+	}
+	if !has_arg {
+		return input
+	}
+	root := json.decode[json.Any](raw) or { return error('invalid_mail_request') }
+	if !(root is map[string]json.Any) {
+		return error('invalid_mail_request')
+	}
+	fields := root as map[string]json.Any
+	if limit_value := fields['limit'] {
+		if limit_value is json.Null {
+			return error('mail_request_invalid:limit')
+		}
+		limit := mail_json_int(limit_value) or { return error('mail_request_invalid:limit') }
+		if limit < 1 || limit > mail_max_limit {
+			return error('mail_request_invalid:limit')
+		}
+		input.limit = limit
+	}
+	if unseen_value := fields['unseen_only'] {
+		if !(unseen_value is bool) {
+			return error('mail_request_invalid:unseen_only')
+		}
+		input.unseen_only = unseen_value as bool
+	}
+	return input
+}
+
+fn mail_json_int(value json.Any) ?int {
+	if value is f64 {
+		if value < -2147483648.0 || value > 2147483647.0 {
+			return none
+		}
+		n := int(value)
+		if f64(n) != value {
+			return none
+		}
+		return n
+	}
+	if value is f32 {
+		n := int(value)
+		if f32(n) != value {
+			return none
+		}
+		return n
+	}
+	if value is i64 {
+		if value < -2147483648 || value > 2147483647 {
+			return none
+		}
+		return int(value)
+	}
+	if value is int {
+		return value
+	}
+	if value is i32 {
+		return int(value)
+	}
+	if value is i16 {
+		return int(value)
+	}
+	if value is i8 {
+		return int(value)
+	}
+	if value is u64 {
+		if value > 2147483647 {
+			return none
+		}
+		return int(value)
+	}
+	if value is u32 {
+		return int(value)
+	}
+	if value is u16 {
+		return int(value)
+	}
+	if value is u8 {
+		return int(value)
+	}
+	return none
+}
+
+fn mail_resolve_config(store app_variables.Store, need_imap bool, need_smtp bool) !VjsxMailConfig {
+	creds := store.credentials('mail') or { map[string]string{} }
+	address := mail_config_value(store, creds, 'mail_address').trim_space()
+	if address == '' {
+		return error('mail_config_missing:mail_address')
+	}
+	if !mail_valid_mailbox(address) {
+		return error('mail_config_invalid:mail_address')
+	}
+	password := mail_config_value(store, creds, 'mail_password')
+	if password == '' {
+		return error('mail_config_missing:mail_password')
+	}
+	identity := mail_config_value(store, creds, 'mail_identity').trim_space()
+	from_address := mail_from_address(address, identity)!
+	mut cfg := VjsxMailConfig{
+		address: address
+		password: password
+		identity: identity
+		from_address: from_address
+	}
+	timeout_raw := mail_config_value(store, creds, 'mail_timeout_ms').trim_space()
+	mut timeout_ms := mail_default_timeout_ms
+	if timeout_raw != '' {
+		if !mail_is_digits(timeout_raw) {
+			return error('mail_config_invalid:mail_timeout_ms')
+		}
+		timeout_ms = timeout_raw.int()
+		if timeout_ms < mail_min_timeout_ms || timeout_ms > mail_max_timeout_ms {
+			return error('mail_config_invalid:mail_timeout_ms')
+		}
+	}
+	cfg.timeout_ms = timeout_ms
+	cfg.timeout = time.millisecond * i64(timeout_ms)
+	mut need_tls := false
+	if need_imap {
+		host := mail_config_value(store, creds, 'mail_imap_host').trim_space()
+		if host == '' {
+			return error('mail_config_missing:mail_imap_host')
+		}
+		if !mail_valid_host(host) {
+			return error('mail_config_invalid:mail_imap_host')
+		}
+		port := mail_config_port(store, creds, 'mail_imap_port')!
+		tls := mail_config_tls(store, creds, 'mail_imap_tls', port)!
+		cfg.imap_host = host
+		cfg.imap_port = port
+		cfg.imap_tls = tls
+		if tls != MailTlsMode.none {
+			need_tls = true
+		}
+	}
+	if need_smtp {
+		host := mail_config_value(store, creds, 'mail_smtp_host').trim_space()
+		if host == '' {
+			return error('mail_config_missing:mail_smtp_host')
+		}
+		if !mail_valid_host(host) {
+			return error('mail_config_invalid:mail_smtp_host')
+		}
+		port := mail_config_port(store, creds, 'mail_smtp_port')!
+		tls := mail_config_tls(store, creds, 'mail_smtp_tls', port)!
+		cfg.smtp_host = host
+		cfg.smtp_port = port
+		cfg.smtp_tls = tls
+		if tls != MailTlsMode.none {
+			need_tls = true
+		}
+	}
+	if need_tls {
+		cfg.ca_bundle = mail_ca_bundle(store, creds)!
+	}
+	return cfg
+}
+
+fn mail_config_value(store app_variables.Store, creds map[string]string, name string) string {
+	if value := store.lookup(name) {
+		return value
+	}
+	key := if name.starts_with('mail_') { name[5..] } else { name }
+	return creds[key] or { '' }
+}
+
+fn mail_config_port(store app_variables.Store, creds map[string]string, name string) !int {
+	raw := mail_config_value(store, creds, name).trim_space()
+	if raw == '' {
+		return error('mail_config_missing:${name}')
+	}
+	if !mail_is_digits(raw) {
+		return error('mail_config_invalid:${name}')
+	}
+	port := raw.int()
+	if port < 1 || port > 65535 {
+		return error('mail_config_invalid:${name}')
+	}
+	return port
+}
+
+fn mail_config_tls(store app_variables.Store, creds map[string]string, name string, port int) !MailTlsMode {
+	raw := mail_config_value(store, creds, name).trim_space().to_lower()
+	if raw == '' {
+		if port in [993, 465] {
+			return MailTlsMode.ssl
+		}
+		return MailTlsMode.starttls
+	}
+	return match raw {
+		'ssl', 'tls', 'implicit' { MailTlsMode.ssl }
+		'starttls', 'start-tls' { MailTlsMode.starttls }
+		'none', 'plain', 'insecure' { MailTlsMode.none }
+		else { return error('mail_config_invalid:${name}') }
+	}
+}
+
+fn mail_ca_bundle(store app_variables.Store, creds map[string]string) !string {
+	configured := mail_config_value(store, creds, 'mail_ca_bundle').trim_space()
+	if configured != '' {
+		if !os.exists(configured) {
+			return error('mail_config_invalid:mail_ca_bundle')
+		}
+		return configured
+	}
+	for path in mail_ca_bundle_candidates {
+		if os.exists(path) {
+			return path
+		}
+	}
+	return error('mail_config_missing:mail_ca_bundle')
+}
+
+fn mail_from_address(address string, identity string) !string {
+	if identity == '' {
+		return address
+	}
+	if !mail_valid_identity(identity) {
+		return error('mail_config_invalid:mail_identity')
+	}
+	at := address.last_index_u8(`@`)
+	if at <= 0 || at >= address.len - 1 {
+		return error('mail_config_invalid:mail_address')
+	}
+	return '${address[..at]}+${identity}${address[at..]}'
+}
+
+fn mail_valid_mailbox(address string) bool {
+	if address == '' || address.len > 320 {
+		return false
+	}
+	if address.bytes().any(it <= 32 || it == 127) {
+		return false
+	}
+	at := address.index_u8(`@`)
+	if at <= 0 || at >= address.len - 1 {
+		return false
+	}
+	if address[at + 1..].contains('@') {
+		return false
+	}
+	return true
+}
+
+fn mail_valid_identity(identity string) bool {
+	if identity == '' || identity.len > 64 {
+		return false
+	}
+	for ch in identity.bytes() {
+		if !(ch.is_alnum() || ch in [`-`, `_`, `.`]) {
+			return false
+		}
+	}
+	return true
+}
+
+fn mail_valid_host(host string) bool {
+	if host == '' || host.len > 255 {
+		return false
+	}
+	if host.bytes().any(it <= 32 || it == 127) {
+		return false
+	}
+	return true
+}
+
+fn mail_is_digits(s string) bool {
+	if s == '' {
+		return false
+	}
+	for ch in s.bytes() {
+		if ch < `0` || ch > `9` {
+			return false
+		}
+	}
+	return true
+}
+
+fn mail_has_control(s string) bool {
+	return s.bytes().any(it < 32 || it == 127)
+}
+
+fn mail_split_recipients(raw string) []string {
+	mut out := []string{}
+	for part in raw.split_any(',;') {
+		trimmed := part.trim_space()
+		if trimmed != '' {
+			out << trimmed
+		}
+	}
+	return out
+}
+
+fn mail_extract_addr(raw string) string {
+	trimmed := raw.trim_space()
+	open := trimmed.last_index_u8(`<`)
+	close := trimmed.last_index_u8(`>`)
+	if open >= 0 && close > open {
+		return trimmed[open + 1..close].trim_space()
+	}
+	return trimmed
+}
+
+fn mail_valid_header_name(name string) bool {
+	if name == '' || name.len > 128 {
+		return false
+	}
+	for ch in name.bytes() {
+		if !(ch.is_alnum() || ch == `-`) {
+			return false
+		}
+	}
+	return true
+}
+
+fn mail_valid_header_value(value string) bool {
+	if value.len > 4096 {
+		return false
+	}
+	for ch in value.bytes() {
+		if ch == `\r` || ch == `\n` || ch == 0 || (ch < 32 && ch != `\t`) || ch == 127 {
+			return false
+		}
+	}
+	return true
+}
+
+fn mail_redact(message string, cfg VjsxMailConfig) string {
+	if message == '' || cfg.password == '' {
+		return message
+	}
+	mut out := message.replace(cfg.password, '[redacted]')
+	if plain := mail_auth_plain(cfg) {
+		out = out.replace(base64.encode_str(plain), '[redacted]')
+	}
+	return out
+}
+
+fn mail_auth_plain(cfg VjsxMailConfig) ?string {
+	return mail_sasl_plain(cfg.address, cfg.password)
+}
+
+fn mail_send_message(cfg VjsxMailConfig, input VjsxMailSendInput) !VjsxMailSendResponse {
+	message_id := mail_new_message_id(cfg)
+	raw := mail_build_outgoing_message(cfg, input, message_id)
+	mail_smtp_deliver(cfg, input.to, raw) or {
+		return error(mail_redact(err.msg(), cfg))
+	}
+	return VjsxMailSendResponse{
+		message_id: message_id
+	}
+}
+
+fn mail_new_message_id(cfg VjsxMailConfig) string {
+	mut domain := 'localhost'
+	at := cfg.from_address.last_index_u8(`@`)
+	if at >= 0 && at + 1 < cfg.from_address.len {
+		domain = cfg.from_address[at + 1..]
+	}
+	return '<${rand.uuid_v4()}@${domain}>'
+}
+
+fn mail_build_outgoing_message(cfg VjsxMailConfig, input VjsxMailSendInput, message_id string) string {
+	date := time.now().custom_format('ddd, D MMM YYYY HH:mm ZZ')
+	mut to_header := []string{}
+	for recipient in input.to_raw {
+		trimmed := recipient.trim_space()
+		if trimmed == '' {
+			continue
+		}
+		if trimmed.contains('<') {
+			to_header << trimmed
+		} else {
+			to_header << '<${trimmed}>'
+		}
+	}
+	mut header_keys := input.headers.keys()
+	header_keys.sort()
+	mut sb := strings.new_builder(512 + input.text.len)
+	sb.write_string('From: <${cfg.from_address}>\r\n')
+	sb.write_string('To: ${to_header.join(', ')}\r\n')
+	sb.write_string('Date: ${date}\r\n')
+	sb.write_string('Subject: ${mail_encode_header(input.subject)}\r\n')
+	sb.write_string('Message-ID: ${message_id}\r\n')
+	for key in header_keys {
+		sb.write_string('${key}: ${input.headers[key]}\r\n')
+	}
+	sb.write_string('MIME-Version: 1.0\r\n')
+	sb.write_string('Content-Type: text/plain; charset=UTF-8\r\n')
+	sb.write_string('Content-Transfer-Encoding: base64\r\n\r\n')
+	sb.write_string(mail_fold_base64(base64.encode_str(input.text)))
+	sb.write_string('\r\n')
+	return sb.str()
+}
+
+fn mail_fold_base64(encoded string) string {
+	if encoded.len <= 76 {
+		return encoded
+	}
+	mut sb := strings.new_builder(encoded.len + encoded.len / 76 * 2)
+	mut start := 0
+	for start < encoded.len {
+		end := if start + 76 < encoded.len { start + 76 } else { encoded.len }
+		if start > 0 {
+			sb.write_string('\r\n')
+		}
+		sb.write_string(encoded[start..end])
+		start = end
+	}
+	return sb.str()
+}
+
+fn mail_encode_header(value string) string {
+	if value == '' {
+		return ''
+	}
+	if value.is_ascii() && !value.bytes().any(it < 32 || it == 127) {
+		return value
+	}
+	mut words := []string{}
+	mut start := 0
+	for start < value.len {
+		mut end := if start + 45 < value.len { start + 45 } else { value.len }
+		for end > start && end < value.len && value[end] & 0xc0 == 0x80 {
+			end--
+		}
+		if end == start {
+			end = if start + 45 < value.len { start + 45 } else { value.len }
+		}
+		words << '=?UTF-8?B?${base64.encode_str(value[start..end])}?='
+		start = end
+	}
+	return words.join('\r\n ')
+}
+
+fn mail_decode_header(value string) string {
+	if value == '' || !value.contains('=?') {
+		return value
+	}
+	mut out := strings.new_builder(value.len)
+	mut pos := 0
+	mut i := 0
+	mut last_encoded := false
+	mut found := false
+	for i < value.len {
+		if value[i] == `=` && i + 1 < value.len && value[i + 1] == `?` {
+			if word := mail_parse_encoded_word(value, i) {
+				found = true
+				segment := value[pos..i]
+				if !(last_encoded && segment.trim_space() == '') {
+					out.write_string(segment)
+				}
+				out.write_string(word.decoded)
+				i = word.end
+				pos = i
+				last_encoded = true
+				continue
+			}
+		}
+		i++
+	}
+	if !found {
+		return value
+	}
+	if pos < value.len {
+		out.write_string(value[pos..])
+	}
+	return out.str()
+}
+
+fn mail_parse_encoded_word(value string, start int) ?MailEncodedWord {
+	if start + 2 >= value.len {
+		return none
+	}
+	rest := value[start + 2..]
+	q1 := rest.index_u8(`?`)
+	if q1 <= 0 {
+		return none
+	}
+	charset := rest[..q1].trim_space().to_lower()
+	if !(charset == 'utf-8' || charset == 'utf8' || charset == 'us-ascii' || charset == 'ascii') {
+		return none
+	}
+	after1 := rest[q1 + 1..]
+	q2 := after1.index_u8(`?`)
+	if q2 <= 0 {
+		return none
+	}
+	encoding := after1[..q2].to_upper()
+	payload_start := q1 + q2 + 2
+	if payload_start >= rest.len {
+		return none
+	}
+	payload_rest := rest[payload_start..]
+	end_marker := payload_rest.index('?=') or { return none }
+	payload := payload_rest[..end_marker]
+	decoded := match encoding {
+		'B' { mail_decode_base64_word(payload) or { return none } }
+		'Q' { mail_decode_q_word(payload) }
+		else { return none }
+	}
+	return MailEncodedWord{
+		decoded: decoded
+		end: start + 2 + payload_start + end_marker + 2
+	}
+}
+
+fn mail_decode_base64_word(payload string) ?string {
+	if payload.len == 0 || payload.len % 4 != 0 {
+		return none
+	}
+	for ch in payload.bytes() {
+		if !(ch.is_alnum() || ch in [`+`, `/`, `=`]) {
+			return none
+		}
+	}
+	return base64.decode(payload).bytestr()
+}
+
+fn mail_decode_q_word(payload string) string {
+	mut out := []u8{cap: payload.len}
+	mut i := 0
+	for i < payload.len {
+		ch := payload[i]
+		if ch == `_` {
+			out << ` `
+			i++
+			continue
+		}
+		if ch == `=` && i + 2 < payload.len {
+			hi := mail_hex_value(payload[i + 1])
+			lo := mail_hex_value(payload[i + 2])
+			if hi >= 0 && lo >= 0 {
+				out << u8(hi * 16 + lo)
+				i += 3
+				continue
+			}
+		}
+		out << ch
+		i++
+	}
+	return out.bytestr()
+}
+
+fn mail_hex_value(ch u8) int {
+	if ch >= `0` && ch <= `9` {
+		return int(ch - `0`)
+	}
+	if ch >= `a` && ch <= `f` {
+		return int(ch - `a`) + 10
+	}
+	if ch >= `A` && ch <= `F` {
+		return int(ch - `A`) + 10
+	}
+	return -1
+}
+
+fn mail_imap_client(cfg VjsxMailConfig) !&imap.Client {
+	validate := cfg.imap_tls != MailTlsMode.none
+	verify := if validate { cfg.ca_bundle } else { '' }
+	client := imap.new_client(imap.Config{
+		server: cfg.imap_host
+		port: cfg.imap_port
+		username: cfg.address
+		password: cfg.password
+		ssl: cfg.imap_tls == MailTlsMode.ssl
+		starttls: cfg.imap_tls == MailTlsMode.starttls
+		timeout: cfg.timeout
+		validate: validate
+		verify: verify
+		allow_insecure_auth: cfg.imap_tls == MailTlsMode.none
+	}) or { return error(mail_imap_error(cfg, err.msg())) }
+	return client
+}
+
+fn mail_imap_error(cfg VjsxMailConfig, message string) string {
+	return 'mail_imap_error:${mail_redact(message, cfg)}'
+}
+
+fn mail_list_messages(cfg VjsxMailConfig, limit int, unseen_only bool) ![]VjsxMailSummary {
+	mut client := mail_imap_client(cfg)!
+	defer {
+		client.close() or {}
+	}
+	client.examine_mailbox('INBOX') or {
+		return error(mail_imap_error(cfg, err.msg()))
+	}
+	criteria := if unseen_only { 'UNSEEN' } else { 'ALL' }
+	set := client.uid_search(criteria) or {
+		return error(mail_imap_error(cfg, err.msg()))
+	}
+	uids := mail_seqset_uids_desc(set, limit)
+	return mail_imap_summaries(mut client, cfg, uids)!
+}
+
+fn mail_search_messages(cfg VjsxMailConfig, query string) ![]VjsxMailSummary {
+	mut client := mail_imap_client(cfg)!
+	defer {
+		client.close() or {}
+	}
+	client.examine_mailbox('INBOX') or {
+		return error(mail_imap_error(cfg, err.msg()))
+	}
+	set := client.uid_search(query) or {
+		return error(mail_imap_error(cfg, err.msg()))
+	}
+	uids := mail_seqset_uids_desc(set, 0)
+	return mail_imap_summaries(mut client, cfg, uids)!
+}
+
+fn mail_seqset_uids_desc(set imap.SeqSet, limit int) []u32 {
+	mut out := []u32{}
+	for i := set.ranges.len - 1; i >= 0; i-- {
+		range_info := set.ranges[i]
+		if range_info.start == 0 || range_info.stop == 0 {
+			continue
+		}
+		mut lo := int(range_info.start)
+		mut hi := int(range_info.stop)
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		mut n := hi
+		for n >= lo && n > 0 {
+			out << u32(n)
+			if limit > 0 && out.len >= limit {
+				return out
+			}
+			n--
+		}
+	}
+	return out
+}
+
+fn mail_imap_summaries(mut client imap.Client, cfg VjsxMailConfig, uids []u32) ![]VjsxMailSummary {
+	if uids.len == 0 {
+		return []VjsxMailSummary{}
+	}
+	messages := client.uid_fetch(imap.seq_set(uids), '(UID ENVELOPE)') or {
+		return error(mail_imap_error(cfg, err.msg()))
+	}
+	mut by_uid := map[u32]VjsxMailSummary{}
+	for message in messages {
+		by_uid[message.uid] = mail_summary_from_message(message)
+	}
+	mut out := []VjsxMailSummary{cap: uids.len}
+	for uid in uids {
+		if summary := by_uid[uid] {
+			out << summary
+		}
+	}
+	return out
+}
+
+fn mail_summary_from_message(message imap.Message) VjsxMailSummary {
+	mut from := ''
+	mut subject := ''
+	mut date := ''
+	mut message_id := ''
+	mut in_reply_to := ''
+	if envelope := message.envelope {
+		from = mail_format_imap_addresses(envelope.from)
+		subject = mail_decode_header(envelope.subject)
+		date = envelope.date
+		message_id = envelope.message_id
+		in_reply_to = envelope.in_reply_to
+	}
+	return VjsxMailSummary{
+		uid: message.uid
+		from: from
+		subject: subject
+		date: date
+		message_id: message_id
+		in_reply_to: in_reply_to
+	}
+}
+
+fn mail_format_imap_addresses(addresses []imap.Address) string {
+	mut parts := []string{cap: addresses.len}
+	for address in addresses {
+		addr := address.addr()
+		if addr == '' {
+			continue
+		}
+		name := mail_decode_header(address.name).trim_space()
+		if name != '' {
+			parts << '${name} <${addr}>'
+		} else {
+			parts << addr
+		}
+	}
+	return parts.join(', ')
+}
+
+fn mail_read_message(cfg VjsxMailConfig, uid u32) !VjsxMailFull {
+	mut client := mail_imap_client(cfg)!
+	defer {
+		client.close() or {}
+	}
+	client.examine_mailbox('INBOX') or {
+		return error(mail_imap_error(cfg, err.msg()))
+	}
+	messages := client.uid_fetch(imap.seq_set([uid]), '(UID ENVELOPE BODY.PEEK[])') or {
+		return error(mail_imap_error(cfg, err.msg()))
+	}
+	if messages.len == 0 {
+		return error('mail_message_not_found:${uid}')
+	}
+	message := messages[0]
+	raw := message.body()
+	raw_headers := mail_parse_raw_headers(raw)
+	mut from := ''
+	mut to := []string{}
+	mut subject := ''
+	mut date := ''
+	mut message_id := ''
+	mut in_reply_to := ''
+	if envelope := message.envelope {
+		from = mail_format_imap_addresses(envelope.from)
+		to = mail_format_imap_address_list(envelope.to)
+		subject = mail_decode_header(envelope.subject)
+		date = envelope.date
+		message_id = envelope.message_id
+		in_reply_to = envelope.in_reply_to
+	}
+	mut parsed_text := ''
+	mut parsed_to := []string{}
+	if parsed := mail.parse(raw) {
+		parsed_text = parsed.text_body
+		parsed_to = parsed.to
+	} else {
+		parsed_text = mail_raw_text_body(raw)
+	}
+	if from == '' {
+		if raw_from := raw_headers['from'] {
+			from = mail_decode_header(raw_from)
+		}
+	}
+	if to.len == 0 {
+		if raw_to := raw_headers['to'] {
+			to = mail_split_recipients(mail_decode_header(raw_to))
+		} else if parsed_to.len > 0 {
+			to = parsed_to.clone()
+		}
+	}
+	if subject == '' {
+		if raw_subject := raw_headers['subject'] {
+			subject = mail_decode_header(raw_subject)
+		}
+	}
+	if date == '' {
+		date = raw_headers['date'] or { '' }
+	}
+	if message_id == '' {
+		message_id = raw_headers['message-id'] or { '' }
+	}
+	if in_reply_to == '' {
+		in_reply_to = raw_headers['in-reply-to'] or { '' }
+	}
+	references := raw_headers['references'] or { '' }
+	return VjsxMailFull{
+		uid: uid
+		from: from
+		to: to
+		subject: subject
+		date: date
+		message_id: message_id
+		in_reply_to: in_reply_to
+		references: references
+		text: parsed_text
+	}
+}
+
+fn mail_format_imap_address_list(addresses []imap.Address) []string {
+	mut out := []string{cap: addresses.len}
+	for address in addresses {
+		addr := address.addr()
+		if addr == '' {
+			continue
+		}
+		name := mail_decode_header(address.name).trim_space()
+		if name != '' {
+			out << '${name} <${addr}>'
+		} else {
+			out << addr
+		}
+	}
+	return out
+}
+
+fn mail_parse_raw_headers(raw string) map[string]string {
+	mut headers := map[string]string{}
+	lines := raw.replace('\r\n', '\n').split('\n')
+	mut last := ''
+	for line in lines {
+		if line == '' {
+			break
+		}
+		if line.starts_with(' ') || line.starts_with('\t') {
+			if last != '' {
+				headers[last] = headers[last] + ' ' + line.trim_space()
+			}
+			continue
+		}
+		colon := line.index_u8(`:`)
+		if colon <= 0 {
+			continue
+		}
+		last = line[..colon].trim_space().to_lower()
+		headers[last] = line[colon + 1..].trim_space()
+	}
+	return headers
+}
+
+fn mail_raw_text_body(raw string) string {
+	crlf_sep := raw.index('\r\n\r\n') or { -1 }
+	lf_sep := raw.index('\n\n') or { -1 }
+	if crlf_sep < 0 && lf_sep < 0 {
+		return ''
+	}
+	if lf_sep >= 0 && (crlf_sep < 0 || lf_sep < crlf_sep) {
+		return raw[lf_sep + 2..]
+	}
+	return raw[crlf_sep + 4..]
+}

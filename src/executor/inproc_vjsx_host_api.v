@@ -54,6 +54,9 @@ fn InProcVjsxHostApi.builder(mut state VjsxExecutorState, idx int, mut cache con
 		name:  'getVar'
 		value: InProcVjsxHostApi.variable_builder(state.facade.config.variables)
 	}, vjsx.HostObjectField{
+		name:  'mail'
+		value: InProcVjsxHostApi.mail_builder(mut state, idx)
+	}, vjsx.HostObjectField{
 		name:  'config'
 		value: InProcVjsxHostApi.config_builder(mut state, idx, mut cache)
 	}, vjsx.HostObjectField{
