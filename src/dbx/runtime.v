@@ -1170,6 +1170,21 @@ $if enable_db ? {
 		return body.bytestr()
 	}
 
+	// Grow only to observed concurrency. A generation owns its workers, so
+	// neither accepted sockets nor callbacks survive a listener restart.
+	struct GatewayJob {
+		conn    &unix.StreamConn @[required]
+		request u64
+	}
+
+	fn Server.serve_gateway(ctx ServerContext, mut lifecycle listener_runtime.Owner, generation u64, jobs chan &GatewayJob) {
+		for {
+			job := <-jobs or { return }
+			mut conn := job.conn
+			Server.handle_connection(ctx, mut lifecycle, mut conn, generation, job.request)
+		}
+	}
+
 	fn Server.handle_connection(ctx ServerContext, mut lifecycle listener_runtime.Owner, mut conn unix.StreamConn, generation u64, request u64) {
 		defer {
 			conn.close() or {}
@@ -1207,9 +1222,13 @@ $if enable_db ? {
 	fn Server.run_reserved(ctx RuntimeContext, socket_path string, generation u64) {
 		mut lifecycle := ctx.lifecycle
 		mut published := false
+		jobs := chan &GatewayJob{cap: 96}
+		mut workers := []thread{}
 		defer {
 			// Drain handlers before destroying transaction sessions or their pool.
 			lifecycle.drain_requests(generation)
+			jobs.close()
+			workers.wait()
 			// Keep the reservation until shared DB resources are cleaned as well.
 			if published {
 				ctx.cleanup_sessions_fn()
@@ -1240,7 +1259,12 @@ $if enable_db ? {
 			}
 			if lifecycle.should_stop(generation) { conn.close() or {}; break }
 			request := lifecycle.accept_request(generation, conn.sock.handle) or { conn.close() or {}; continue }
-			go Server.handle_connection(server_ctx, mut lifecycle, mut conn, generation, request)
+			if workers.len < 96 && workers.len < lifecycle.active_requests(generation) {
+				workers << spawn Server.serve_gateway(server_ctx, mut lifecycle, generation, jobs)
+			}
+			// Backpressure is bounded. Stop interrupts both queued and running
+			// sockets through the duplicated descriptors in the owner.
+			jobs <- &GatewayJob{conn: conn, request: request}
 		}
 	}
 

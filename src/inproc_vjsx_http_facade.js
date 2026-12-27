@@ -31,6 +31,15 @@ globalThis.__vhttpd_database_api = function(host, meta = {}) {
     } finally { clearInterval(timer); }
   };
   return Object.freeze({
+    async gateway(resource, request) {
+      if (typeof resource !== "string" || !resource.startsWith("db/")) throw Error("invalid_db_gateway");
+      const timeout = request.timeout_ms ?? 12000;
+      if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 15000) throw Error("invalid_timeout");
+      const pending = host.database(JSON.stringify({...request, gateway:resource, timeout_ms:timeout}));
+      const timer = setInterval(() => host.database("__drain"), 5);
+      try { return JSON.parse(await pending); }
+      finally { clearInterval(timer); }
+    },
     query: (sql, params, options) => invoke("query", sql, params, options),
     execute: (sql, params, options) => invoke("execute", sql, params, options),
     async transaction(callback, options = {}) {
