@@ -1,0 +1,32 @@
+# VMan Auth 0.1.0
+[engines."gateway/vmanauth_http"]
+kind = "proxy"
+upstream = "http://127.0.0.1:19887"
+preserve_host = true
+
+[adapters."gateway/vmanauth_http"]
+kind = "http-handler"
+engine = "engine:gateway/vmanauth_http"
+
+[[pipelines]]
+id = "gateway.vmanauth_http"
+group = "site:vmanauth"
+ingress = "listener:gateway"
+match.hosts = ["auth.vman.pub", "auth.vman.pub:443"]
+match.paths = ["/", "/api", "/api/auth/callback/google", "/api/auth/callback/github"]
+egress = "adapter:gateway/vmanauth_http"
+
+[adapters."gateway/vmanauth_redirect"]
+kind = "fixed-response"
+options.status = "308"
+options.location = "https://auth.vman.pub"
+options.append_request_uri = "true"
+
+[[pipelines]]
+id = "gateway.vmanauth_redirect"
+group = "site:vmanauth"
+ingress = "listener:gateway_http"
+match.hosts = ["auth.vman.pub", "auth.vman.pub:80"]
+match.paths = ["*"]
+egress = "adapter:gateway/vmanauth_redirect"
+

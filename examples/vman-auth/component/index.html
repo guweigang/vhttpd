@@ -1,0 +1,326 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VMan 微客部落 · 统一登录</title>
+<link rel="icon" type="image/png" sizes="64x64" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAAXNSR0IArs4c6QAAAHhlWElmTU0AKgAAAAgABAEaAAUAAAABAAAAPgEbAAUAAAABAAAARgEoAAMAAAABAAIAAIdpAAQAAAABAAAATgAAAAAAAAEsAAAAAQAAASwAAAABAAOgAQADAAAAAQABAACgAgAEAAAAAQAAAECgAwAEAAAAAQAAAEAAAAAAEz0GrAAAAAlwSFlzAAAuIwAALiMBeKU/dgAADBJJREFUaAXtmWlwXMWdwLv79bvnlDQaje7LpzBaIlvGGJOYRTbYJllSQCCUWQdqt7IhBSm+JPmwLtcm2ar9kMoeJIFUUbubzbKVzQGG4CDj2MgsPtYYLB+yETo8Gp0zmnvem3d19z6vHUoJeGRLY1OpUn+Y6Xmv/8fv///38d5Axhj4U27oT9n5S74vAXzaGVzKwFIGFhmBpRJaZAAXLb6UgUWHcJEKSmXgLZ1EHbpIA4sUH3PoYZ2UUFICgPXnnF0ZmmOfGkMO0J1p0p9xFgYAIxC+NWM9pLMZ+ikwxCl9WGeH404dBxcGABolyCfM/Xl6rw6O2m4eb9q5lR216RYD9OaJmDQb5RJlUvIwt0xGEYT4mHnKoj05tjtHk+RGp4IlHbI7S3qypN+kcNysQaxNXmgGKgX02QpsJwwhVtQY/E6GbhxzfjRrp2/MzE7Z5Lm4szHqfCfLNArEaJElrM0VfJAvlQFY+oGmL2X2nChwBLAqwa4WgEE5ja5i8GtB88l6gsWqEtV57besYvzFGP5xWjoPGfUgKEJ+1oQp20HgYLf3zqBYQtU8AAywXf36T0eKKiHAy9FqCVOEC5QWnAfQ8PdXXqiIbABSawkD89wyhlITbz97tmMvWA68yPEgBzKc0KFO85jb1SL/a6cHgFIlNA+AO3HjJuk5nDudsHyUcO4U8AucKiKLmlm4wz71XMd/BCL3sNpHShm5GsTEf2rxN5/q37kXrxX8lAgQFEyQMwkHsxy6rVrovStQJfJXk758vVR5uSNiaYIp23uHtyvA5YqU6Q4azcPzsyBRVKHTm17xj8NfKA4/T4deLG3m43edwRfoxRdeGNz2m/QtCiJotojPJV3lrolCkWwI4FfuCEAKx9L2x2XnXpkHwDTAU/ssCsHBewJPrVABYYZJYNbCH6bgSJrH7OfnW/eTh/Uz/25OvTdXb+m+MX68ePalU3bPv51dIWIGR5LwgxTIWoZBOAc8vcqzvydoAvA3vy3aRmlNJZdRV7QtjEgM9Pxaf22C/OBOX+8Doe0tMrOYUaRwOo9HZjNZ9vL4+lG+K3n814yW2vM/coQSO3n8lQy/4tWxtTM5zA/H4UTO0h3m0PvblTceqv6HjYFXJpz79uZZjLWGuY8EP7EzTwYggl9Zz+tH4DN9+v1vFCY19PyO6l89Xru5TTENShMajudPD7BDFdumR/XcZGyuDfd9TcwgQzmHgT/YPfLj0Zmo/qFvbV+/JMYLJKHZ7jRbrr78RP1zX6iJFrj7f1t4tk8rHAFP3i5CNI+H3J49e+Za/VgfNkfAwGkydo4mRNIbtQ8M2BU8/so6X0ctd3pYLyZNMpVy7lgeypmeLKla2XpZg7t8XTC17007Pz5lz46R2xs57veujB58d4bAfrXt4Ku6Q/iakLT70ZqH14ePRuHf9Rn/NWTOphk8ibY28d94UES/l/qYY1cuzMPnjuIx2vOE2M4j4QhUY2w6SX7Spz/9k/z0B8K376td2ShaKSN6ztjfeefQGc10l5H/b5Mm+WGKnS4Cy2S9J42h2JUDmZE3oue1wRUdJ86KRp6taRG/tb12/IL0zPOFF/u0eJIo4wweA+0St2eXhPE89eOamjcD7hgY8KLPrIAnzznZEaJmmGwzzFB0Clw8Zd5SAXOOPRMrxO9uQ0Rui5tV7X5XZjBPf3SGohnmnybecXvTCj4SvrQgDh6ceE+kZ4L+//3FbENAvqOmuu8ddD6L3VUY5gCcBOY0bKvl/vkZeVmDO37+xXn+DLhWXUW3tgk/3e15aKvI2QBPAmmcqhlCiBgdUCJZGY9l9EOJ3tWNP8sKWvLSwhHBIDTo+Aes4IhVnyb1VZdiWYhrx/Kp48trBt6x7SkjnJJGz7oHHdGTccRxyk0D7MBHtkg/2+3taBGuxXtX57VkwB3mNuiRuc1dQtcafmDWsPNM1ZlUpCLgBY0XbSc7m8/55JHa4GSWNnlhix9mBs3ECatqnGxeJ3T3eApa4lfRiZeFytEzxdyB+DJdrYL1vKBCkyLIHA8Ir0Z//3X/Iz2SKrm088f+slv48tc1f6Lblkube+Du5FRH2Neak8VJHnFBBcL2hvS+33yofbb9l0H/+6PFv90k1lSayaFRzrbCrXWpQuGfLuqvJyLGBxlyaHxrq48mgwIKEMhgHZ0MmANm7rs9tZ3LSh17PtHJeY8SnyCVKlj3/HBkbLrgc5zOBLoVNpgjuL4rb3VZ//LSBL+hFQb8rTJAOZbrn2grjm9Zb2mPtj2fbtH3TxUPDD/7l03ouDx10su32P0odroa5jDXHFb2f7UlqLqVc33tGufAHyit8AiP3dvoLK81mkPHhfy+6EEtNJsZ8D28oXHXjjA4/KE3oWXGHZh1mvwVa1dE1tztPSHXmGNa8fXBv/pi3QNdjdnznkJ1fF+s77io640VZmv4sa0NC/DedWshAK7YI+1CrV+CFX60YXVa8fxu6ngUTZ59jX376WUbVvvYuQmfzrhZO0jN5fWZQqsvCj35/4ltWhP45leXn3mVXUQTb069m1I9sHsl8/nqfPyXWq879peDukCAOpX7UjNvFxwEOa6jnefDx7IXen8XZVnhyZ1NOK2L6aJqUq9liXWgFzZczBEuqv31rhaSEg68HT2WHeRxNVzZihnnFJwvN4sR5Xpn45WiWCCAu0rsXCVVYY43KKwNil6PIgSPxqN9+2bXr6usq+RgUpc1gLn0yabwm7q/cDrdIHDdnwm99Xr8yOSYylcKXhXXBHCRhjHauVq+4s71fy0YALQG+c+3CExnPORAfVCmAs+rv9x7kQNoVbuCsiZJJwvrpFeFhqksZfsnb1lThxzw33tHBUGVCQZ1QYw4ptPPt4jNgXkO/SW4Fg7gKn28U66AUDAoqvHzkuBFeGzIPnY4/medQT0RJ8us91a1DmuYHJ5kUXBrZ/WJwzMTo44HYncwCvuwQYIIPH6bVMK/eW8tCmB1hL+7WQAawwijap9EOIniN34+EfBhIYgSd7XG8gJ3dhYcmsTB5pAX7HtpTAG8TBAMeXmEocZc8VU1C5y+l9kWBeDOhEe7FZUgoQhgpU9w91WO/+BEZuDdWXRPWwwoaCgNDkQRX8+L/Lm3R4ffzyvQ7Yow5OOLwEPhl9cr177pfmI2FgkAOlvE25t46C6aHIZ+RaHuqqIfOW+k6mvYcMZ6ZxjDkKCEEUgcevkcNalKeOZVOYhdkfVNQmfzdW+9f4SxWACE4BfvUiQHCCZjARkxxmGWrIsUxnLm+yMyC3iEkKjYqBDN8CIFFocBq5AFk8o2fHCT4or/kUPX+3OxAK69rg5xTROPdIo5rEsGqZQtxaudPitZXJVUKwuQY2N0KlWsDZkK0EXDXXw4jd3aiLs6FlX9l1HLAOA+8WzfrPAG4G1AMbGqqrKxCaAVI2KtwpBSUdAHzgE5YMl8riFAABEtKJhg22b5Wp5X5k1IGQBcG+vWSu11PNTcwyUqinJuMlon1geZ6gvZ6Qv9DlWhzws4LttWBQhBOmuvF7q7F755zaUqD4AkcX++ReWK7sM7yhWzEgG1sDIY4NJj72diEygUAm4lYa5QrRKOIM1xB4uXDv1laOUBcB3p/pwcCSHTYdliKsxVVgCJspnY8DByLEaLQBWhLBhe3hRxpAqsvWtRm9dc7rIBqF5u472KbTPHMiIs6OHZ0HA/5T1I9IPEFFB44BWJiEwOb9ouq77yhN8lKRuAq2vDDm8gBIFFKpniPmOm81lV8PFSgCsYzNGpT3DfEvoifPc2931t2Vo5AXwhYeO2ALWRh/GJTFyCPpVg2YECVEE2bXsxtcHmHWFvuGz144ahnACuuvseqquqki3H1vSCD3oUgmQCFCjxumMJMCSj7VvdvxQWu3nNTV+ZAerrPA/+RV28mJco74ZfokghnIdykun+NwJ33SLXLuLkPNfvj/plBnD1Pv3E6k0PBrEhII0KJpQsJOgQ2vxjq6Rv3KaWN/yuuYW8lfiI/qodBo6+NnXwF7GZmPsynlY3y3c+2vC5LTVcWYvnsvUbA3CFjOk5233Lq/rcM085635u4G4owFxDN6pf/jlwozy9it4lgKsE5qZdXsrATQv1VQwtZeAqgblpl5cycNNCfRVD/wfVO1FmnA+ofAAAAABJRU5ErkJggg==">
+<style>
+body{margin:0}
+/* Shared VMan account controls. Embedded so each component can run independently. */
+.vm-page{box-sizing:border-box;display:grid;place-items:center;grid-template-columns:minmax(0,1fr);min-height:100vh;min-height:100svh;padding:28px 20px;background:radial-gradient(ellipse at 10% 0%,#e9e6ff,transparent 56%),radial-gradient(ellipse at 94% 100%,#d8f3ef,transparent 52%),#f5f7fc;color:#18223a;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.vm-page *{box-sizing:border-box}
+.vm-page [hidden]{display:none!important}
+.vm-gate{display:grid;width:min(960px,100%);min-width:0;grid-template-columns:minmax(0,1fr) minmax(0,1.04fr);min-height:552px;border-radius:26px;background:#fff;overflow:hidden;box-shadow:0 24px 72px -20px #24335e38,0 0 0 1px #25376609}
+.vm-art{padding:40px;display:flex;flex-direction:column;justify-content:space-between;gap:24px;color:#fff;background:radial-gradient(circle at 80% 42%,#8873fa48,transparent 48%),linear-gradient(145deg,#1d1d49,#393087 65%,#5444bd)}
+.vm-brand{display:flex;align-items:center;gap:11px;font-size:22px;font-weight:700;letter-spacing:-.5px}
+.vm-brand>img{height:40px;width:40px;flex:none;border-radius:11px}
+.vm-emblem{width:22px;height:22px;border-radius:6px;flex:none}
+.vm-art>svg{display:block;width:100%;height:auto;max-height:278px;align-self:center}
+.vm-art h2{margin:0 0 6px;color:white;font-size:21px;line-height:1.45;letter-spacing:0;font-weight:650}
+.vm-art p{color:#dfddff;margin:0;font-size:14px}
+.vm-panel{min-width:0;align-self:center;padding:40px clamp(32px,4.5vw,56px);overflow-wrap:anywhere}
+.vm-panel h1{font-size:26px;letter-spacing:-.5px;line-height:1.35;margin:0;color:#17213a;font-weight:700}
+.vm-panel .vm-note{font-size:14px;line-height:1.65;margin:8px 0 22px;color:#606e87}
+.vm-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.vm-panel button,.vm-bind{font-family:inherit;font-size:14px;font-weight:600;line-height:1.5;display:inline-flex;align-items:center;justify-content:center;gap:9px;color:#192441;border:1px solid #d6deed;border-radius:11px;min-height:46px;width:100%;padding:10px 12px;margin:0;cursor:pointer;background:#fff;transition:background .15s,border-color .15s,box-shadow .15s}
+.vm-panel button:hover:enabled,.vm-bind:hover:enabled{background:#f6f7ff;border-color:#bcbfe5}
+.vm-panel button.primary,.vm-panel button.primary:enabled,.vm-panel #quickLogin[hidden]~#enter{background:#5144d9;color:#fff;border-color:transparent;box-shadow:0 3px 6px #4035ab1c}
+.vm-panel button.primary:hover:enabled,.vm-panel #quickLogin[hidden]~#enter:hover:enabled{background:#4335bd}
+.vm-panel button.text,.vm-panel button.text:hover:enabled{background:none;border-color:transparent;color:#5144cf;min-height:44px;padding:8px}
+.vm-panel button.text:hover:enabled{text-decoration:underline;text-underline-offset:4px}
+.vm-panel button:disabled,.vm-bind:disabled{opacity:.58;cursor:not-allowed}
+.vm-panel button:focus-visible,.vm-bind:focus-visible,.vm-panel a:focus-visible{outline:3px solid #beb8ff;outline-offset:2px}
+.vm-panel button svg,.vm-bind svg{width:19px;height:19px;flex:none}
+.vm-panel label{display:block;color:#253049;font-size:14px;line-height:1.5;font-weight:600;margin:0 0 7px}
+.vm-panel input:not([type=checkbox]){width:100%;display:block;margin:0;min-width:0;border:1px solid #d4dcee;color:#192441;background:white;border-radius:11px;height:46px;padding:0 13px;font:inherit;box-shadow:none}
+.vm-panel input::placeholder{color:#74809a}
+.vm-panel input:not([type=checkbox]):focus{outline:3px solid #5144d918;border-color:#776bea}
+.vm-panel input+label,.vm-panel .vm-field+label{margin-top:16px}
+.vm-panel .vm-field{position:relative}
+.vm-panel .vm-field input:not([type=checkbox]){padding-right:54px}
+.vm-panel button.vm-eye{position:absolute;right:1px;top:1px;width:44px;min-height:44px;padding:0;border:0;color:#61708b;background:transparent}
+.vm-panel .vm-divider{display:flex;align-items:center;gap:14px;color:#707e98;font-size:13px;line-height:20px;margin:18px 0}
+.vm-divider:before,.vm-divider:after{content:"";flex:1;height:1px;background:#e4e8f2}
+.vm-panel .vm-submit{margin-top:18px}
+.vm-panel .vm-link{margin-top:10px}
+.vm-panel .vm-message:not(:empty),.vm-result:not(:empty){display:block;margin:12px 0 0;padding:10px 13px;border-radius:10px;line-height:1.55;font-size:13px;color:#a32340;border:1px solid #ffdbdf;background:#fff5f6;overflow-wrap:anywhere}
+.vm-panel .vm-message.ok:not(:empty),.vm-result.ok:not(:empty){color:#106653;background:#ecfaf6;border-color:#cbeee5}
+.vm-panel .vm-message:empty,.vm-result:empty{display:none}
+.vm-account{margin:0 0 20px;background:#f5f6fd;color:#454d73;border:1px solid #e8eaf6;font-weight:550;font-size:14px;padding:14px;border-radius:12px;display:flex;align-items:center;gap:10px}
+.vm-account svg{width:22px;height:22px;color:#5144cf}
+.vm-panel footer{border-top:1px solid #e4e8f2;margin:18px 0 0;padding-top:16px;text-align:center;font-size:13px;color:#647089}
+.vm-panel footer a{color:#5144cf;font-weight:600;text-decoration:none}
+.vm-panel footer a:hover{text-decoration:underline}
+@media(max-width:800px){
+ .vm-page{padding:20px 16px}
+ .vm-gate{grid-template-columns:minmax(0,1fr);max-width:464px;min-height:0;border-radius:22px}
+ .vm-art{padding:21px 28px}
+ .vm-art>svg,.vm-art>div:last-child{display:none}
+ .vm-brand{font-size:20px}.vm-brand>img{height:36px;width:36px}
+ .vm-panel{padding:28px}.vm-panel h1{font-size:24px}
+ .vm-panel input:not([type=checkbox]){font-size:16px}
+}
+@media(max-width:440px){
+ .vm-page{padding:12px}.vm-panel,.vm-art{padding:20px}
+ .vm-panel .vm-note{margin-bottom:18px}
+}
+@media(prefers-reduced-motion:reduce){.vm-panel button,.vm-bind{transition:none}}
+.vm-panel .vm-legal{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:4px 16px;padding:14px 0 0;margin:20px 0 0;border-top:1px solid #e4e8f2;font-size:13px;line-height:24px}
+.vm-panel .vm-legal a,.vm-panel .vm-consent a{color:#493fc1;font-weight:500;text-decoration:none;white-space:nowrap}
+.vm-panel .vm-legal a:hover,.vm-panel .vm-consent a:hover{text-decoration:underline}
+.vm-panel .vm-consent{display:flex;align-items:flex-start;gap:9px;margin:16px 0;color:#47546c;font-size:13px;line-height:22px}
+form.vm-panel .vm-consent,.vm-panel form .vm-consent{margin-bottom:0}
+.vm-panel .vm-consent input[type=checkbox]{appearance:auto;flex:none;width:17px;height:17px;min-height:0;margin:2px 0 0;padding:0;accent-color:#5144cf;cursor:pointer}
+.vm-panel .vm-consent input:focus-visible{outline:3px solid #beb8ff;outline-offset:2px}
+.vm-panel .vm-consent label{display:inline;color:inherit;font:inherit;cursor:pointer;margin:0}
+.vm-panel #links{border:0;margin:0;padding-top:12px}
+.vm-brand .vm-name{font-size:clamp(18px,2vw,22px);white-space:nowrap;line-height:1.35}
+.vm-brand .vm-name small{font-size:.82em;font-weight:550;letter-spacing:0}
+@media(max-width:1030px) and (min-width:801px),(max-width:420px){
+ .vm-brand .vm-name small{display:block;font-size:13px;color:#e3e2ff}
+ .vm-brand .vm-name small b{display:none}
+}
+.vm-panel #links{display:grid;gap:6px}
+
+#actions .vm-divider{margin:3px 0}
+.credential{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:#606e87}
+.vm-panel button.remove{width:auto;color:#b42243}
+</style>
+<body class="vm-page"><main class="vm-gate">
+<div class="vm-art">
+<div class="vm-brand"><img src="data:image/png;base64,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" width="40" height="40" alt="">VMan 微客部落</div>
+<svg viewBox="0 0 380 260" fill="none" aria-hidden="true">
+<g stroke="#e0dcff" opacity=".38"><ellipse cx="190" cy="135" rx="178" ry="64" transform="rotate(-24 190 135)"/><ellipse cx="190" cy="135" rx="178" ry="64" transform="rotate(24 190 135)"/><circle cx="190" cy="135" r="110" stroke-dasharray="3 7"/></g>
+<g fill="#9bf1d5"><circle cx="77" cy="57" r="6"/><circle cx="323" cy="206" r="8"/><circle cx="230" cy="33" r="3"/></g>
+<g fill="#ffcc81"><circle cx="60" cy="203" r="8"/><circle cx="304" cy="47" r="6"/><circle cx="140" cy="233" r="4"/></g>
+<path d="M190 56q31 23 69 25v44q0 58-69 87-69-29-69-87V81q38-2 69-25Z" fill="#c4beff"/><path d="M190 56q31 23 69 25v35q0 55-69 86-69-31-69-86V81q38-2 69-25Z" fill="white"/><path d="m161 109 29 49 29-49" stroke="#5542d7" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<div><h2>一个账号，连接两款产品</h2><p>使用 VMan 账号登录智能体邮件和微信云。</p></div></div>
+<div class="vm-panel">
+<h1 id="title">登录 VMan</h1>
+<p class="vm-note" id="hint">正在检查登录状态…</p>
+<div id="account" class="vm-account" hidden></div>
+<div class="vm-consent" id="agreement" hidden><input type="checkbox" id="agree" autocomplete="off" aria-labelledby="agreementText"><span id="agreementText"><label for="agree">我已阅读并同意</label><a href="https://vman.pub/privacy" target="_blank" rel="noopener noreferrer">《隐私政策》</a>和<a href="https://vman.pub/terms" target="_blank" rel="noopener noreferrer">《服务条款》</a></span></div>
+<section id="actions" class="vm-stack"></section>
+<div id="error" class="vm-message" role="status" aria-live="polite"></div>
+<footer id="links"><a href="https://mail.vman.pub/dashboard">AgentMail · 智能体邮件</a><a href="https://cloud.vman.pub/console">WeChat Cloud · 微信云</a></footer>
+<div class="vm-legal"><a href="https://vman.pub/" target="_blank" rel="noopener noreferrer">微客部落官网</a><a href="https://vman.pub/privacy" target="_blank" rel="noopener noreferrer">隐私政策</a><a href="https://vman.pub/terms" target="_blank" rel="noopener noreferrer">服务条款</a></div>
+</div></main>
+<script>
+const $=id=>document.getElementById(id),epoch=0
+async function manage(op,payload){
+ const r=await fetch('/api',{method:'POST',headers:{'content-type':'application/json','x-vman':'1'},body:JSON.stringify({op,payload,...(op==='grant'||op==='start'||op==='finish'?payload:{})})})
+ if([502,503,504].includes(r.status))throw Error('授权服务连接超时，请稍后重试或使用其他登录方式。')
+ const data=await r.json()
+ if(data.error==='provider_unavailable')throw Error('暂时无法连接登录提供方，请稍后重试或使用其他登录方式。')
+ if(data.error==='flow_expired')throw Error('本次授权已过期，请重新发起登录。')
+ if(!r.ok)throw Error(data.error==='identity_conflict'?'该身份已关联其他账号。':'操作未完成，请重试或换用其他登录方式。')
+ return data
+}
+function b64(bytes){
+ return btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+}
+function decode64(value){
+ return Uint8Array.from(atob(value.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+}
+function passkeyError(e){
+ if(e.name==='NotAllowedError'||e.name==='AbortError')return '已取消或未找到通行密钥。'
+ if(e.name==='InvalidStateError')return '这台设备已有通行密钥。'
+ if(e.name==='SecurityError'||e.name==='NotSupportedError')return '当前浏览器无法使用通行密钥，请换用其他登录方式。'
+ return e.message
+}
+async function ceremony(register){
+ const gen=epoch
+ const options=await manage(register?'passkey_enroll':'passkey_begin',{accepted:registering&&$('agree').checked})
+ const base={challenge:decode64(options.challenge),timeout:90000}
+ const cred=register?await navigator.credentials.create({publicKey:{
+   ...base,rp:{id:options.rp,name:'VMan 微客部落'},
+   user:{id:new TextEncoder().encode(options.handle),name:'VMan · '+options.handle.slice(0,8),displayName:'VMan '+options.handle.slice(0,8)},
+   pubKeyCredParams:[{alg:-7,type:'public-key'}],attestation:'none',
+   authenticatorSelection:{residentKey:'required',requireResidentKey:true,userVerification:'required'}
+ }}):await navigator.credentials.get({publicKey:{...base,rpId:options.rp,userVerification:'required'}})
+ if(gen!==epoch||!cred||cred.type!=='public-key')throw Error('操作已结束')
+ const r=cred.response
+ const request={id:b64(cred.rawId),client:b64(r.clientDataJSON),
+  data:b64(register?r.getAuthenticatorData():r.authenticatorData),
+  handle:register?options.handle:new TextDecoder().decode(r.userHandle)}
+ if(!register)request.signature=b64(r.signature)
+ return manage(register?'passkey_register':'passkey_login',request)
+}
+// Resume the original product flow in this tab. Never redirect to a supplied URL.
+const callback=location.pathname.startsWith('/api/auth/callback/')
+const callbackQuery=callback?new URLSearchParams(location.search):null
+const callbackProvider=callback?location.pathname.split('/').pop():''
+const returnKey='vman.oauth.return'
+let resumed=false
+if(callback){
+ history.replaceState(null,'','/')
+ try{
+  const saved=JSON.parse(sessionStorage.getItem(returnKey)||'null')
+  if(saved&&saved.state===callbackQuery.get('state')&&saved.provider===callbackProvider&&Date.now()<saved.expires){
+   sessionStorage.removeItem(returnKey)
+   history.replaceState(null,'','/'+saved.hash)
+   resumed=true
+  }
+ }catch{}
+}
+const query=new URLSearchParams(location.hash.slice(1))
+const clients={mail:['AgentMail','https://mail.vman.pub'],cloud:['微信云','https://cloud.vman.pub']}
+const client=query.get('client'), challenge=query.get('challenge'), mode=query.get('mode')
+const linking=mode==='bind',app=Object.hasOwn(clients,client)&&clients[client]
+function vmIcon(name){
+ if(name==='v'){
+  const mark=document.querySelector('.vm-brand img').cloneNode(false)
+  mark.className='vm-emblem'
+  mark.width=mark.height=22
+  return mark.outerHTML
+ }
+ const paths={
+
+  person:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  key:'<circle cx="8" cy="8" r="4"/><path d="M2 20a6 6 0 0 1 11-3M18 13v8m0-3h2"/><circle cx="18" cy="10" r="3"/>',
+  eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  hide:'<path d="m3 3 18 18M9 5.4C16 3 22 12 22 12s-1 2-3 3.8M5 8c-2 2-3 4-3 4s5 9 14 6.5M10 10a3 3 0 0 0 4 4"/>',
+  google:'<g stroke="none"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.07 5.07 0 0 1-2.2 3.32v2.77h3.56c2.08-1.92 3.28-4.74 3.28-8.1Z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.65l-3.56-2.77c-.99.66-2.26 1.05-3.72 1.05-2.86 0-5.29-1.93-6.16-4.53H2.17v2.84A11 11 0 0 0 12 23Z"/><path fill="#FBBC05" d="M5.84 14.1a6.7 6.7 0 0 1 0-4.2V7.06H2.17a11 11 0 0 0 0 9.88Z"/><path fill="#EA4335" d="M12 5.37c1.62 0 3.07.56 4.21 1.65l3.15-3.15A10.54 10.54 0 0 0 12 1a11 11 0 0 0-9.83 6.06L5.84 9.9C6.71 7.3 9.14 5.37 12 5.37Z"/></g>',
+  github:'<path fill="currentColor" stroke="none" d="M12 1a11 11 0 0 0-3.48 21.44c.55.1.75-.24.75-.53v-2.05c-3.06.66-3.7-1.3-3.7-1.3-.5-1.28-1.23-1.62-1.23-1.62-1-.68.08-.67.08-.67 1.1.08 1.68 1.14 1.68 1.14.99 1.68 2.59 1.2 3.22.91.1-.71.38-1.2.7-1.47-2.44-.28-5-1.22-5-5.44 0-1.2.42-2.18 1.13-2.95-.12-.28-.5-1.4.1-2.91 0 0 .93-.3 3.03 1.13a10.6 10.6 0 0 1 5.52 0c2.1-1.43 3.02-1.13 3.02-1.13.6 1.51.22 2.63.1 2.91.71.77 1.14 1.75 1.14 2.95 0 4.23-2.57 5.16-5.02 5.43.4.34.75 1.01.75 2.04v3.03c0 .29.2.64.76.53A11 11 0 0 0 12 1Z"/>'
+ }
+ return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+paths[name]+'</svg>'
+}
+const requested=app&&/^[a-f0-9]{64}$/.test(challenge)&&['login','bind'].includes(mode)
+const available=!!(window.PublicKeyCredential&&navigator.credentials&&window.isSecureContext)
+let busy=false,registering=location.hash==='#register'||(requested&&query.get('signup')==='1')
+function message(text='',ok=false){
+ $('error').classList.toggle('ok',ok)
+ $('error').textContent=text
+}
+function action(label,fn,style='',icon=''){
+ const b=document.createElement('button')
+ b.type='button'
+ if(icon)b.innerHTML=vmIcon(icon)
+ b.append(document.createTextNode(label))
+ b.className=style
+ if(registering&&['key','google','github'].includes(icon)){b.dataset.signup="";b.disabled=true}
+ b.onclick=async()=>{
+  if(busy)return
+  if(registering&&['key','google','github'].includes(icon)&&!$('agree').checked){
+   message('请先阅读并同意隐私政策和服务条款。');$('agree').focus();return
+  }
+  $('agree').disabled=true
+  busy=true;message()
+  const buttons=[...$('actions').querySelectorAll('button')]
+  const prev=b.innerHTML
+  buttons.forEach(x=>x.disabled=true)
+  b.textContent=icon==='key'?'等待设备确认…':'处理中…'
+  try{await fn()}catch(e){message(e instanceof TypeError?'连接失败，请稍后重试。':passkeyError(e))}
+  finally{busy=false;$('agree').disabled=false;buttons.forEach(x=>x.disabled=false);b.innerHTML=prev}
+ }
+ $('actions').append(b)
+ return b
+}
+function divider(text){
+ const line=document.createElement('div')
+ line.className='vm-divider';line.textContent=text;$('actions').append(line)
+}
+function cancel(){
+ if(window.opener)window.close()
+ else location.replace('/')
+}
+async function providerLogin(name){
+ const {url}=await manage('start',{provider:name,accepted:registering&&$('agree').checked})
+ const state=new URL(url).searchParams.get('state')
+ if(!/^[a-f0-9]{64}$/.test(state))throw Error('授权请求无效，请重试。')
+ const hash=requested?'#'+new URLSearchParams({client,challenge,mode,...(registering?{signup:'1'}:{})}):registering?'#register':'#login'
+ sessionStorage.setItem(returnKey,JSON.stringify({provider:name,state,hash,expires:Date.now()+600000}))
+ location.replace(url)
+}
+$('agree').onchange=()=>{
+ for(const b of $('actions').querySelectorAll('[data-signup]'))b.disabled=busy||!$('agree').checked
+}
+async function render(){
+ const {sub,providers}=await manage('status')
+ if(sub)registering=false
+ $('agreement').hidden=!registering
+ $('agree').checked=false
+ $('agree').required=registering
+ message()
+ $('actions').replaceChildren()
+ $('account').hidden=!sub
+ $('links').hidden=!!requested
+ $('title').textContent=sub?'登录与绑定':registering?'创建 VMan 账号':'登录 VMan'
+ $('hint').textContent=sub?'添加登录方式，方便在其他设备上使用。':registering?'创建账号后，可分别使用邀请码开通各产品。':'使用通行密钥或第三方账号登录。'
+ if(sub){
+  $('account').innerHTML=vmIcon('person')
+  $('account').append(document.createTextNode('VMan 账号 · '+sub.slice(0,8)))
+ }
+ async function exit(){
+  await manage('logout');registering=false;await render()
+ }
+ if(requested&&(!registering||sub)){
+  const product=app[0]
+  $('title').textContent=(linking?'绑定 ':'登录 ')+product
+  $('hint').textContent=sub?(linking?'确认将下方 VMan 账号与当前'+(client==='mail'?'工作区':'开发者账号')+'绑定。':'确认使用下方账号继续登录。'):'先登录 VMan，再确认'+(linking?'绑定。':'进入 '+product+'。')
+  if(sub){
+   if(window.opener&&!window.opener.closed){
+    action(linking?'确认绑定':'继续登录',async()=>{
+     const {code}=await manage('grant',{client,challenge,mode})
+     window.opener.postMessage({code,challenge},app[1])
+     window.close()
+    },'primary','v')
+   }else message('原窗口已关闭，请从产品登录页重试。')
+   action('取消',cancel)
+   action('切换 VMan 账号',exit,'text')
+   return
+  }
+ }
+ const passkey=async()=>{
+  await ceremony(!!sub||registering)
+  await render()
+  if(sub)message('通行密钥已添加。',true)
+ }
+ if(!sub&&available)action(registering?'用通行密钥创建账号':'使用通行密钥登录',passkey,'primary','key')
+ if(!sub&&providers.length&&available)divider('或')
+ for(const p of providers){
+  const label=p==='google'?'Google':'GitHub'
+  action(sub?'绑定 '+label:'使用 '+label+(registering?' 注册':' 登录'),()=>providerLogin(p),'',p)
+ }
+ if(!sub){
+  if(!available&&!providers.length)message('请使用支持通行密钥的浏览器。')
+  if(available||providers.length)action(registering?'已有账号？返回登录':'创建 VMan 账号',async()=>{
+   registering=!registering
+   if(!requested)history.replaceState(null,'',registering?'#register':'#login')
+   await render()
+  },'text')
+  if(requested)action('取消',cancel,'text')
+  return
+ }
+ if(available)action('添加通行密钥',passkey,'','key')
+ const list=await manage('passkey_list')
+ if(list.length){
+  divider('已添加的通行密钥')
+  list.forEach((p,i)=>{
+   const item=document.createElement('div')
+   item.className='credential'
+   const name='通行密钥 '+(i+1)
+   item.textContent=name+' · '+new Date(+p.created*1000).toLocaleDateString()
+   if(list.length>1)item.append(action('移除',async()=>{
+    if(confirm('确定移除'+name+'？')){await manage('passkey_remove',{id:p.id});await render();message('通行密钥已移除。',true)}
+   },'text remove'))
+   $('actions').append(item)
+  })
+ }
+ action('退出 VMan 账号',exit,'text')
+}
+async function init(){
+ let notice=''
+ if(callback){
+  $('hint').textContent='正在确认授权…'
+  try{
+   if(!resumed)throw Error('授权已过期或登录窗口已更换，请重新登录。')
+   if(callbackQuery.has('error'))throw Error('已取消授权。')
+   const result=await manage('finish',{provider:callbackProvider,state:callbackQuery.get('state'),code:callbackQuery.get('code')})
+   registering=!!result.registrationRequired
+   if(registering)notice='首次使用此账号，请先阅读并同意协议，再选择注册方式。'
+   if(!requested)history.replaceState(null,'',registering?'#register':'#login')
+  }catch(e){notice=e instanceof TypeError?'连接失败，请稍后重试。':e.message}
+ }
+ await render()
+ if(notice)message(notice)
+}
+init().catch(()=>{$('hint').textContent='暂时无法连接登录服务。';action('重新加载',()=>location.reload(),'primary')})
+</script></html>
