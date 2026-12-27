@@ -44,7 +44,14 @@ class BuildGCTest(unittest.TestCase):
             "target = Path(args[args.index('-o') + 1])\n"
             "gc = os.environ.get('GC_TEST_ACTUAL_GC', 'boehm')\n"
             "info = json.dumps({'gc': gc, 'gc_enabled': gc == 'boehm'})\n"
-            "target.write_text('#!' + sys.executable + '\\nprint(' + repr(info) + ')\\n')\n"
+            "import shlex\n"
+            "target.write_text('#!/bin/sh\\necho ' + shlex.quote(info) + '\\nexit 0\\n')\n"
+            "if '-prod' in args and not os.getenv('TEST_MISSING_ASSETS'):\n"
+            "    sdk = Path(os.environ['VJSX_DIR'])\n"
+            "    with target.open('ab') as f:\n"
+            "        for asset in ['src/inproc_vjsx_http_facade.js', 'src/app_meta/credential_templates.json', 'src/app_meta/dns_providers.json']:\n"
+            "            f.write(Path(asset).read_bytes())\n"
+            "        f.write((sdk/'web/js/fetch.js').read_bytes())\n"
             "target.chmod(0o755)\n"
         )
         compiler.chmod(0o755)
@@ -52,7 +59,8 @@ class BuildGCTest(unittest.TestCase):
         for name in ("VPHP_V_GC", "V_GC_FLAG", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES"):
             self.env.pop(name, None)
         self.env.update(PATH=str(bin_dir) + os.pathsep + self.env["PATH"],
-                        GC_TEST_ARGS=str(self.args_file))
+                        GC_TEST_ARGS=str(self.args_file),
+                        VJSX_DIR=self.env.get("VJSX_DIR", str(ROOT/".deps/vjsx")))
 
     def build(self, target, *settings):
         return subprocess.run(
@@ -72,6 +80,16 @@ class BuildGCTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     args = json.loads(self.args_file.read_text())
                     self.assertEqual(args[args.index("-gc") + 1], "boehm")
+
+    def test_runtime_assets_required(self):
+        for target in ("build", "prod"):
+            result = self.build(target, "V_PROD_FLAGS=", "V_RUNTIME_FLAGS=")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("-prod", json.loads(self.args_file.read_text()))
+        self.env["TEST_MISSING_ASSETS"] = "1"
+        result = self.build("build")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Runtime asset missing", result.stderr)
 
     def test_no_gc_is_rejected_before_staging_or_compilation(self):
         self.stage.mkdir()

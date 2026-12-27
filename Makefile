@@ -34,7 +34,10 @@ $(error Failed to stage V upload support)
 endif
 V_MODULE_FLAGS = -d vhttpd_upload $(V_OPENSSL_FLAGS) -path "$(V_UPLOAD_OVERLAY)|$(V_OPENSSL_MODULE_PREFIX)$(V_MODULE_PATH)"
 V_FLAGS ?= $(V_TLS_FLAGS) -enable-globals
-V_PROD_FLAGS ?= -prod
+# V development builds reopen $embed_file paths at runtime. All server
+# entry points must carry their assets, even after staging is removed.
+V_PROD_FLAGS ?=
+override V_RUNTIME_FLAGS := -prod
 V_NOCACHE_FLAGS ?= -nocache
 WITH_DB ?= 1
 VJSX_DIR ?= $(ROOT)/.deps/vjsx
@@ -134,14 +137,16 @@ prepare-build-src: check-build-vjsx
 build prod: V_MODULE_PATH = $(BUILD_STAGE_DIR)|$(abspath $(VJSX_DIR)/..)|@vlib|@vmodules
 
 build: prepare-build-src
-	$(V_ENV) v -cc $(V_CC) $(VJSX_FLAGS) $(V_MODULE_FLAGS) $(V_FLAGS) $(V_DB_FLAGS) $(V_GC_FLAG) -o $(VHTTPD_BIN) $(BUILD_STAGE_DIR)
+	$(V_ENV) v -cc $(V_CC) $(VJSX_FLAGS) $(V_MODULE_FLAGS) $(V_FLAGS) $(V_DB_FLAGS) $(V_GC_FLAG) $(V_RUNTIME_FLAGS) -o $(VHTTPD_BIN) $(BUILD_STAGE_DIR)
 	@python3 $(ROOT)/scripts/ci/verify_gc_runtime.py $(VHTTPD_BIN)
+	@python3 $(ROOT)/scripts/ci/verify_runtime_assets.py "$(VHTTPD_BIN)" "$(VJSX_DIR)"
 
 vhttpd: build
 
 prod: prepare-build-src
-	$(V_ENV) v -cc $(V_CC) $(VJSX_FLAGS) $(V_MODULE_FLAGS) $(V_FLAGS) $(V_DB_FLAGS) $(V_GC_FLAG) $(V_PROD_FLAGS) $(V_NOCACHE_FLAGS) -o $(VHTTPD_BIN) $(BUILD_STAGE_DIR)
+	$(V_ENV) v -cc $(V_CC) $(VJSX_FLAGS) $(V_MODULE_FLAGS) $(V_FLAGS) $(V_DB_FLAGS) $(V_GC_FLAG) $(V_RUNTIME_FLAGS) $(V_PROD_FLAGS) $(V_NOCACHE_FLAGS) -o $(VHTTPD_BIN) $(BUILD_STAGE_DIR)
 	@python3 $(ROOT)/scripts/ci/verify_gc_runtime.py $(VHTTPD_BIN)
+	@python3 $(ROOT)/scripts/ci/verify_runtime_assets.py "$(VHTTPD_BIN)" "$(VJSX_DIR)"
 
 build-prod: prod
 
