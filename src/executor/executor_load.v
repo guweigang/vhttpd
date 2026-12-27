@@ -50,5 +50,13 @@ pub fn (e InProcVjsxExecutor) http_load_snapshot() ExecutorLoad {
 		inflight += lane.inflight
 		if !h.cooling(now) && (lane.healthy || lane.dirty) { usable++ }
 	}
-	return ExecutorLoad{ vjsx_lanes: metrics, available: true, embedded: true, concurrency_observed: true, capacity: state.lanes.len, occupied: occupied, inflight: inflight, usable: usable, waiting: state.http_waiting, stopping: state.stopping, queue_waits_total: state.http_queue_waits, queue_timeouts_total: state.http_queue_timeouts, last_queue_timeout_unix: state.http_last_queue_timeout, queue_timeout_ms: inproc_vjsx_lane_wait_timeout_ms, execution_timeout_ms: timeout_ms }
+	return ExecutorLoad{ vjsx_lanes: metrics, available: true, embedded: true, concurrency_observed: true, capacity: state.lanes.len, occupied: occupied, inflight: inflight, usable: usable, waiting: state.http_waiting, stopping: state.stopping, queue_waits_total: state.http_queue_waits, queue_timeouts_total: state.http_queue_timeouts, last_queue_timeout_unix: state.http_last_queue_timeout, queue_timeout_ms: state.facade.config.lane_queue_timeout(), execution_timeout_ms: timeout_ms }
+}
+
+// Scheduled IMAP and other asynchronous host operations can occupy a single
+// lane across several network round trips. Keep queue time bounded separately
+// from execution time and report the same limit in runtime metrics.
+fn (cfg VjsxRuntimeFacadeConfig) lane_queue_timeout() int {
+	ms := cfg.variables.policy('vjsx_queue_timeout_ms').int()
+	return if ms > 0 && ms <= 60000 {ms} else {inproc_vjsx_lane_wait_timeout_ms}
 }

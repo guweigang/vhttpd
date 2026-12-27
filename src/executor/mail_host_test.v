@@ -366,6 +366,8 @@ fn mail_fake_imap_start(opts MailFakeImapOptions) (int, chan MailFakeImapResult)
 					} else {
 						conn.write_string('${tag} OK LOGIN completed\r\n') or {}
 					}
+				} else if rest == 'ID ("name" "vhttpd" "version" "1")' {
+					conn.write_string('* ID NIL\r\n${tag} OK ID completed\r\n') or {}
 				} else if rest.starts_with('EXAMINE') {
 					if opts.examine_fail {
 						conn.write_string('${tag} NO EXAMINE failed\r\n') or {}
@@ -485,8 +487,9 @@ fn mail_host_test_summary_messages() []MailFakeImapMessage {
 	second := mail_fake_envelope('Tue, 2 Dec 2026 11:00:00 +0000', '=?UTF-8?B?5L2g5aW9?=', 'Bob',
 		'bob', 'example.com', 'Alice', 'alice', 'example.com', '', '<msg-102@example.com>')
 	third := mail_fake_envelope('Wed, 3 Dec 2026 12:00:00 +0000', 'Third', 'Carol', 'carol',
-		'example.com', 'Alice', 'alice', 'example.com', '<msg-102@example.com>',
-		'<msg-103@example.com>')
+		'example.com', 'Alice', 'alice', 'example.com',
+		'=?UTF-8?B?' + base64.encode_str('<msg-102@example.com>') + '?=',
+		'=?UTF-8?B?' + base64.encode_str('<msg-103@example.com>') + '?=')
 	return [
 		MailFakeImapMessage{ uid: 101, envelope: first },
 		MailFakeImapMessage{ uid: 102, envelope: second },
@@ -781,6 +784,25 @@ fn test_mail_host_pending_smtp_does_not_block_lane_timers() {
 	_ := mail_fake_smtp_wait(done)
 }
 
+fn test_mail_projection_date_and_reply_headers() ! {
+	assert mail_date_unix('Sat, 26 Dec 2026 22:52:53 +0800') == 1798296773
+	assert mail_date_unix('invalid') == 0
+	assert mail_date_unix('26 Dec 2026 14:52:53 +0000') == 1798296773
+	input := mail_parse_send_request('{"to":"a@example.org","subject":"s","text":"t","in_reply_to":"<p@example.org>","references":["<root@example.org>","<p@example.org>"]}')!
+	assert input.headers['References'] == '<root@example.org> <p@example.org>'
+	assert input.headers['In-Reply-To'] == '<p@example.org>'
+	for id in ['bad', '<test@a> <x@b>', '<test@a>\r\nBcc: <x@b>'] {
+		assert !mail_valid_thread_id(id)
+	}
+	root := mail_host_test_root()
+	defer { os.rmdir_all(root) or {} }
+	mut fixture := mail_host_test_fixture(mail_host_test_store(root), false)
+	defer { fixture.close() }
+	value := fixture.session.context().eval('vhttpdHost.mail.cleanText("OK https://example.org/doc https://example.org/a?access_token=SECRET\\n> quoted")')!
+	defer { value.free() }
+	assert value.to_string() == 'OK https://example.org/doc [敏感链接已隐藏]'
+}
+
 fn test_mail_list_and_search_imap() {
 	root := mail_host_test_root()
 	defer { os.rmdir_all(root) or {} }
@@ -838,8 +860,9 @@ fn test_mail_read_imap_full_message_uses_body_peek() {
 	defer { os.rmdir_all(root) or {} }
 	store := mail_host_test_store(root)
 	envelope := mail_fake_envelope('Mon, 1 Dec 2026 10:00:00 +0000', '', 'Alice', 'alice',
-		'example.com', 'Bob', 'bob', 'example.com', '<msg-100@example.com>',
-		'<msg-101@example.com>')
+		'example.com', 'Bob', 'bob', 'example.com',
+		'=?UTF-8?B?' + base64.encode_str('<msg-100@example.com>') + '?=',
+		'=?UTF-8?B?' + base64.encode_str('<msg-101@example.com>') + '?=')
 	imap_port, done := mail_fake_imap_start(MailFakeImapOptions{
 		messages: [
 			MailFakeImapMessage{
@@ -882,6 +905,28 @@ fn test_mail_read_missing_uid() {
 	assert result.error == ''
 	assert mail_host_test_transcript_has(result.transcript, 'UID FETCH 999 (UID ENVELOPE BODY.PEEK[])')
 	assert mail_host_test_transcript_has(result.transcript, 'LOGOUT')
+}
+
+fn test_mail_imap_identification_is_opt_in_and_host_scoped() {
+	root := mail_host_test_root()
+	defer { os.rmdir_all(root) or {} }
+	store := mail_host_test_store(root)
+	port, done := mail_fake_imap_start(MailFakeImapOptions{
+		connections: 3
+		messages: mail_host_test_summary_messages()
+	})
+	mail_host_test_set_many(store, mail_host_test_full_config('test', port, 2525))
+	mut fixture := mail_host_test_fixture(store, true)
+	defer { fixture.close() }
+	fixture.expect_error('vhttpdHost.mail.list({imap_id:{name:"x"+String.fromCharCode(13),version:"1"}})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.read(101,{imap_id:{name:"x",version:1}})', 'invalid_mail_request')
+	fixture.call_json('vhttpdHost.mail.list({imap_id:{name:"vhttpd",version:"1",host:"127.0.0.1"}})')
+	fixture.call_json('vhttpdHost.mail.search("ALL",{imap_id:{name:"vhttpd",version:"1",host:"other.test"}})')
+	fixture.call_json('vhttpdHost.mail.read(101,{imap_id:{name:"vhttpd",version:"1"}})')
+	lines := mail_fake_imap_wait(done).transcript
+	assert lines.filter(it.contains(' ID ')).len == 2
+	assert lines[1].ends_with('ID ("name" "vhttpd" "version" "1")')
+	assert lines[2].contains(' EXAMINE ')
 }
 
 fn test_mail_imap_error_paths_redact_password() {
@@ -981,4 +1026,23 @@ fn test_mail_header_encoding_helpers() {
 	assert mail_decode_header('=?UTF-8?Q?Hello_=E4=B8=96=E7=95=8C?=') == 'Hello 世界'
 	assert mail_decode_header('plain subject') == 'plain subject'
 	assert mail_dot_stuff('a\r\n.b\r\n..c\r\n') == 'a\r\n..b\r\n...c\r\n'
+}
+
+fn test_mail_attachments_validation_and_limits() {
+ for name in ['../x','/etc/passwd','a\\b','bad\r\nBcc:x','.','..','a\u202eexe.png','ok".txt'] {
+  assert !mail_safe_filename(name)
+ }
+ assert mail_safe_filename('周报.pdf')
+ assert !mail_safe_type('text/plain\r\nBad: true')
+ assert !mail_safe_type('a/b/c')
+ if _:=mail_upload_file(app_variables.Store{},MailFileUpload{filename:'x',data_base64:'!not-base64'}) {
+  assert false
+ }else{
+  assert err.msg()=='invalid_attachment_encoding'
+ }
+ if _:=mail_store_file(app_variables.Store{},'x','text/plain',[]u8{len:mail_attachment_limit+1}) {
+  assert false
+ }else{
+  assert err.msg()=='attachment_too_large'
+ }
 }

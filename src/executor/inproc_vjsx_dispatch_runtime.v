@@ -112,7 +112,7 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 			if mut timing := req.timing { timing.queue_ns += time.sys_mono_now() - queue_started; timing.queue_observed = true }
 		}
 	}
-	lane := e.acquire_next_lane_tracked(inproc_vjsx_lane_wait_timeout_ms,true)!
+	lane := e.acquire_next_lane_tracked(e.facade_snapshot().config.lane_queue_timeout(),true)!
 	if mut timing := req.timing { timing.queue_ns += time.sys_mono_now() - queue_started; timing.queue_observed = true }
 	queue_finished = true
 	idx := e.lane_index_by_id(lane.id)
