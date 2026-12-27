@@ -120,7 +120,11 @@ ifeq ($(V_TLS_BACKEND),openssl)
 endif
 	@VJSX_DIR="$(VJSX_DIR)" bash $(ROOT)/scripts/ensure-vjsx.sh >/dev/null
 
-prepare-build-src: check-build-vjsx
+.PHONY: verify-v-pin
+verify-v-pin:
+	@python3 $(ROOT)/scripts/ci/verify_v_pin.py v $(ROOT)/scripts/ci/toolchain.env
+
+prepare-build-src: check-build-vjsx verify-v-pin
 	@rm -rf $(BUILD_STAGE_ROOT)
 	@mkdir -p $(BUILD_STAGE_DIR)
 	@if command -v rsync >/dev/null 2>&1; then \

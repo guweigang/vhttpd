@@ -64,7 +64,8 @@ class BuildGCTest(unittest.TestCase):
 
     def build(self, target, *settings):
         return subprocess.run(
-            ["make", "--no-print-directory", "-C", str(ROOT), *([target] if target else []),
+            # This fake compiler has no V checkout. Real builds verify the pin.
+            ["make", "--no-print-directory", "-o", "verify-v-pin", "MAKE=make -o verify-v-pin", "-C", str(ROOT), *([target] if target else []),
              # The fake compiler has no HTTP modules to patch.
              f"V_UPLOAD_OVERLAY={self.work / 'bin' / 'vlib'}",
              f"SRC_DIR={self.source}", f"BUILD_STAGE_ROOT={self.stage}",
