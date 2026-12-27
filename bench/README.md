@@ -1,5 +1,8 @@
 # k6 Benchmarks
 
+For paired worker and runtime comparisons in CI, see the
+[performance regression suite](regression/README.md).
+
 ## Variable convention
 
 Primary variables now use `VHTTPD_*` prefix. Legacy names are still accepted for compatibility.
