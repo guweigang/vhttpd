@@ -8593,10 +8593,11 @@ LocalRun --&gt; End</code></pre>
 <ul>
 <li>开发版（make vhttpd / make build）</li>
 <li>默认启用 use_openssl 与 DB 支持</li>
-<li>适合日常开发与调试</li>
+<li>使用 <code>-prod</code> 将运行时脚本和内置模板编入程序，可复用构建缓存</li>
 <li>生产版（make prod / make build-prod）</li>
-<li>在开发版基础上启用 -prod 与 -nocache</li>
+<li>额外启用 <code>-nocache</code>，强制重新编译</li>
 <li>默认日志级别为 warn，可通过 VHTTPD_LOG_LEVEL 调整</li>
+<li>构建后自动校验 Boehm GC 和关键内置资源。运行程序可以脱离构建目录，项目配置、应用和业务数据仍由部署环境提供。不要把省略 <code>-prod</code> 的手工编译产物部署到 Workbench。</li>
 <li>关闭 DB 支持</li>
 <li>make build WITH_DB=0</li>
 <li>切换 TLS 后端</li>
