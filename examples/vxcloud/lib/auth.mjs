@@ -125,6 +125,10 @@ export async function loginDeveloper(db, {email, password}, config) {
   if (!timingSafeEqual(computed, row.password_hash)) {
     throw new VxCloudError('INVALID_CREDENTIALS', 401);
   }
+  return consoleSession(db,row,config)
+}
+
+async function consoleSession(db,row,config) {
   const now = Date.now();
   const sessionToken = 'vxcs_' + randomHex(28);
   const sessionHash = sha256Hex(sessionToken);
@@ -243,4 +247,39 @@ export async function verifyAccessToken(db, rawToken, config) {
     scopes: r.scopes,
     tokenId: r.token_id,
   };
+}
+
+async function vmanExchange(data, client, key) {
+  const {mode,code,verifier}=data
+  if (!/^[a-f0-9]{64}$/.test(key)||!['login','bind'].includes(mode)||
+      ![code,verifier].every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v))) throw Error('invalid_request')
+  const response=await fetch('http://127.0.0.1:19887/internal/exchange',{
+    method:'POST',redirect:'error',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
+    body:JSON.stringify({client,mode,code,verifier}),
+  })
+  if(!response.ok)throw Error('expired_grant')
+  const {credential}=await response.json()
+  if(!/^[a-f0-9]{64}$/.test(credential))throw Error('invalid_grant')
+  return credential
+}
+
+export async function vmanSession(ctx,db,config,data){
+  if(ctx.header('origin')!=='https://cloud.vman.pub'||!process.env.VMAN_CLOUD)throw new VxCloudError('FORBIDDEN',403)
+  const owner=data.mode==='bind'?await authenticateConsole(ctx,db,config):null
+  let proof
+  try{proof=await vmanExchange(data,'cloud',process.env.VMAN_CLOUD)}
+  catch{throw new VxCloudError('INVALID_LOGIN',401)}
+  const key=sha256Hex(proof)
+  await db.execute('CREATE TABLE IF NOT EXISTS wcp_vman_links (subject_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL)',[])
+  const rows=await db.query('SELECT user_id FROM wcp_vman_links WHERE subject_hash=$1',[key])
+  if(owner){
+    if(rows.rows.length===0)await db.execute('INSERT INTO wcp_vman_links (subject_hash,user_id) VALUES ($1,$2)',[key,owner.userId])
+    else if(rows.rows[0].user_id!==owner.userId)throw new VxCloudError('IDENTITY_CONFLICT',409)
+    return {ok:true}
+  }
+  if(rows.rows.length!==1)throw new VxCloudError('IDENTITY_UNLINKED',403)
+  const res=await db.query('SELECT user_id,email,display_name,role,status FROM wcp_users WHERE user_id=$1',[rows.rows[0].user_id])
+  if(res.rows.length!==1||res.rows[0].status!=='active')throw new VxCloudError('ACCOUNT_DISABLED',403)
+  return consoleSession(db,res.rows[0],config)
 }

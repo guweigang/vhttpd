@@ -5,7 +5,7 @@ import {
   createAccessToken,
   createInviteCode,
   listAccessTokens,
-  loginDeveloper,
+  loginDeveloper, vmanSession,
   registerDeveloper,
   requireAdminToken,
   revokeAccessToken,
@@ -105,8 +105,13 @@ export function createVxCloudApp(config, options = {}) {
       }
 
       // 5. Developer Console API
+      if(ctx.method==='POST'&&ctx.path==='/api/console/vman'){
+        const session=await vmanSession(ctx,ctx.runtime.db,config,parseJsonBody(ctx,4096))
+        return ctx.json({...session,requestId},200)
+      }
       if (ctx.method === 'POST' && ctx.path === '/api/console/register') {
         const body = parseJsonBody(ctx, 16384);
+        if (body?.accepted !== true) return ctx.json({error:{code:'CONSENT_REQUIRED'},requestId},400);
         const session = await registerDeveloper(ctx.runtime.db, body, config);
         return ctx.json({...session, requestId}, 201);
       }

@@ -297,18 +297,22 @@ async function runTests() {
     }));
     assert.equal(inv.status, 201);
 
+    const refused = await app(makeCtx(db, 'POST', '/api/console/register', {
+      body: {email:'alice@example.com',password:'password123',inviteCode:'BETA-2026'},
+    }));
+    assert.equal(refused.status,400);
     const aliceReg = await app(makeCtx(db, 'POST', '/api/console/register', {
-      body: {email: 'alice@example.com', password: 'password123', inviteCode: 'BETA-2026'},
+      body: {email: 'alice@example.com', password: 'password123', accepted: true, inviteCode: 'BETA-2026'},
     }));
     assert.equal(aliceReg.status, 201);
     const bobReg = await app(makeCtx(db, 'POST', '/api/console/register', {
-      body: {email: 'bob@example.com', password: 'password123', inviteCode: 'BETA-2026'},
+      body: {email: 'bob@example.com', password: 'password123', accepted: true, inviteCode: 'BETA-2026'},
     }));
     assert.equal(bobReg.status, 201);
 
     // 3rd registration must fail (invite exhausted)
     const carolReg = await app(makeCtx(db, 'POST', '/api/console/register', {
-      body: {email: 'carol@example.com', password: 'password123', inviteCode: 'BETA-2026'},
+      body: {email: 'carol@example.com', password: 'password123', accepted: true, inviteCode: 'BETA-2026'},
     }));
     assert.equal(carolReg.status, 403);
 

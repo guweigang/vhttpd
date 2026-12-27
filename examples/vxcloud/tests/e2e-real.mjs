@@ -193,9 +193,9 @@ async function main() {
   const inv = await httpJson('/api/admin/invites', {method: 'POST', token: ADMIN_TOKEN, body: {code: 'E2E-REAL', maxUses: 2}});
   assert.equal(inv.status, 201);
 
-  const alice = await httpJson('/api/console/register', {method: 'POST', body: {email: 'alice@vman.pub', password: 'password123', inviteCode: 'E2E-REAL'}});
+  const alice = await httpJson('/api/console/register', {method: 'POST', body: {email: 'alice@vman.pub', password: 'password123', accepted: true, inviteCode: 'E2E-REAL'}});
   assert.equal(alice.status, 201);
-  const bob = await httpJson('/api/console/register', {method: 'POST', body: {email: 'bob@vman.pub', password: 'password123', inviteCode: 'E2E-REAL'}});
+  const bob = await httpJson('/api/console/register', {method: 'POST', body: {email: 'bob@vman.pub', password: 'password123', accepted: true, inviteCode: 'E2E-REAL'}});
   assert.equal(bob.status, 201);
 
   const alicePrj = await httpJson('/api/console/projects', {method: 'POST', token: alice.body.token, body: {name: 'AliceShop'}});
