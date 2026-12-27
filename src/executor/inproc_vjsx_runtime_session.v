@@ -27,10 +27,12 @@ fn InProcVjsxRuntimeSessionFactory.new_compiler(config VjsxRuntimeFacadeConfig) 
 fn InProcVjsxRuntimeSessionFactory.new(config VjsxRuntimeFacadeConfig) !&vjsx.RuntimeSession {
 	app_config.validate_vjsx_limits(config.execution_timeout_ms, config.promise_timeout_ms, config.memory_limit_mb)!
 	asset_root := VjsxHostLoader.asset_root()
+	transport := fetch_transport()!
 	session_value := match config.runtime_profile {
 		'', 'script' {
 			runtimejs.new_script_runtime_session(vjsx.ContextConfig{}, vjsx.ScriptRuntimeConfig{
 				fs_roots:     config.fs_roots()
+				fetch_config: transport
 				process_args: [config.app_entry]
 				asset_root:   asset_root
 			})
@@ -38,6 +40,7 @@ fn InProcVjsxRuntimeSessionFactory.new(config VjsxRuntimeFacadeConfig) !&vjsx.Ru
 		'node' {
 			runtimejs.new_node_runtime_session(vjsx.ContextConfig{}, vjsx.NodeRuntimeConfig{
 				fs_roots:     config.fs_roots()
+				fetch_config: transport
 				process_args: [config.app_entry]
 				asset_root:   asset_root
 			})
