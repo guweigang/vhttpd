@@ -28,6 +28,7 @@ pub mut:
 	trace_id        string
 	carrier_mu      sync.Mutex
 	carrier_binding ?&relay.CarrierBinding
+	auth_identity   RelayAuthIdentity
 	resource_close_fn ?fn (string)
 }
 
@@ -61,9 +62,70 @@ fn relay_websocket_message_cb(mut ws_client websocket.Client, msg &websocket.Mes
 	// Probe uses ping, never hello: older servers ignore it without binding a carrier.
 	if probe := relay.decode_frame(payload) {
 		if probe.kind == .ping && probe.metadata['purpose'] == 'connection-test-v1' {
-			ack := relay.connection_probe_ack(probe, state.descriptor) or { relay.WireFrame{ kind: .error, id: 'probe-rejected', trace_id: probe.trace_id, channel_id: 'probe', body: 'connection_test_rejected' } }
+			mut ack := relay.WireFrame{}
+			if state.descriptor.auth_adapter != '' {
+				mut host := state.dispatch_host
+				if probe.metadata['relay_id'] == state.descriptor.id {
+					if identity := host.authenticate_relay_session(state.descriptor, state.conn_id, probe, state.headers, state.remote_addr, state.path) {
+						ack = relay.WireFrame{
+							version:  relay.wire_version
+							kind:     .pong
+							id:       'relay-ack:' + (probe.metadata['node_id'] or { state.conn_id })
+							trace_id: probe.trace_id
+							metadata: {
+								'purpose':      'connection-test-v1'
+								'relay_id':     state.descriptor.id
+								'node_id':      probe.metadata['node_id'] or { state.conn_id }
+								'principal_id': identity.principal_id
+							}
+						}
+					} else {
+						ack = relay.WireFrame{ kind: .error, id: 'probe-rejected', trace_id: probe.trace_id, channel_id: 'probe', body: 'connection_test_rejected' }
+					}
+				} else {
+					ack = relay.WireFrame{ kind: .error, id: 'probe-rejected', trace_id: probe.trace_id, channel_id: 'probe', body: 'connection_test_rejected' }
+				}
+			} else {
+				ack = relay.connection_probe_ack(probe, state.descriptor) or { relay.WireFrame{ kind: .error, id: 'probe-rejected', trace_id: probe.trace_id, channel_id: 'probe', body: 'connection_test_rejected' } }
+			}
 			state.websocket_rt.send_to(state.conn_id, relay.encode_frame(ack)!, 'text')
 			return
+		}
+		if probe.kind == .hello && state.descriptor.auth_adapter != '' {
+			relay_id := probe.metadata['relay_id'] or { '' }
+			if relay_id != state.descriptor.id {
+				mismatch := relay.InboundOutcome{
+					action:     .rejected
+					relay_id:   relay_id
+					carrier_id: state.conn_id
+					trace_id:   probe.trace_id
+					frame_id:   probe.id
+					error:      'relay_websocket_relay_mismatch:${relay_id}:${state.descriptor.id}'
+				}
+				send_relay_rejection(state, mismatch)
+				state.lifecycle.begin_worker_close()
+				ws_client.close(1008, mismatch.error)!
+				return
+			}
+			mut host := state.dispatch_host
+			identity := host.authenticate_relay_session(state.descriptor, state.conn_id, probe, state.headers, state.remote_addr, state.path) or {
+				rejected := relay.InboundOutcome{
+					action:     .rejected
+					relay_id:   state.descriptor.id
+					carrier_id: state.conn_id
+					trace_id:   probe.trace_id
+					frame_id:   probe.id
+					error:      err.msg()
+				}
+				state.emit_fn('relay.inbound', relay_websocket_event_fields(relay.inbound_event_fields(rejected), state))
+				send_relay_rejection(state, rejected)
+				state.lifecycle.begin_worker_close()
+				ws_client.close(1008, rejected.error)!
+				return
+			}
+			state.carrier_mu.@lock()
+			state.auth_identity = identity
+			state.carrier_mu.unlock()
 		}
 	}
 	outcome := relay_websocket_receive(mut state, opcode, payload)
@@ -72,6 +134,33 @@ fn relay_websocket_message_cb(mut ws_client websocket.Client, msg &websocket.Mes
 		state))
 	if outcome.action == .forwarded {
 		if relay_frame_should_dispatch_pipeline(outcome.frame) {
+			if state.descriptor.auth_adapter != '' {
+				state.carrier_mu.@lock()
+				auth := state.auth_identity
+				state.carrier_mu.unlock()
+				if !auth.authenticated {
+					rejected := relay.InboundOutcome{
+						action:     .rejected
+						relay_id:   state.descriptor.id
+						carrier_id: state.conn_id
+						trace_id:   outcome.trace_id
+						frame_id:   outcome.frame_id
+						error:      'unauthorized'
+					}
+					send_relay_rejection(state, rejected)
+					state.lifecycle.begin_worker_close()
+					ws_client.close(1008, 'unauthorized')!
+					return
+				}
+				stamped := relay_stamp_authenticated_frame(outcome.frame, state.conn_id, auth)
+				mut host := state.dispatch_host
+				for dispatch_outcome in host.dispatch_and_send_relay_ingress_owned(state.descriptor.id,
+					state.conn_id, stamped, time.now().unix_milli(), outcome.forwarding.lease) {
+					state.emit_fn('relay.pipeline.dispatch', relay_websocket_event_fields(relay_pipeline_dispatch_event_fields(dispatch_outcome),
+						state))
+				}
+				return
+			}
 			mut host := state.dispatch_host
 			for dispatch_outcome in host.dispatch_and_send_relay_ingress_owned(state.descriptor.id,
 				state.conn_id, outcome.frame, time.now().unix_milli(), outcome.forwarding.lease) {
@@ -103,6 +192,26 @@ fn relay_websocket_message_cb(mut ws_client websocket.Client, msg &websocket.Mes
 		} else {
 			'relay frame rejected'
 		})!
+	}
+}
+
+fn relay_stamp_authenticated_frame(frame relay.WireFrame, carrier_id string, auth RelayAuthIdentity) relay.WireFrame {
+	mut metadata := map[string]string{}
+	for key, value in frame.metadata {
+		if key.starts_with('auth_') {
+			continue
+		}
+		metadata[key] = value
+	}
+	metadata['auth_principal_id'] = auth.principal_id
+	metadata['auth_scopes'] = auth.scopes
+	metadata['auth_carrier_id'] = carrier_id
+	for key, value in auth.metadata {
+		metadata['auth_meta_${key}'] = value
+	}
+	return relay.WireFrame{
+		...frame
+		metadata: metadata
 	}
 }
 
@@ -138,7 +247,8 @@ fn relay_websocket_receive(mut state RelayWebSocketBridgeState, opcode string, p
 	if !state.lifecycle.can_process_messages() {
 		return relay.InboundOutcome{ action: .ignored, carrier_id: state.conn_id }
 	}
-	outcome := ws.receive_relay_websocket_payload_for(mut state.relay_runtime, state.conn_id, opcode, payload, state.descriptor.channel_buffer, state.descriptor.id)
+	pre_auth := state.descriptor.auth_adapter != '' && state.auth_identity.authenticated
+	outcome := ws.receive_relay_websocket_payload_with_auth(mut state.relay_runtime, state.conn_id, opcode, payload, state.descriptor.channel_buffer, state.descriptor.id, pre_auth)
 	if binding := outcome.carrier_binding { state.carrier_binding = binding }
 	return outcome
 }
@@ -156,7 +266,16 @@ fn send_relay_registration_ack(state &RelayWebSocketBridgeState, outcome relay.I
 	if isnil(state) {
 		return
 	}
-	raw := relay.encode_frame(relay.registration_ack_frame(outcome.registration)) or { return }
+	mut ack := relay.registration_ack_frame(outcome.registration)
+	if state.auth_identity.authenticated && state.auth_identity.principal_id != '' {
+		mut meta := ack.metadata.clone()
+		meta['principal_id'] = state.auth_identity.principal_id
+		if state.auth_identity.scopes != '' {
+			meta['scopes'] = state.auth_identity.scopes
+		}
+		ack = relay.WireFrame{ ...ack, metadata: meta }
+	}
+	raw := relay.encode_frame(ack) or { return }
 	state.websocket_rt.send_to(state.conn_id, raw, 'text')
 }
 

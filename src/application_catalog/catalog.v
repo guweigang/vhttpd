@@ -6,6 +6,7 @@ import app_bundle
 pub struct Application {
 pub mut:
 	builtin_entry string
+ gateway app_bundle.GatewayView @[omitempty]
 	identity       app_bundle.ApplicationIdentity
 	identity_error string
 	id             string
@@ -264,6 +265,20 @@ fn (builder Builder) finish() Snapshot {
 }
 
 fn (builder Builder) app_id_from_listener(id string) string {
+	// A gateway owns the shared socket even when a tenant's longer path
+	// sorts ahead of the gateway's welcome page.
+	for pipeline in builder.plan.pipelines {
+		if pipeline.ingress.domain != .listener || pipeline.ingress.id != id
+			|| pipeline.id != id + '.unmatched' || !pipeline.group.starts_with('site:builtin:') {
+			continue
+		}
+		name := pipeline.group.all_after('site:builtin:')
+		if id != name && id != name + '_http' { continue }
+		engine := builder.plan.engines[name] or { continue }
+		if engine.kind == 'vjsx' && engine.options.strings['entry'] == 'builtin:acme' {
+			return 'builtin:' + name
+		}
+	}
 	for pipeline in builder.plan.pipelines {
 		if pipeline.ingress.domain == .listener && pipeline.ingress.id == id {
 			return builder.app_id_from_pipeline(pipeline)

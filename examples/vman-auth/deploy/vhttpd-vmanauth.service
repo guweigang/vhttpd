@@ -1,0 +1,22 @@
+[Unit]
+Description=Workbench VMan Auth
+After=network.target
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/.local/share/vhttpd-workbench/instances/vmanauth
+Environment=GC_MARKERS=1
+Environment=VHTTPD_WORKSPACE_DIR=/home/ubuntu/.local/share/vhttpd-workbench/instances/vmanauth/.runtime/keys
+Environment=VMAN_PENDING=/home/ubuntu/.local/share/vhttpd-workbench/instances/vmanauth/.runtime/pending
+EnvironmentFile=/home/ubuntu/.local/share/vhttpd-workbench/instances/vmanauth/.runtime/credentials
+EnvironmentFile=-/home/ubuntu/.local/share/vhttpd-workbench/instances/vmanauth/.runtime/providers.env
+Environment=LD_LIBRARY_PATH=/home/ubuntu/.local/share/vhttpd-workbench/runtimes/vman-auth-010/runtime/libs
+ExecStart=/home/ubuntu/.local/share/vhttpd-workbench/runtimes/vman-auth-010/vhttpd --config /home/ubuntu/.local/share/vhttpd-workbench/instances/vmanauth/vhttpd.toml
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/ubuntu/.local/share/vhttpd-workbench/instances/vmanauth
+[Install]
+WantedBy=multi-user.target

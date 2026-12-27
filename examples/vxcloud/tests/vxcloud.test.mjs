@@ -1,0 +1,500 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createVxCloudApp} from '../app.mts';
+import {readPlatformConfig} from '../lib/config.mjs';
+import {decryptSecret, encryptSecret} from '../lib/crypto.mjs';
+
+// Minimal in-memory PostgreSQL adapter for unit/integration verification without external PG server.
+function createMockPgDb() {
+  const tables = {
+    wcp_invite_codes: new Map(),
+    wcp_users: new Map(),
+    wcp_console_sessions: new Map(),
+    wcp_access_tokens: new Map(),
+    wcp_projects: new Map(),
+    wcp_envs: new Map(),
+    wcp_env_vars: new Map(),
+    wcp_releases: new Map(),
+    wcp_function_logs: [],
+    wcf_users: new Map(),
+    wcf_sessions: new Map(),
+    wcf_documents: new Map(),
+    wcf_files: new Map(),
+  };
+
+  async function run(sql, params = []) {
+    const q = sql.replace(/\s+/g, ' ').trim();
+    if (q.startsWith('SET TRANSACTION ISOLATION')) return {rows: [], affectedRows: 0};
+
+    if (q.startsWith('INSERT INTO wcp_invite_codes')) {
+      tables.wcp_invite_codes.set(params[0], {
+        code: params[0], max_uses: Number(params[1]), used_count: 0,
+        note: params[2], expires_ms: Number(params[3]), created_ms: Number(params[4]),
+      });
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.startsWith('SELECT code, max_uses, used_count, expires_ms FROM wcp_invite_codes')) {
+      const r = tables.wcp_invite_codes.get(params[0]);
+      return {rows: r ? [r] : []};
+    }
+    if (q.startsWith('UPDATE wcp_invite_codes SET used_count = used_count + 1')) {
+      const r = tables.wcp_invite_codes.get(params[0]);
+      if (r) r.used_count += 1;
+      return {rows: [], affectedRows: r ? 1 : 0};
+    }
+    if (q.startsWith('SELECT user_id FROM wcp_users WHERE email = $1')) {
+      const found = Array.from(tables.wcp_users.values()).filter(u => u.email === params[0]);
+      return {rows: found};
+    }
+    if (q.startsWith('SELECT user_id, email, display_name, password_salt, password_hash, role, status FROM wcp_users WHERE email = $1')) {
+      const found = Array.from(tables.wcp_users.values()).filter(u => u.email === params[0]);
+      return {rows: found};
+    }
+    if (q.startsWith('SELECT user_id, email, display_name FROM wcp_users WHERE user_id = $1')) {
+      const u = tables.wcp_users.get(params[0]);
+      return {rows: u ? [u] : []};
+    }
+    if (q.startsWith('INSERT INTO wcp_users')) {
+      tables.wcp_users.set(params[0], {
+        user_id: params[0], email: params[1], display_name: params[2],
+        password_salt: params[3], password_hash: params[4], role: params[5],
+        invite_code: params[6], status: params[7], created_ms: Number(params[8]),
+      });
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.startsWith('INSERT INTO wcp_console_sessions')) {
+      tables.wcp_console_sessions.set(params[0], {
+        token_hash: params[0], user_id: params[1], expires_ms: Number(params[2]), created_ms: Number(params[3]),
+      });
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.includes('FROM wcp_console_sessions s JOIN wcp_users u')) {
+      const s = tables.wcp_console_sessions.get(params[0]);
+      if (!s || s.expires_ms <= Number(params[1])) return {rows: []};
+      const u = tables.wcp_users.get(s.user_id);
+      return {rows: u ? [u] : []};
+    }
+    if (q.startsWith('INSERT INTO wcp_access_tokens')) {
+      tables.wcp_access_tokens.set(params[0], {
+        token_id: params[0], token_hash: params[1], user_id: params[2],
+        name: params[3], scopes: params[4], expires_ms: Number(params[5]),
+        revoked_ms: 0, last_used_ms: 0, created_ms: Number(params[6]),
+      });
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.startsWith('SELECT token_id, name, scopes')) {
+      const rows = Array.from(tables.wcp_access_tokens.values()).filter(t => t.user_id === params[0]);
+      return {rows};
+    }
+    if (q.startsWith('UPDATE wcp_access_tokens SET revoked_ms')) {
+      const t = tables.wcp_access_tokens.get(params[1]);
+      if (t && t.user_id === params[2] && t.revoked_ms === 0) { t.revoked_ms = Number(params[0]); return {rows: [], affectedRows: 1}; }
+      return {rows: [], affectedRows: 0};
+    }
+    if (q.startsWith('UPDATE wcp_access_tokens SET last_used_ms')) {
+      const t = tables.wcp_access_tokens.get(params[1]);
+      if (t) t.last_used_ms = Number(params[0]);
+      return {rows: [], affectedRows: t ? 1 : 0};
+    }
+    if (q.includes('FROM wcp_access_tokens t JOIN wcp_users u')) {
+      const t = Array.from(tables.wcp_access_tokens.values()).find(x => x.token_hash === params[0]);
+      if (!t) return {rows: []};
+      const u = tables.wcp_users.get(t.user_id);
+      return {rows: u ? [{...t, email: u.email, display_name: u.display_name, status: u.status}] : []};
+    }
+    if (q.startsWith('INSERT INTO wcp_projects')) {
+      tables.wcp_projects.set(params[0], {
+        project_id: params[0], owner_user_id: params[1], name: params[2], description: params[3], created_ms: Number(params[4]),
+      });
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.startsWith('SELECT project_id, name, description, created_ms FROM wcp_projects')) {
+      return {rows: Array.from(tables.wcp_projects.values()).filter(p => p.owner_user_id === params[0])};
+    }
+    if (q.startsWith('SELECT project_id, name FROM wcp_projects WHERE project_id = $1 AND owner_user_id = $2')) {
+      const p = tables.wcp_projects.get(params[0]);
+      return {rows: p && p.owner_user_id === params[1] ? [p] : []};
+    }
+    if (q.startsWith('INSERT INTO wcp_envs')) {
+      for (const e of tables.wcp_envs.values()) {
+        if (e.project_id === params[1] && e.name === params[2]) throw new Error('duplicate key value violates unique constraint');
+      }
+      tables.wcp_envs.set(params[0], {
+        env_id: params[0], project_id: params[1], name: params[2], wx_app_id: params[3],
+        wx_app_secret_enc: params[4], active_release_id: '', status: 'active', config_json: '{}',
+        created_ms: Number(params[5]), updated_ms: Number(params[6]),
+      });
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.includes('FROM wcp_envs e JOIN wcp_projects p ON p.project_id = e.project_id WHERE p.owner_user_id = $1')) {
+      const rows = [];
+      for (const e of tables.wcp_envs.values()) {
+        const p = tables.wcp_projects.get(e.project_id);
+        if (p && p.owner_user_id === params[0]) rows.push({...e, project_name: p.name, env_name: e.name});
+      }
+      return {rows};
+    }
+    if (q.includes('FROM wcp_envs e JOIN wcp_projects p ON p.project_id = e.project_id WHERE e.env_id = $1 AND p.owner_user_id = $2')) {
+      const e = tables.wcp_envs.get(params[0]);
+      const p = e && tables.wcp_projects.get(e.project_id);
+      if (e && p && p.owner_user_id === params[1]) return {rows: [{...e, project_name: p.name, owner_user_id: p.owner_user_id, env_name: e.name}]};
+      return {rows: []};
+    }
+    if (q.includes('FROM wcp_envs e WHERE e.env_id = $1')) {
+      const e = tables.wcp_envs.get(params[0]);
+      return {rows: e ? [{...e, env_name: e.name}] : []};
+    }
+    if (q.startsWith('UPDATE wcp_envs SET wx_app_id')) {
+      const e = tables.wcp_envs.get(params[3]);
+      if (e) { e.wx_app_id = params[0]; e.wx_app_secret_enc = params[1]; e.updated_ms = Number(params[2]); }
+      return {rows: [], affectedRows: e ? 1 : 0};
+    }
+    if (q.startsWith('UPDATE wcp_envs SET active_release_id')) {
+      const e = tables.wcp_envs.get(params[2]);
+      if (e) { e.active_release_id = params[0]; e.updated_ms = Number(params[1]); }
+      return {rows: [], affectedRows: e ? 1 : 0};
+    }
+    if (q.startsWith('UPDATE wcp_envs SET updated_ms')) {
+      const e = tables.wcp_envs.get(params[1]);
+      if (e) { e.updated_ms = Number(params[0]); }
+      return {rows: [], affectedRows: e ? 1 : 0};
+    }
+    if (q.startsWith('SELECT var_key, value_enc, is_secret, updated_ms FROM wcp_env_vars')) {
+      return {rows: Array.from(tables.wcp_env_vars.values()).filter(v => v.env_id === params[0])};
+    }
+    if (q.startsWith('SELECT var_key, value_enc FROM wcp_env_vars')) {
+      return {rows: Array.from(tables.wcp_env_vars.values()).filter(v => v.env_id === params[0])};
+    }
+    if (q.startsWith('INSERT INTO wcp_env_vars')) {
+      tables.wcp_env_vars.set(`${params[0]}:${params[1]}`, {
+        env_id: params[0], var_key: params[1], value_enc: params[2], is_secret: params[3] === 'true', updated_ms: Number(params[4]),
+      });
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.startsWith('DELETE FROM wcp_env_vars')) {
+      tables.wcp_env_vars.delete(`${params[0]}:${params[1]}`);
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.startsWith('INSERT INTO wcp_releases')) {
+      tables.wcp_releases.set(params[0], {
+        release_id: params[0], env_id: params[1], artifact_sha256: params[2],
+        manifest_json: params[3], note: params[4], status: 'ready', deployed_by: params[5], created_ms: Number(params[6]),
+      });
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.startsWith('SELECT manifest_json FROM wcp_releases')) {
+      const r = tables.wcp_releases.get(params[0]);
+      return {rows: r && r.env_id === params[1] ? [r] : []};
+    }
+    if (q.startsWith('SELECT release_id FROM wcp_releases')) {
+      const r = tables.wcp_releases.get(params[0]);
+      return {rows: r && r.env_id === params[1] ? [r] : []};
+    }
+    if (q.startsWith('SELECT release_id, artifact_sha256')) {
+      const rows = Array.from(tables.wcp_releases.values())
+        .filter(r => r.env_id === params[0])
+        .sort((a, b) => b.created_ms - a.created_ms)
+        .slice(0, Number(params[1]));
+      return {rows};
+    }
+    if (q.startsWith('INSERT INTO wcp_function_logs')) {
+      tables.wcp_function_logs.unshift({
+        log_id: params[0], env_id: params[1], function_name: params[2], request_id: params[3],
+        open_id: params[4], status: Number(params[5]), duration_ms: Number(params[6]),
+        error_code: params[7], message: params[8], created_ms: Number(params[9]),
+      });
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.startsWith('SELECT log_id, env_id, function_name')) {
+      const rows = tables.wcp_function_logs.filter(l => l.env_id === params[0]);
+      return {rows};
+    }
+    if (q.startsWith('INSERT INTO wcf_users')) {
+      if (!tables.wcf_users.has(params[0])) {
+        tables.wcf_users.set(params[0], {user_id: params[0], app_id: params[1], open_id: params[2], union_id: params[3], display_name: params[4]});
+      }
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.startsWith('INSERT INTO wcf_sessions')) {
+      tables.wcf_sessions.set(params[0], {
+        token_hash: params[0], app_id: params[1], user_id: params[2], open_id: params[3], union_id: params[4], expires_ms: Number(params[5]),
+      });
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.startsWith('SELECT user_id, open_id, union_id FROM wcf_sessions')) {
+      const s = tables.wcf_sessions.get(params[0]);
+      if (s && s.app_id === params[1] && s.expires_ms > Number(params[2])) return {rows: [s]};
+      return {rows: []};
+    }
+    if (q.startsWith('INSERT INTO wcf_documents')) {
+      const key = `${params[0]}:${params[1]}:${params[2]}:${params[3]}`;
+      tables.wcf_documents.set(key, {app_id: params[0], env_id: params[1], collection_name: params[2], doc_id: params[3], body: params[4]});
+      return {rows: [], affectedRows: 1};
+    }
+    if (q.startsWith('SELECT body::text AS document FROM wcf_documents')) {
+      const rows = [];
+      for (const doc of tables.wcf_documents.values()) {
+        if (doc.app_id === params[0] && doc.env_id === params[1] && doc.collection_name === params[2]) {
+          if (q.includes('doc_id = $4') && doc.doc_id !== params[3]) continue;
+          rows.push({document: doc.body});
+        }
+      }
+      return {rows};
+    }
+    throw new Error('Unhandled SQL in mock PG: ' + q);
+  }
+
+  const db = {
+    query: (sql, params) => run(sql, params),
+    execute: (sql, params) => run(sql, params),
+    transaction: async fn => fn(db),
+  };
+  return db;
+}
+
+function makeCtx(db, method, reqPath, {body, headers = {}, moduleRoot = '.'} = {}) {
+  const resHeaders = {};
+  return {
+    method,
+    path: reqPath,
+    headers,
+    query: {},
+    bodyText: () => (body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body)),
+    header: (k, v) => { resHeaders[k.toLowerCase()] = v; },
+    json: (obj, status = 200) => ({status, headers: resHeaders, body: obj}),
+    text: (txt, status = 200) => ({status, headers: resHeaders, body: txt}),
+    runtime: {db, requestId: 'req-test', laneId: 'lane-0', moduleRoot},
+  };
+}
+
+async function runTests() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vxcloud-test-'));
+  try {
+    const config = readPlatformConfig({
+      VXCLOUD_MASTER_KEY: 'test-master-key-at-least-32-chars-long',
+      VXCLOUD_DATA_ROOT: tmpDir,
+      VXCLOUD_PUBLIC_BASE_URL: 'https://vxcloud.example.com',
+      VXCLOUD_ADMIN_TOKEN: 'admin-super-secret',
+      VXCLOUD_PASSWORD_ITERATIONS: '1000',
+    });
+
+    // 1. Secret encryption roundtrip & tamper detection
+    const enc = encryptSecret('wx_secret_123', config.masterKey, 'env:e1:wx_secret');
+    assert.equal(decryptSecret(enc, config.masterKey, 'env:e1:wx_secret'), 'wx_secret_123');
+    assert.throws(() => decryptSecret(enc, config.masterKey, 'env:e2:wx_secret'));
+
+    const db = createMockPgDb();
+    const app = createVxCloudApp(config, {
+      exchangeCode: async (code, appId) => ({openid: `openid_${appId}_${code}`, session_key: 'sk', unionid: ''}),
+    });
+
+    // 2. Admin creates invite code, two tenants register
+    const inv = await app(makeCtx(db, 'POST', '/api/admin/invites', {
+      headers: {authorization: 'Bearer admin-super-secret'},
+      body: {code: 'BETA-2026', maxUses: 2},
+    }));
+    assert.equal(inv.status, 201);
+
+    const refused = await app(makeCtx(db, 'POST', '/api/console/register', {
+      body: {email:'alice@example.com',password:'password123',inviteCode:'BETA-2026'},
+    }));
+    assert.equal(refused.status,400);
+    const aliceReg = await app(makeCtx(db, 'POST', '/api/console/register', {
+      body: {email: 'alice@example.com', password: 'password123', accepted: true, inviteCode: 'BETA-2026'},
+    }));
+    assert.equal(aliceReg.status, 201);
+    const bobReg = await app(makeCtx(db, 'POST', '/api/console/register', {
+      body: {email: 'bob@example.com', password: 'password123', accepted: true, inviteCode: 'BETA-2026'},
+    }));
+    assert.equal(bobReg.status, 201);
+
+    // 3rd registration must fail (invite exhausted)
+    const carolReg = await app(makeCtx(db, 'POST', '/api/console/register', {
+      body: {email: 'carol@example.com', password: 'password123', accepted: true, inviteCode: 'BETA-2026'},
+    }));
+    assert.equal(carolReg.status, 403);
+
+    // 3. Alice & Bob create projects, environments, and PAT tokens
+    const alicePrj = await app(makeCtx(db, 'POST', '/api/console/projects', {
+      headers: {authorization: 'Bearer ' + aliceReg.body.token}, body: {name: 'Alice Shop'},
+    }));
+    const aliceEnv = await app(makeCtx(db, 'POST', '/api/console/envs', {
+      headers: {authorization: 'Bearer ' + aliceReg.body.token},
+      body: {projectId: alicePrj.body.project.projectId, name: 'prod', wxAppId: 'wx_alice', wxAppSecret: 'sec_alice'},
+    }));
+    const alicePat = await app(makeCtx(db, 'POST', '/api/console/tokens', {
+      headers: {authorization: 'Bearer ' + aliceReg.body.token}, body: {name: 'alice-mac'},
+    }));
+
+    const bobPrj = await app(makeCtx(db, 'POST', '/api/console/projects', {
+      headers: {authorization: 'Bearer ' + bobReg.body.token}, body: {name: 'Bob App'},
+    }));
+    const bobEnv = await app(makeCtx(db, 'POST', '/api/console/envs', {
+      headers: {authorization: 'Bearer ' + bobReg.body.token},
+      body: {projectId: bobPrj.body.project.projectId, name: 'prod', wxAppId: 'wx_bob', wxAppSecret: 'sec_bob'},
+    }));
+    const bobPat = await app(makeCtx(db, 'POST', '/api/console/tokens', {
+      headers: {authorization: 'Bearer ' + bobReg.body.token}, body: {name: 'bob-mac'},
+    }));
+
+    const aliceEnvId = aliceEnv.body.environment.envId;
+    const bobEnvId = bobEnv.body.environment.envId;
+
+    // 4. Relay dynamic authentication callback
+    const authOk = await app(makeCtx(db, 'POST', '/relay/auth', {
+      headers: {'x-vhttpd-relay-internal': '1'},
+      body: {token: alicePat.body.token},
+    }));
+    assert.equal(authOk.status, 200);
+    assert.equal(authOk.body.ok, true);
+    assert.equal(authOk.body.principal_id, aliceReg.body.user.userId);
+
+    const authBad = await app(makeCtx(db, 'POST', '/relay/auth', {
+      headers: {'x-vhttpd-relay-internal': '1'},
+      body: {token: 'invalid-pat'},
+    }));
+    assert.equal(authBad.status, 401);
+
+    const aliceRelayHeaders = {
+      'x-vhttpd-relay-internal': '1',
+      'x-vhttpd-relay-principal': aliceReg.body.user.userId,
+      'x-vhttpd-relay-scopes': 'envs,deploy,rollback,vars,logs,takeover',
+    };
+    const bobRelayHeaders = {
+      'x-vhttpd-relay-internal': '1',
+      'x-vhttpd-relay-principal': bobReg.body.user.userId,
+      'x-vhttpd-relay-scopes': 'envs,deploy,rollback,vars,logs,takeover',
+    };
+
+    // 5. Workbench capabilities & env discovery
+    const caps = await app(makeCtx(db, 'POST', '/workbench/remote/capabilities', {headers: aliceRelayHeaders}));
+    assert.equal(caps.status, 200);
+    assert.equal(caps.body.mode, 'managed_env');
+    assert.equal(caps.body.deploy_kind, 'directory_bundle');
+
+    const envsResp = await app(makeCtx(db, 'POST', '/workbench/remote/envs.list', {headers: aliceRelayHeaders}));
+    assert.equal(envsResp.body.environments.length, 1);
+    assert.equal(envsResp.body.environments[0].env_id, aliceEnvId);
+
+    // 6. Cross-tenant authorization check: Bob cannot deploy or takeover Alice's env
+    const bobCrossDeploy = await app(makeCtx(db, 'POST', '/workbench/remote/deploy.prepare', {
+      headers: bobRelayHeaders,
+      body: {env_id: aliceEnvId, files: [{path: 'cloudfunctions/ping/index.js', data_base64: Buffer.from('exports.main=()=>1').toString('base64')}]},
+    }));
+    assert.equal(bobCrossDeploy.status, 404);
+
+    const bobCrossTakeover = await app(makeCtx(db, 'POST', '/relay/auth/takeover', {
+      headers: bobRelayHeaders,
+      body: {app_id: aliceEnvId, accounts: ['op1']},
+    }));
+    assert.equal(bobCrossTakeover.status, 403);
+
+    // 7. Alice deploys v1 via Workbench Remote Relay, invokes cloud function, verifies DB isolation & zero-downtime v2 + rollback
+    const fnV1 = `
+const cloud = require('wx-server-sdk');
+cloud.init({env: cloud.DYNAMIC_CURRENT_ENV});
+const db = cloud.database();
+exports.main = async event => {
+  const {APPID, OPENID} = cloud.getWXContext();
+  if (event.save) await db.collection('notes').add({data: {text: event.save, owner: OPENID}});
+  const rows = await db.collection('notes').get();
+  return {ver: 'v1', appId: APPID, openId: OPENID, greeting: process.env.GREETING || '', count: rows.data.length};
+};`;
+    const prep1 = await app(makeCtx(db, 'POST', '/workbench/remote/deploy.prepare', {
+      headers: aliceRelayHeaders,
+      body: {env_id: aliceEnvId, files: [{path: 'cloudfunctions/hello/index.js', data_base64: Buffer.from(fnV1).toString('base64')}]},
+    }));
+    assert.equal(prep1.status, 200);
+    assert.deepEqual(prep1.body.functions, ['hello']);
+    assert.equal(prep1.body.files[0].action, 'add');
+
+    const commit1 = await app(makeCtx(db, 'POST', '/workbench/remote/deploy.commit', {
+      headers: aliceRelayHeaders,
+      body: {env_id: aliceEnvId, deployment_id: prep1.body.deployment_id, note: 'v1'},
+    }));
+    assert.equal(commit1.status, 200);
+    const relV1 = commit1.body.release_id;
+
+    // Set tenant env var via Relay
+    const setVar = await app(makeCtx(db, 'POST', '/workbench/remote/vars.upsert', {
+      headers: aliceRelayHeaders,
+      body: {env_id: aliceEnvId, set: [{key: 'GREETING', value: 'hi-vxcloud', is_secret: false}]},
+    }));
+    assert.equal(setVar.status, 200);
+
+    // Mini Program login & invoke v1
+    const mpLogin = await app(makeCtx(db, 'POST', `/v1/${aliceEnvId}/auth/login`, {body: {code: 'c1'}}));
+    assert.equal(mpLogin.status, 200);
+    const call1 = await app(makeCtx(db, 'POST', `/v1/${aliceEnvId}/functions/hello`, {
+      headers: {authorization: 'Bearer ' + mpLogin.body.token},
+      body: {save: 'alice-secret-note'},
+    }));
+    assert.equal(call1.status, 200);
+    assert.equal(call1.body.result.ver, 'v1');
+    assert.equal(call1.body.result.appId, 'wx_alice');
+    assert.equal(call1.body.result.greeting, 'hi-vxcloud');
+    assert.equal(call1.body.result.count, 1);
+
+    // Bob deploys same function name in his own env -> sees 0 notes (tenant DB isolation)
+    const bobPrep = await app(makeCtx(db, 'POST', '/workbench/remote/deploy.prepare', {
+      headers: bobRelayHeaders,
+      body: {env_id: bobEnvId, files: [{path: 'cloudfunctions/hello/index.js', data_base64: Buffer.from(fnV1).toString('base64')}]},
+    }));
+    await app(makeCtx(db, 'POST', '/workbench/remote/deploy.commit', {
+      headers: bobRelayHeaders,
+      body: {env_id: bobEnvId, deployment_id: bobPrep.body.deployment_id},
+    }));
+    const bobMpLogin = await app(makeCtx(db, 'POST', `/v1/${bobEnvId}/auth/login`, {body: {code: 'c1'}}));
+    const bobCall = await app(makeCtx(db, 'POST', `/v1/${bobEnvId}/functions/hello`, {
+      headers: {authorization: 'Bearer ' + bobMpLogin.body.token},
+      body: {},
+    }));
+    assert.equal(bobCall.status, 200);
+    assert.equal(bobCall.body.result.count, 0);
+    assert.equal(bobCall.body.result.greeting, '');
+
+    // Alice deploys v2 (zero-downtime switch) then rolls back to v1
+    const fnV2 = fnV1.replace("'v1'", "'v2'");
+    const prep2 = await app(makeCtx(db, 'POST', '/workbench/remote/deploy.prepare', {
+      headers: aliceRelayHeaders,
+      body: {env_id: aliceEnvId, files: [{path: 'cloudfunctions/hello/index.js', data_base64: Buffer.from(fnV2).toString('base64')}]},
+    }));
+    assert.equal(prep2.body.files[0].action, 'replace');
+    await app(makeCtx(db, 'POST', '/workbench/remote/deploy.commit', {
+      headers: aliceRelayHeaders,
+      body: {env_id: aliceEnvId, deployment_id: prep2.body.deployment_id, note: 'v2'},
+    }));
+    const call2 = await app(makeCtx(db, 'POST', `/v1/${aliceEnvId}/functions/hello`, {
+      headers: {authorization: 'Bearer ' + mpLogin.body.token},
+      body: {},
+    }));
+    assert.equal(call2.body.result.ver, 'v2');
+
+    const rb = await app(makeCtx(db, 'POST', '/workbench/remote/deploy.rollback', {
+      headers: aliceRelayHeaders,
+      body: {env_id: aliceEnvId, release_id: relV1},
+    }));
+    assert.equal(rb.status, 200);
+    const call3 = await app(makeCtx(db, 'POST', `/v1/${aliceEnvId}/functions/hello`, {
+      headers: {authorization: 'Bearer ' + mpLogin.body.token},
+      body: {},
+    }));
+    assert.equal(call3.body.result.ver, 'v1');
+
+    // Function logs recorded and queryable via Relay
+    const logs = await app(makeCtx(db, 'POST', '/workbench/remote/logs.query', {
+      headers: aliceRelayHeaders,
+      body: {env_id: aliceEnvId},
+    }));
+    assert.equal(logs.status, 200);
+    assert.ok(logs.body.logs.length >= 3);
+
+    console.log('vxcloud tests passed');
+  } finally {
+    fs.rmSync(tmpDir, {recursive: true, force: true});
+  }
+}
+
+await runTests();

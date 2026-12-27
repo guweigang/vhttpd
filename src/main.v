@@ -31,6 +31,7 @@ pub struct App {
 	veb.StaticHandler
 	DataPlaneRuntime
 pub mut:
+	managed_limits ManagedRequestLimits
 	proxy_buffers &executor.ProxyBufferBudget = executor.new_proxy_buffer_budget()
 	control_plane ControlPlaneRuntime
 	lifecycle     ProcessLifecycle

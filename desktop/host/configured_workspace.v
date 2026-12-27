@@ -29,7 +29,12 @@ fn configured_workspace(path string) RuntimeWorkspace {
 			}
 			identity = found
 		}
+		mut gateway := app_bundle.GatewayView{}
+		if identity_error == '' && app.builtin_entry == 'builtin:acme' && identity.installation_id != '' {
+			gateway = app_bundle.gateway_snapshot(path,identity) or {app_bundle.GatewayView{name:app.label}}
+		}
 		groups << RuntimeApplication{
+			gateway: gateway
 			builtin_entry: app.builtin_entry
 			id:             app.id
 			label:          app.label

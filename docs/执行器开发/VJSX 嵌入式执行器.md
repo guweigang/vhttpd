@@ -238,13 +238,184 @@ Timeout --> |否| Sleep["sleep 固定周期"] --> TryPick
 - [inproc_vjsx_lane_pool.v:5-144](file://src/executor/inproc_vjsx_lane_pool.v#L5-L144)
 
 ### 宿主 API 与 JS Facade
-- globalThis.vhttpdHost：统一宿主能力入口，包括 emit/snapshot/sessionStore/config/readTextFile/findCodexSessionPath/httpFetch/bridgeDispatch/websocketDispatch
+- globalThis.vhttpdHost：统一宿主能力入口，包括 emit/snapshot/sessionStore/config/readTextFile/findCodexSessionPath/httpFetch/mail/bridgeDispatch/websocketDispatch
 - ctx.runtime：只读执行元数据与方法（now/log/warn/error/emit/snapshot/readTextFile/findCodexSessionPath/httpFetch/bridgeDispatch/websocketDispatch）
 - 入口解析顺序：export default > export const handle > globalThis.__vhttpd_handle
 
 章节来源
 - [VJSX_FACADE_REFERENCE.md:1-280](file://docs/VJSX_FACADE_REFERENCE.md#L1-L280)
 - [inproc_vjsx_host_api.v:18-58](file://src/executor/inproc_vjsx_host_api.v#L18-L58)
+
+### MCP 工具和 PollyDB
+
+v2 配置中使用 `kind = "mcp"` 的 adapter，将 `/mcp` 路由到 VJSX engine。
+仅配置 MCP 的监听器也会加载该 engine 声明的 DB 资源。混用 HTTP 路由时，MCP 使用该监听器的主执行器，建议把两种入口放在同一模块中。
+
+```toml
+[resources.db.tasks]
+kind = "pgsql"
+host = "127.0.0.1"
+port = 15432
+username = "agentmail"
+database = "agentmail"
+pool_size = 2
+options = {socket = "./db.sock", pool_name = "tasks"}
+
+[engines.tasks]
+kind = "vjsx"
+entry = "./app.mts"
+runtime_profile = "node"
+thread_count = 1
+resources = ["resource:db/tasks"]
+
+[adapters.tasks]
+kind = "mcp"
+engine = "engine:tasks"
+
+[[pipelines]]
+id = "tasks"
+ingress = "listener:web"
+match.paths = ["/mcp"]
+egress = "adapter:tasks"
+```
+
+需要单独声明 HTTP listener `web`。用 `make build WITH_DB=1` 构建，启动 pollyd 并为 libpq 配置私有 PGPASSFILE。PollyDB 通过 PostgreSQL 协议接入现有连接池。工具可直接使用 `ctx.runtime.db.query`、`execute` 和 `transaction`。传入字符串参数数组，使用 `$1` 等占位符。事务回调里的所有操作都使用同一个 tx，外部投递应在提交之后执行。
+
+```js
+export function mcp(ctx) {
+  return {
+    serverInfo: {name: "tasks", version: "1.0.0"},
+    tools: {
+      task_get: {
+        description: "按 ID 读取任务",
+        inputSchema: {
+          type: "object", required: ["id"],
+          properties: {id: {type: "string"}}
+        },
+        async call(args, ctx) {
+          if (typeof args.id !== "string") throw Error("Invalid id")
+          return (await ctx.runtime.db.query("SELECT id,state FROM tasks WHERE id=$1", [args.id])).rows
+        }
+      }
+    }
+  }
+}
+```
+
+原生入口负责会话和 JSON-RPC。VJSX 支持 initialize、通知确认、ping、tools/list 和 tools/call。
+工具回调自行校验参数，返回可序列化的值，异常默认只传递通用错误。可用异常的 publicMessage 显式提供适合公开的说明。
+普通 HTTP 请求不能通过请求头进入 MCP 分派。启用邮件时还需设置 enable_network 和邮箱应用变量。
+
+在 app.json 的 variables 中声明 `"mcp_bearer_sha256": {"required":true, "secret":true}`，并通过应用变量设置高熵 Token 的 SHA-256 小写十六进制摘要，即可要求 GET、POST 和 DELETE 都携带 Bearer Token。轮换摘要后新请求立即使用新值。
+
+需要独立客户端凭据的应用可声明 `"mcp_managed_access":{"default":"true"}`。声明存在即启用，优先于共享摘要。未声明任一模式时由应用自行控制访问。
+
+- 在受信任的本机管理路由中调用 `JSON.parse(vhttpdHost.managedAccess(op, ctx.header("authorization") || "", JSON.stringify(fields)))`。fields 是字符串到字符串的映射。应用负责限制来源、校验邮箱和服务器参数，避免将管理操作暴露为 MCP 工具。
+- status 返回初始化状态。首次 claim 接受 Bearer 加 32 字节随机密钥的十六进制编码，原子绑定管理员。view 返回 owner、principal、settings、configured 和脱敏的客户端列表。按请求读取 principal，在业务查询中限定资源归属。
+- 管理员可用 issue 传 name，用 rotate 或 revoke 传 id。签发和轮换只返回一次明文 token。会话绑定凭据，每次请求重新鉴权，托管模式禁用 GET 事件流。
+- settings 可以单独提交 contacts JSON 字符串，或提交整组 mail_address、mail_password 和 mail_{smtp,imap}_{host,port,tls}。更改连接时必须重输密码。此模式下 Mail Host 从当前安装实例读取配置。密码保存在权限为 0600 的本机状态文件内，未加密，view 不返回密码或令牌摘要。
+
+### 按工作区管理访问权限
+
+同时声明 `mcp_managed_access` 与 `managed_workspaces` 可启用托管模式。用 `make build WITH_DB=1 WITH_VAULT=1` 编译，需要 libsodium。每个安装独占一个受保护的 `VHTTPD_WORKSPACE_DIR` 绝对路径。其下的 master.key 保存 32 字节随机密钥的十六进制文本，权限设为 0600。不要将该目录打入组件包。宿主使用 XChaCha20-Poly1305 加密工作区管理状态，并将安装和工作区标识绑定到密文。附件和应用数据库不在加密范围内。
+
+调用 `JSON.parse(vhttpdHost.managedAccess(op, authorization, JSON.stringify(input)))`。status 返回 hosted 标记。宿主以 64 位小写十六进制随机邀请码的前 24 位作为工作区 ID，invites/ID 存放该码的 SHA-256 十六进制摘要。claim 需要 `{invite}` 和浏览器独立生成的 `Bearer ws_<ID>_<64 位随机十六进制串>`。login 用该密钥换取临时 token。view 返回经过认证的 workspace_id 和 principal，logout 撤销当前临时令牌。所有者会话支持 issue、rotate、revoke 和 settings。工作区密钥本身不能访问 MCP。使用方仍需为 HTTP 入口实施来源检查和访问控制，数据库查询只能使用认证结果确定作用域。
+
+托管模式每次调用异步 mail 方法均须将请求的 Authorization 值作为额外的最后一个参数传入，例如 `await vhttpdHost.mail.list({}, ctx.header("authorization"))`。宿主重新校验令牌，按工作区选择凭据及附件目录。不要把令牌放在邮件内容或全局状态中。未声明 managed_workspaces 的应用继续使用原来的参数。
+
+### 工作区配额、审计和订阅
+
+托管应用可以通过应用清单的变量默认值声明策略。宿主忽略用户提交的限额，不读取同名用户设置。
+
+| 声明 | 作用 |
+| --- | --- |
+| managed_request_limit | 开启托管入口保护，限制同一来源每个自然分钟的请求数。非回环地址需使用 TLS。超过限额返回 429 与 Retry-After。 |
+| managed_public_host | 限制 HTTPS Host 和浏览器 Origin。 |
+| managed_sensitive_path、managed_sensitive_limit | 为指定路径设置独立的每分钟上限。 |
+| managed_blob_bytes | 对工作区已有文件和新写入统一计算物理存储。重复内容只计一次。 |
+| managed_daily_limit | 通过 managedAccess 的 consume 操作原子预留，按 UTC 日期重置。由应用决定在哪个业务操作前预留。 |
+| managed_job_seconds | 订阅的运行间隔。由 app_startup 注册 VJSX 定时任务并主动领取。 |
+| vjsx_queue_timeout_ms | HTTP 和 MCP 等待 VJSX 执行通道的上限，取值 1 到 60000 毫秒。默认 1000。 |
+
+工作区所有者通过 report 查看用量、订阅状态和最近 200 条审计记录。subscribe 接受字符串 enabled。已登录的调用方可调用 audit 记录 action 和 outcome，主体由宿主从凭据解析。只使用固定事件名，不把用户文本、地址、密钥或邮件原文放入日志。滚动记录不替代独立的审计归档。
+
+受信任的应用定时任务使用 job_next 领取一个到期工作区，返回 workspace_id 和 mailbox。只允许在应用内部将 `Job <workspace_id>` 传给 mail.list 和 mail.read。该值不能用于 HTTP 或 MCP 登录。调用 job_finish 并提供 id 和 result（ok 或 error）以记录完成时间和退避状态。不要将宿主操作名从外部请求直接转发。
+
+通用离线文件工具可用 `make test-vault-stream` 构建并验证。调用 `bin/vault-stream seal KEY INPUT NEW_OUTPUT` 或 `bin/vault-stream open KEY INPUT NEW_OUTPUT`。密钥为单独的 32 字节随机数的十六进制文本，权限 0600。使用 libsodium secretstream 分块加密，调用方应在私有临时目录中解密并等待成功退出后再使用结果。
+
+### 邮件宿主 API
+
+`globalThis.vhttpdHost.mail` 的四个方法均返回 Promise。应用须启用 `enable_network`，并通过应用变量或 `mail` 凭据配置邮箱。发送使用 SMTP，查询和读取使用 IMAP 的 `INBOX`。
+
+| 调用 | 参数 | Promise 成功值 |
+| --- | --- | --- |
+| `mail.send(options)` | `to` 为收件地址字符串或字符串数组，单个字符串可用逗号或分号分隔多个地址。必填的 `subject` 和 `text` 均为字符串，主题最多 4096 字节。可选的 `headers` 为字符串键值对象，可传入 `In-Reply-To` 和 `References`。宿主保留 `From`、`To`、`Cc`、`Bcc`、`Date`、`Subject`、`Message-ID`、`MIME-Version`、`Content-Type` 和 `Content-Transfer-Encoding`。 | `{ message_id: string }`，表示 SMTP 服务器已接受邮件。 |
+| `mail.list(options?)` | 可省略参数，也可传入 `null` 或 `undefined`。可选的 `limit` 为 1 到 200 的整数，默认 20。可选的 `unseen_only` 为布尔值，默认 `false`。 | 邮件摘要数组，按 UID 降序排列。 |
+| `mail.search(query, options?)` | IMAP 搜索条件字符串，例如 `UNSEEN` 或 `FROM "alice@example.com"`。条件去除首尾空白后须非空，最多 4096 字节，且不能含控制字符。 | 匹配的邮件摘要数组，按 UID 降序排列。 |
+| `mail.read(uid, options?)` | 1 到 4294967295 的整数 UID，可从摘要中取得。 | 邮件详情对象。读取正文时保留邮件原有的已读状态。 |
+
+附件功能需要 `enable_fs = true` 和 app.json 变量声明 `"mail_attachments":{"default":"true"}`。发送和收信还需要网络权限。以下接口由受信任的应用代码调用，应用必须先验证文件归属和访问权限，不应允许外部调用方直接指定存储摘要。
+
+| 方法 | 用途 |
+| --- | --- |
+| `await mail.storeAttachment({filename, content_type, data_base64})` | 校验文件名和标准 Base64，在安装实例私有目录写入不可变内容，返回 filename、content_type、size 和 sha256。 |
+| `await mail.send({...message, attachments:[file]})` | 传入已保存的描述对象，发送前复验摘要，构建 multipart/mixed。 |
+| `await mail.read(uid,{include_attachments:true})` | 在解析邮件时提取附件并返回描述数组 attachments。默认不落盘。attachment_error 为 attachment_limit 表示超限，为 invalid_mime 表示无法解析多段邮件。 |
+| `await mail.readAttachment(file.sha256)` | 校验本地内容，返回 data_base64。无路径参数。 |
+
+每封最多 8 个附件，每个文件最多 5 MiB，合计最多 10 MiB。文件按内容去重，文件名仅用于显示和 MIME 头。备份时同时保留私有 blobs 目录。未内置清理、加密和恶意内容检测。
+
+三个收信方法都接受可选的 `options.imap_id`。应用传入客户端名称和版本，宿主在认证后、打开收件箱前发送 IMAP ID。设置 `host` 时仅在配置的 IMAP 主机匹配时发送，主机名不会写进 ID。省略 `imap_id` 时不发 ID。字段为 1 到 255 字节的非空可打印 ASCII 字符串，不允许双引号或反斜杠。每次调用独立建连，读取正文也要传入相同选项。
+
+```js
+const options = {imap_id: {name: "AgentMail", version: "0.4.1", host: "imap.163.com"}}
+const messages = await vhttpdHost.mail.list({...options, limit: 20})
+if (messages.length) await vhttpdHost.mail.read(messages[0].uid, options)
+```
+
+摘要包含 `uid`（数字）以及 `from`、`subject`、`date`、`message_id`、`in_reply_to`（字符串）。详情另有 `to`（字符串数组）、`references` 和 `text`（字符串）。没有匹配邮件时，`list` 和 `search` 返回空数组。
+
+摘要和详情的 `date_unix` 是按邮件 Date 时区解析的 Unix 秒数，解析失败返回 0。发件方可自行指定 Date，不能将它用作消费游标。同步方法 `mail.cleanText(text)` 过滤常见退订和带令牌的链接、引用行和回复分隔符，保留普通链接。清洗是启发式的，业务尾签由应用自行处理。
+
+发送回复时可提供 `in_reply_to`（带尖括号的父邮件 ID）和 `references`（按时间排列的 ID 数组）。宿主验证格式、去重、追加父 ID 并限制头长度。请勿同时手写同名 headers。
+
+Promise 拒绝时，`error.message` 是稳定的错误码，`error.name` 表示错误类型。
+
+| `error.message` | `error.name` | 含义 |
+| --- | --- | --- |
+| `invalid_mail_request` | `TypeError` | 参数的数量、类型或内容无效。 |
+| `network_disabled` | `Error` | 应用未启用网络。 |
+| `mail_config_missing` | `Error` | 缺少当前操作必需的邮箱配置。 |
+| `invalid_mail_config` | `Error` | 邮箱配置值无效。 |
+| `mail_smtp_failed` | `Error` | SMTP 连接、认证或发送失败。 |
+| `mail_imap_failed` | `Error` | IMAP 连接、认证或命令失败。 |
+| `mail_message_not_found` | `Error` | 指定的 UID 不在收件箱中。 |
+| `mail_timeout` | `TimeoutError` | 邮件操作超过 `mail_timeout_ms`，默认 10000 毫秒。SMTP 服务器可能已在超时前接收邮件。 |
+| `mail_busy` | `Error` | 当前 lane 已有 16 个正在执行的邮件 worker。 |
+| `mail_unavailable` | `Error` 或 `SessionClosedError` | 运行时无法接受新操作，或会话已关闭。 |
+
+```js
+const mail = globalThis.vhttpdHost.mail
+
+try {
+  const recent = await mail.list({ limit: 5, unseen_only: true })
+  const matches = await mail.search('FROM "alice@example.com"')
+  const latest = recent[0] ?? matches[0]
+  if (latest) {
+    const message = await mail.read(latest.uid)
+    console.log(message.subject)
+  }
+
+  const sent = await mail.send({
+    to: 'alice@example.com',
+    subject: '收到',
+    text: '谢谢，我已收到你的邮件。'
+  })
+  console.log(sent.message_id)
+} catch (error) {
+  console.error(error.name, error.message)
+}
+```
 
 ### 事件与快照
 - emit：从 JS 侧触发结构化事件，自动附加 lane/request/trace/method/path/executor/provider 等维度

@@ -31,6 +31,15 @@ globalThis.__vhttpd_database_api = function(host, meta = {}) {
     } finally { clearInterval(timer); }
   };
   return Object.freeze({
+    async gateway(resource, request) {
+      if (typeof resource !== "string" || !resource.startsWith("db/")) throw Error("invalid_db_gateway");
+      const timeout = request.timeout_ms ?? 12000;
+      if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 15000) throw Error("invalid_timeout");
+      const pending = host.database(JSON.stringify({...request, gateway:resource, timeout_ms:timeout}));
+      const timer = setInterval(() => host.database("__drain"), 5);
+      try { return JSON.parse(await pending); }
+      finally { clearInterval(timer); }
+    },
     query: (sql, params, options) => invoke("query", sql, params, options),
     execute: (sql, params, options) => invoke("execute", sql, params, options),
     async transaction(callback, options = {}) {
@@ -1126,11 +1135,57 @@ class VhttpdContext {
   }
 }
 
+// The MCP ingress owns transport sessions. Only an explicit mcp export can
+// register tools. Ordinary HTTP handlers must never handle protocol requests.
+async function vhttpdMcpDispatch(ctx, entry) {
+  if (typeof entry !== "function") return ctx.json({error: "MCP unavailable"}, 501);
+  let rpc;
+  const fail = (code, message, status = 200) =>
+    ctx.json({jsonrpc: "2.0", id: rpc?.id ?? null, error: {code, message}}, status);
+  try { rpc = JSON.parse(ctx.req.body); }
+  catch (_) { return fail(-32700, "Parse error", 400); }
+  if (!rpc || rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string" ||
+      ("id" in rpc && !["string", "number"].includes(typeof rpc.id))) {
+    return fail(-32600, "Invalid Request", 400);
+  }
+  const result = value => ctx.json({jsonrpc: "2.0", id: rpc.id, result: value});
+  if (!("id" in rpc)) return ctx.text("", 202);
+  const app = await entry(ctx);
+  if (rpc.method === "initialize") {
+    const versions = ["2025-11-25", "2025-06-18", "2025-03-26"];
+    const requested = rpc.params?.protocolVersion;
+    const protocolVersion = versions.includes(requested) ? requested : versions[0];
+    ctx.setHeader("mcp-protocol-version", protocolVersion);
+    return result({protocolVersion, serverInfo: app.serverInfo, capabilities: {tools: {}}});
+  }
+  if (rpc.method === "ping") return result({});
+  const tools = app.tools || {};
+  if (rpc.method === "tools/list") {
+    return result({tools: Object.entries(tools).map(([name, tool]) =>
+      ({name, description: tool.description, inputSchema: tool.inputSchema || {type: "object"}}))});
+  }
+  if (rpc.method !== "tools/call") return fail(-32601, "Method not found");
+  const name = rpc.params?.name;
+  const args = rpc.params?.arguments ?? {};
+  if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(tools, name) ||
+      typeof args !== "object" || Array.isArray(args)) return fail(-32602, "Invalid params");
+  try {
+    const value = await tools[name].call(args, ctx);
+    return result({content: [{type: "text", text: JSON.stringify(value ?? null)}]});
+  } catch (err) {
+    return result({isError: true, content: [{type: "text",
+      text: typeof err?.publicMessage === "string" ? err.publicMessage : "Tool execution failed"}]});
+  }
+}
+
 globalThis.__vhttpd_create_http_dispatcher = function(exportsValue) {
   const aliases = ["handle", "http", "handleHttp", "handle_http"];
   const call = Function.prototype.call.bind(Function.prototype.call);
   return function(req, requestId) {
     const ctx = new VhttpdContext(req, requestId, req.id);
+    if (req.mcp === true) {
+      return [vhttpdMcpDispatch(ctx, exportsValue?.mcp ?? exportsValue?.default?.mcp), ctx];
+    }
     let handler;
     let receiver = null;
     if (exportsValue) {

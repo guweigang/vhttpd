@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "26fd9b6a-fb92-468e-8c19-596bce0f68ea",
+  "name": "vmanauth",
+  "display_name": "VMan 微客部落 · 统一登录",
+  "description": "VMan 统一登录与通行密钥管理",
+  "version": "0.1.0",
+  "entry": "component.toml",
+  "variables": {
+    "mcp_managed_access": {"default":"true"},
+    "managed_passkeys": {"default":"true"},
+    "managed_workspaces": {"default":"true"},
+    "managed_identity_issuer": {"default":"true"},
+    "managed_federation": {"default":"true"},
+    "managed_public_host": {"default":"auth.vman.pub"},
+    "managed_request_limit": {"default":"180"},
+    "managed_sensitive_path": {"default":"/api"},
+    "managed_sensitive_limit": {"default":"45"}
+  }
+}

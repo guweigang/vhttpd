@@ -1,0 +1,14 @@
+{
+  "name": "@vman/auth",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "better-auth": "1.7.1",
+    "@better-auth/core": "1.7.1",
+    "@better-auth/oauth-provider": "1.7.1"
+  },
+  "devDependencies": {
+    "@better-auth/memory-adapter": "1.7.1",
+    "esbuild": "0.28.1"
+  }
+}

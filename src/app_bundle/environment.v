@@ -106,6 +106,14 @@ fn overlay(value toml.Any, remote toml.Any, prefix []string, required []string, 
 // Apply only the target instance's environment. Local inline secrets were
 // removed before transport; the target user's environment resolves ${VAR}.
 pub fn preserve_remote(candidate string, p Payload, remote_config string) ![]string {
+	// A whole-project replacement cannot preserve per-installation route
+	// ownership or its installation manifest. Require component updates instead.
+	for source in config.runtime_config_sources(remote_config)! {
+		if os.exists(os.join_path(os.dir(source.path), '.vhttpd-installation.json'))
+			&& gateway_engine(os.read_file(source.path)!)! != '' {
+			return error('gateway_requires_component_update')
+		}
+	}
 	remote := merged_config(remote_config)!
 	for key in p.required {
 		mut value := toml.Any(remote)

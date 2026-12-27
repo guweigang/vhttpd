@@ -13,7 +13,7 @@ fn test_relay_service_rows_keep_unknown_and_idle_distinct() {
 	assert idle[0].status == '接收端就绪'
 	assert idle[1].status == '等待连接' && idle[1].metrics.starts_with('0 个连接')
 	data = host.RuntimeWorkspace{...data,websocket_listeners:[host.WorkspaceWebSocketListener{listener_ids:['socket'],active_connections:5,active_rooms:3}]}
-	assert relay_service_rows(data)[1].metrics == '5 个连接   ·   3 个房间'
+	assert relay_service_rows(data)[1].metrics == '5 个连接 · 3 个房间'
 }
 
 fn test_relay_overview_has_structured_services_and_preserves_application_actions() ! {

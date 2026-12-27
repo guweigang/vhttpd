@@ -23,9 +23,13 @@ pub:
 }
 
 pub fn (mut rt Runtime) handle_inbound_frame(carrier_id string, frame WireFrame, default_buffer_limit int) InboundOutcome {
+	return rt.handle_inbound_frame_with_auth(carrier_id, frame, default_buffer_limit, false)
+}
+
+pub fn (mut rt Runtime) handle_inbound_frame_with_auth(carrier_id string, frame WireFrame, default_buffer_limit int, pre_authenticated bool) InboundOutcome {
 	match frame.kind {
 		.hello {
-			return rt.handle_inbound_registration(carrier_id, frame)
+			return rt.handle_inbound_registration_with_auth(carrier_id, frame, pre_authenticated)
 		}
 		.open, .data, .end, .cancel, .error {
 			source_node_id := frame.metadata['node_id'] or { carrier_id }
@@ -59,12 +63,24 @@ pub fn (mut rt Runtime) handle_inbound_frame(carrier_id string, frame WireFrame,
 	}
 }
 
-fn (mut rt Runtime) handle_inbound_registration(carrier_id string, frame WireFrame) InboundOutcome {
+fn (mut rt Runtime) handle_inbound_registration_with_auth(carrier_id string, frame WireFrame, pre_authenticated bool) InboundOutcome {
 	relay_id := frame.metadata['relay_id'] or { '' }
-	expected_token := if descriptor := rt.descriptors[relay_id] {
-		descriptor.token
-	} else {
+	descriptor := rt.descriptors[relay_id] or { RelayDescriptor{} }
+	expected_token := if pre_authenticated {
 		''
+	} else {
+		descriptor.token
+	}
+	if !pre_authenticated && descriptor.auth_adapter != '' {
+		return InboundOutcome{
+			action:     .rejected
+			relay_id:   relay_id
+			carrier_id: carrier_id
+			trace_id:   frame.trace_id
+			frame_id:   frame.id
+			frame:      frame
+			error:      'unauthorized'
+		}
 	}
 	result := accept_registration(frame, expected_token) or {
 		return InboundOutcome{
@@ -79,7 +95,11 @@ fn (mut rt Runtime) handle_inbound_registration(carrier_id string, frame WireFra
 	}
 	mut binding := ?&CarrierBinding(none)
 	if result.accepted {
-		binding = rt.carriers.bind(result.relay_id, carrier_id) or {
+		binding = if descriptor.multi_session {
+			rt.carriers.bind_session(result.relay_id, carrier_id)
+		} else {
+			rt.carriers.bind(result.relay_id, carrier_id)
+		} or {
 			return InboundOutcome{
 				action:       .rejected
 				relay_id:     result.relay_id

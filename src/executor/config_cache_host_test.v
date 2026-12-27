@@ -19,12 +19,12 @@ fn config_cache_eval(ctx &vjsx.Context, code string) string {
 fn test_config_callback_cache_keeps_live_config_and_request_access_rules() {
 	mut session := vjsx.new_runtime_session()
 	defer { session.close() }
-	mut ctx := session.context()
+	ctx := session.context()
 	mut state := &VjsxExecutorState{
 		hosts: [VjsxLaneHost.empty()]
 		lanes: [VjsxExecutionLane{ id: 'lane_0' }]
 	}
-	mut cache := InProcVjsxHostApi.install(mut ctx, mut state, 0)
+	mut cache := InProcVjsxHostApi.install(mut session, mut state, 0)
 	defer { cache.close() }
 	exec := InProcVjsxExecutor{ state: state }
 	mut host := &ConfigCacheTestHost{ config_json: '{"value":1}' }
@@ -56,13 +56,13 @@ fn test_config_callback_caches_are_not_shared_between_runtime_sessions() {
 	defer { first.close() }
 	mut second := vjsx.new_runtime_session()
 	defer { second.close() }
-	mut first_ctx := first.context()
-	mut second_ctx := second.context()
+	first_ctx := first.context()
+	second_ctx := second.context()
 	mut a := &VjsxExecutorState{ hosts: [VjsxLaneHost.empty()], lanes: [VjsxExecutionLane{ id: 'a' }] }
 	mut b := &VjsxExecutorState{ hosts: [VjsxLaneHost.empty()], lanes: [VjsxExecutionLane{ id: 'b' }] }
-	mut ca := InProcVjsxHostApi.install(mut first_ctx, mut a, 0)
+	mut ca := InProcVjsxHostApi.install(mut first, mut a, 0)
 	defer { ca.close() }
-	mut cb := InProcVjsxHostApi.install(mut second_ctx, mut b, 0)
+	mut cb := InProcVjsxHostApi.install(mut second, mut b, 0)
 	defer { cb.close() }
 	ea := InProcVjsxExecutor{ state: a }
 	eb := InProcVjsxExecutor{ state: b }

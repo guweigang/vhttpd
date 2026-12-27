@@ -115,17 +115,7 @@ fn build_channel_snapshots(registry ChannelRegistry) []ChannelSnapshot {
 }
 
 fn build_carrier_snapshots(registry CarrierRegistry) []CarrierSnapshot {
-	registered := registry.snapshot_ids()
-	mut ids := registered.keys()
-	ids.sort()
-	mut out := []CarrierSnapshot{}
-	for relay_id in ids {
-		out << CarrierSnapshot{
-			relay_id:   relay_id
-			carrier_id: registered[relay_id]
-		}
-	}
-	return out
+	return registry.snapshot_entries()
 }
 
 fn build_session_snapshots(registry SessionRegistry) []SessionSnapshot {

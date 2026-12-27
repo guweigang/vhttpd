@@ -76,16 +76,20 @@ fn (mut app Workshop) handle_workspace_event(event string) bool {
    if application.id != id {continue}
    files := ui.open_file_dialog(title:ui_text('选择应用源码中的组件配置'))
    if files.len == 0 {return true}
-   source := host.application_source_from_file(files[0]) or {app.notice=host.application_identity_hint(err.msg());return true}
-   path := if app.environment_id != '' {app.remote_form().config_path} else {app.projects[app.selected].config_path}
-   host.associate_application_source(app.environment_id,if app.environment_id != '' {app.remote_id} else {''},path,application,source) or {app.notice=host.application_identity_hint(err.msg());return true}
+   source := host.application_source_from_file(files[0]) or {ui_alert('关联本地源码失败',host.application_identity_hint(err.msg()));return true}
+   app.link_workspace_source(application,source) or {ui_alert('关联本地源码失败',host.application_identity_hint(err.msg()));return true}
    app.notice='应用源码已关联，更新部署和本地接管将复用此关系。'
   }
   return true
  }
- if event.starts_with('workspace_app_update_') || event.starts_with('workspace_gateway_') {
-  editing_routes := event.starts_with('workspace_gateway_')
-  id := if editing_routes {event.all_after('workspace_gateway_')} else {event.all_after('workspace_app_update_')}
+ if event.starts_with('workspace_gateway_') {
+  app.open_gateway_editor(event.all_after('workspace_gateway_')) or {
+   ui_alert('无法编辑网关路由', host.application_identity_hint(err.msg()))
+  }
+  return true
+ }
+ if event.starts_with('workspace_app_update_') {
+  id := event.all_after('workspace_app_update_')
   for application in app.workspace_data().applications {
    if application.id != id {continue}
    binding := app.workspace_application_binding(application) or {app.notice=host.application_identity_hint(err.msg());return true}
@@ -95,11 +99,6 @@ fn (mut app Workshop) handle_workspace_event(event string) bool {
    app.component_installation_id=binding.installation_id
    app.component_file=source.config_path
    app.component_name=binding.component
-   if editing_routes {
-    app.gateway_editor=host.read_gateway(source.config_path,binding.component) or {app.component_error=err.msg();return true}
-    app.component_gateway.routes=app.gateway_editor.routes.clone()
-    app.component_gateway.zone=app.gateway_editor.zone
-   }
    return true
   }
   return true
@@ -277,13 +276,9 @@ fn runtime_workspace_view(mut app Workshop, width f64, height f64) []ui.Element 
 		label('workspace_location', app.display_environment_name(), 0, 24, width, 12, workbench_colors.muted)
 	}
 	has_mcp_target := app.workspace_page == .environment && app.workspace_mcp_target() != none
-	rows_title_width := if has_mcp_target { width - 90 } else { width }
 	mut rows := [location,
-		label('workspace_title', app.workspace_name(), 0, 60, rows_title_width, 26, workbench_colors.ink),
+		label('workspace_title', app.workspace_name(), 0, 60, width, 26, workbench_colors.ink),
 	]
-	if has_mcp_target {
-		rows << app.workspace_mcp_button(width, 58)
-	}
 	if !remote && app.snapshot.pid == 0 && data.from_configuration && data.error != ''
 		&& app.selected >= 0 && app.selected < app.projects.len && !os.is_file(app.projects[app.selected].config_path) {
 		rows << state_notice('workspace_missing_config', '运行环境配置缺失',
@@ -308,28 +303,48 @@ fn runtime_workspace_view(mut app Workshop, width f64, height f64) []ui.Element 
 			}
 			status := workspace_runtime_status(app)
 			rows << state_notice('workspace_runtime_state', 'vhttpd · ' + status.title, status.detail, ui.rect(0, 168, width, 102), status.tone)
+			mut controls := []ui.Element{}
+			mut access := [scoped_action('profile_environment', '环境凭据…', false,
+				!remote || app.server_snapshot.connected)]
 			if remote {
-				rows << button('remote_open', 'Admin UI ↗', 0, 290, 136, true, !app.remote_snapshot.busy)
-				rows << button('remote_restart', if app.remote_snapshot.instance.startup_failed() { '修复后重试重启' } else { '重启运行环境' }, 148, 290, 150, false, !app.remote_snapshot.busy && app.remote_snapshot.instance.manual_restart && !app.remote_upgrade_running() && !app.deployment_running())
-				rows << button('remote_check', '检查生效', 310, 290, 110, false, !app.remote_snapshot.busy)
-				rows << button('remote_edit', '编辑连接…', 0, 338, 136, false, !app.remote_snapshot.busy)
-				rows << button('remote_disconnect', '断开管理连接', 148, 338, 150, false, true)
+				available := !app.remote_snapshot.busy
 				if !ready {
-					rows << button('remote_start', '启动运行环境', 310, 338, 150, false, app.can_start_remote_project())
+					controls << scoped_action('remote_start', '启动运行环境', true, app.can_start_remote_project())
 				}
+				controls << scoped_action('remote_restart', if app.remote_snapshot.instance.startup_failed() {
+					'修复后重试重启'
+				} else { '重启运行环境' }, false, available && app.remote_snapshot.instance.manual_restart
+					&& !app.remote_upgrade_running() && !app.deployment_running())
+				controls << scoped_action('remote_check', '检查生效', false, available)
+				access << scoped_action('remote_open', 'Admin UI ↗', ready, available)
 			} else {
-				rows << button('start', '启动运行环境', 0, 290, 150, true, app.local_command_enabled('start'))
-				rows << button(if app.snapshot.can_force { 'force' } else { 'stop' }, '停止运行环境', 162, 290, 150, false, app.local_command_enabled(if app.snapshot.can_force {
-					'force'
-				} else {
-					'stop'
-				}))
-				rows << button('restart', if app.selected >= 0 && app.selected < app.projects.len && (app.config_statuses[app.projects[app.selected].config_path] or { host.ConfigStatus{} }).pending { '重启并检查生效' } else { '重启运行环境' }, 324, 290, 150, false, app.local_command_enabled('restart'))
-				rows << button('admin', 'Admin UI ↗', 0, 338, 136, false, ready)
-				rows << button('folder', '打开工程目录', 148, 338, 150, false, true)
+				stop := if app.snapshot.can_force { 'force' } else { 'stop' }
+				pending := app.selected >= 0 && app.selected < app.projects.len
+					&& (app.config_statuses[app.projects[app.selected].config_path] or { host.ConfigStatus{} }).pending
+				controls << scoped_action('start', '启动运行环境', true, app.local_command_enabled('start'))
+				controls << scoped_action(stop, '停止运行环境', false, app.local_command_enabled(stop))
+				controls << scoped_action('restart', if pending { '重启并检查生效' } else { '重启运行环境' },
+					false, app.local_command_enabled('restart'))
+				access << scoped_action('admin', 'Admin UI ↗', false, ready)
+				access << scoped_action('folder', '打开工程目录', false, true)
 			}
-			rows << button('profile_environment', '环境凭据…', width - 126, 386, 126, false, !remote || app.server_snapshot.connected)
-			rows << workspace_environment_details(app, data, width, 434, remote)
+			if has_mcp_target {
+				access << app.workspace_mcp_button(78, 0)
+			}
+			run := action_group('workspace_controls', '运行控制', width, 284, controls)
+			rows << run
+			tools := action_group('workspace_access', '环境访问', width, run.frame.y + run.frame.height + 12, access)
+			rows << tools
+			mut y := tools.frame.y + tools.frame.height + 12
+			if remote {
+				connection := action_group('workspace_connection', '远端管理连接', width, y, [
+					scoped_action('remote_edit', '编辑连接…', false, !app.remote_snapshot.busy),
+					scoped_action('remote_disconnect', '断开管理连接', false, true),
+				])
+				rows << connection
+				y += connection.frame.height + 12
+			}
+			rows << workspace_environment_details(app, data, width, y, remote)
 		}
 		.applications { rows << workspace_applications_view(app,data,width,height,remote) }
 		.variables { rows << application_variables_view(app, width) }
@@ -338,23 +353,33 @@ fn runtime_workspace_view(mut app Workshop, width f64, height f64) []ui.Element 
 
 		.configuration {
 			rows << label('workspace_configuration_hint', '配置按所属对象组织；发布后在运行环境页检查和重启生效。', 0, 168, width, 12, workbench_colors.muted)
-			mut lines := [ui_text('运行环境配置'),
-				ui_text('监听地址、端口、执行器、管理认证与公共资源。'), '', ui_text('应用配置'),
-				ui_text('应用入口、请求管线及数据库/存储等资源绑定。'), '', ui_text('Relay 配置'),
-				ui_text('通道端点、认证、自动重连和路由。'), '', ui_text('配置入口：')]
-			lines << if remote {
-				app.remote_form().config_path
-			} else {
-				app.projects[app.selected].config_path
+			if scopes := ui.description_list(
+				id: 'workspace_configuration_scopes'
+				frame: ui.rect(0, 202, width, 150)
+				label_fraction: 0.26
+				theme: workbench_component_theme
+				items: [
+					ui.DescriptionItem{ui_text('运行环境配置'), ui_text('监听地址、端口、执行器、管理认证与公共资源。')},
+					ui.DescriptionItem{ui_text('应用配置'), ui_text('应用入口、请求管线及数据库/存储等资源绑定。')},
+					ui.DescriptionItem{ui_text('Relay 配置'), ui_text('通道端点、认证、自动重连和路由。')},
+				]
+			) {
+				rows << scopes
 			}
-			rows << workspace_text('workspace_configuration_scopes', lines.join('\n'), 210, width, 280)
-			if remote {
-				rows << button('remote_open', '打开配置编辑器 ↗', 0, 514, 190, true, !app.remote_snapshot.busy)
-				rows << button('remote_check', '检查生效', 202, 514, 120, false, !app.remote_snapshot.busy)
+			path := if remote { app.remote_form().config_path } else { app.projects[app.selected].config_path }
+			rows << label('workspace_config_entry', '配置入口：', 0, 364, width, 13, workbench_colors.muted)
+			rows << workspace_text('workspace_config_path', path, 394, width, 60)
+			actions := if remote {
+				[scoped_action('remote_open', '打开配置编辑器 ↗', true, !app.remote_snapshot.busy),
+					scoped_action('remote_check', '检查生效', false, !app.remote_snapshot.busy)]
 			} else {
-				rows << button('edit_config', '打开入口配置', 0, 514, 160, true, true)
-				rows << button('details', '查看配置组成', 172, 514, 140, false, true)
-				rows << config_status_view(app, 0, 572, width)
+				[scoped_action('edit_config', '打开入口配置', true, true),
+					scoped_action('details', '查看配置组成', false, true)]
+			}
+			group := action_group('workspace_config_actions', '运行环境配置', width, 466, actions)
+			rows << group
+			if !remote {
+				rows << config_status_view(app, 0, group.frame.y + group.frame.height + 16, width)
 			}
 		}
 		.logs { rows << workspace_logs_view(mut app, width, height) }
@@ -459,7 +484,7 @@ fn workspace_action_row(actions []ui.Element, width f64, start_x f64, start_y f6
 			y += action.frame.height + 10
 		}
 		result << workbench_action_frame(action, ui.rect(x, y, button_width, action.frame.height))
-		x += button_width + 10
+		x += button_width + 12
 	}
 	return result, y + actions.last().frame.height
 }
@@ -507,17 +532,13 @@ fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width 
    mut header_actions := [button('workspace_app_variables_'+application.id,ui_text('变量管理…'),0,0,76,false,can_manage_application_variables(application))]
    if !remote && (application.builtin_entry == '' || application.identity.app_id != '') {
     header_actions << button('workspace_app_deploy_'+application.id,ui_text('部署…'),0,0,76,true,application.identity.app_id != '' && application.identity_error == '' && !app.server_busy && !app.server_snapshot.busy && !app.deployment_running())
-    if application.builtin_entry == '' {
-    header_actions << button('takeover_open',ui_text('本地接管…'),0,0,76,false,application.engines.any(it.kind == 'vjsx') && !app.removal_busy())
-    header_actions << button('takeover_database_open',ui_text('数据库 Relay…'),0,0,112,false,application.engines.any(it.kind == 'vjsx') && !app.removal_busy())
-    }
    }
    if is_gateway_application(application) {
     header_actions << button('workspace_gateway_'+application.id,ui_text('编辑路由…'),0,0,92,false,application.identity.installation_id!='' && !app.removal_busy())
    }
    header_actions << button('workspace_app_logs_'+application.id,ui_text('日志'),0,0,76,false,true)
    heading := label('workspace_application_name',title,0,0,detail_width,22,workbench_colors.ink)
-   mut actions_width := f64(header_actions.len - 1) * 10
+   mut actions_width := f64(header_actions.len - 1) * 12
    for action in header_actions {
     actions_width += workspace_action_width(action)
    }
@@ -568,9 +589,24 @@ fn workspace_applications_view(app &Workshop, data host.RuntimeWorkspace, width 
     footer_row, footer_height = workspace_action_row(footer_actions, detail_width, 0, 0)
    }
    content_y := math.max(80.0, header_bottom + 14)
-   content_height := math.max(180.0, pane_height - content_y - footer_height - 58)
+   mut extra_height := 0.0
+   mut tools := []ui.Element{}
+   if !remote && application.builtin_entry == '' {
+    enabled := application.engines.any(it.kind == 'vjsx') && !app.removal_busy()
+    group := action_group('workspace_app_debug', '远端调试 / 本地接管', detail_width, 0, [
+     scoped_action('takeover_open', '本地接管…', false, enabled),
+     scoped_action('takeover_database_open', '数据库 Relay…', false, enabled),
+    ])
+    tools << group
+    extra_height = group.frame.height + 14
+   }
+   content_height := math.max(180.0, pane_height - content_y - footer_height - extra_height - 58)
    details << workspace_text('workspace_application_details',lines.join('\n'),content_y,detail_width,content_height)
-   footer_y := content_y + content_height + 14
+   mut footer_y := content_y + content_height + 14
+   for group in tools {
+    details << ui.Element{...group, frame: ui.Rect{...group.frame, y: footer_y}}
+    footer_y += extra_height
+   }
    for action in footer_row {
     details << ui.Element{...action, frame: ui.Rect{...action.frame, y: footer_y + action.frame.y}}
    }
@@ -707,19 +743,19 @@ fn workspace_logs_view(mut app Workshop, width f64, height f64) []ui.Element {
 			}
 		} else {
 			'应用日志 · ' + app.workspace_log_application
-		}, 0, 168, if request_filter_active { width - 146 } else { width }, 13, workbench_colors.ink),
-		input('workspace_logs_search', app.workspace_log_search, '搜索日志', 0, 204, width - 180, true),
+		}, 0, 168, width - 154, 13, workbench_colors.ink),
+		button('workspace_logs_all', if app.workspace_log_application != '' { '环境日志' } else { '全部应用' }, width - 142, 162, 142, false, true),
+		input('workspace_logs_search', app.workspace_log_search, '搜索日志', 0, 204, if request_filter_active { width - 154 } else { width }, true),
 		button(if app.workspace_logs_follow {
 			'workspace_logs_pause'
 		} else {
 			'workspace_logs_follow'
-		}, if app.workspace_logs_follow { '暂停跟随' } else { '回到底部并跟随' }, width - 168, 204, 168, !app.workspace_logs_follow, true),
+		}, if app.workspace_logs_follow { '暂停跟随' } else { '回到底部并跟随' }, width - 168, 248, 168, !app.workspace_logs_follow, true),
 		label('workspace_logs_status', if app.workspace_logs_follow {
 			'自动滚动 · 向上翻阅可暂停'
 		} else {
 			'跟随已暂停 · 新日志继续接收'
-		}, 0, 256, width - 154, 12, workbench_colors.muted),
-		button('workspace_logs_all', if app.workspace_log_application != '' { '环境日志' } else { '全部应用' }, width - 136, 248, 136, false, true),
+		}, 0, 252, width - 180, 12, workbench_colors.muted),
 		workspace_text('workspace_logs', text, if header_visible {380.0} else {344.0}, width, if height > 730 {
 			height - if header_visible {424} else {388}
 		} else {
@@ -750,7 +786,7 @@ fn workspace_logs_view(mut app Workshop, width f64, height f64) []ui.Element {
 	}
 
 	if request_filter_active {
-		rows << button('all_logs', '全部输出', width - 136, 160, 136, false, true)
+		rows << button('all_logs', '全部输出', width - 142, 204, 142, false, true)
 	}
 	return rows
 }
@@ -784,8 +820,20 @@ fn (app &Workshop) relay_process_logs() string {
 	return if app.server_snapshot.relay_logs == '' {ui_text('暂无进程输出。')} else {app.server_snapshot.relay_logs}
 }
 
+fn (app &Workshop) workspace_config_path() string {
+ if app.environment_id != '' { return app.remote_form().config_path }
+ if app.selected >= 0 && app.selected < app.projects.len { return app.projects[app.selected].config_path }
+ return ''
+}
+
+fn (app &Workshop) link_workspace_source(application host.RuntimeApplication, source host.Project) ! {
+ path := app.workspace_config_path()
+ if path == '' { return error('无法确定运行环境配置路径，请重新连接运行环境。') }
+ host.associate_application_source(app.environment_id, if app.environment_id != '' {app.remote_id} else {''}, path, application, source)!
+}
+
 fn (app &Workshop) workspace_application_binding(application host.RuntimeApplication) !host.ApplicationBinding {
- path := if app.environment_id != '' {app.remote_form().config_path} else if app.selected >= 0 && app.selected < app.projects.len {app.projects[app.selected].config_path} else {''}
+ path := app.workspace_config_path()
  if path == '' {return host.ApplicationBinding{}}
  return host.binding_for_application(app.environment_id,path,application)
 }

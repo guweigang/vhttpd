@@ -18,6 +18,10 @@ pub:
 }
 
 pub fn delivery_projection(registry CarrierRegistry, outcome dispatch.DeliveryOutcome) DeliveryProjection {
+	return delivery_projection_for_carrier(registry, outcome, '')
+}
+
+pub fn delivery_projection_for_carrier(registry CarrierRegistry, outcome dispatch.DeliveryOutcome, target_carrier_id string) DeliveryProjection {
 	if outcome.kind != .relay_delivery {
 		return DeliveryProjection{
 			error: 'relay_delivery_invalid_outcome:${outcome.kind}'
@@ -33,7 +37,7 @@ pub fn delivery_projection(registry CarrierRegistry, outcome dispatch.DeliveryOu
 	return DeliveryProjection{
 		relay_id:          relay_id
 		frame:             frame
-		plan:              carrier_dispatch_plan(registry, relay_id, frame)
+		plan:              carrier_dispatch_plan_for_carrier(registry, relay_id, target_carrier_id, frame)
 		completion_policy: response_completion_policy_from_metadata(outcome.metadata)
 	}
 }

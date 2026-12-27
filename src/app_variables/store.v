@@ -8,6 +8,7 @@ import json2 as json
 import os
 
 pub struct Store {
+	workspace string
 	root         string
 	key          string
 	legacy_path  string
@@ -215,6 +216,10 @@ pub fn private_path(path string) bool {
 	normalized := path.replace('\\', '/').to_lower().split('/')
 	return app_bundle.private_variables_dir in normalized || ('.runtime' in normalized
 		&& (normalized.last() == 'credentials.json' || 'credentials' in normalized))
+}
+
+pub fn (s Store) declares(name string) bool {
+	return name in s.declarations
 }
 
 pub fn (s Store) lookup(name string) ?string {

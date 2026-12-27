@@ -18,6 +18,9 @@ pub:
 	path               string
 	node_id            string
 	token              string
+	multi_session      bool
+	auth_adapter       string
+	auth_route         string
 	max_channels       int
 	channel_buffer     int
 	reconnect_delay_ms int
@@ -27,6 +30,10 @@ pub:
 pub fn descriptor_from_plan(plan runtime_plan.RelayPlan) !RelayDescriptor {
 	mode := relay_mode_from_string(plan.mode)!
 	node_id := relay_node_id(plan)
+	auth_adapter := plan.options.strings['auth_adapter'].trim_space()
+	auth_route_raw := plan.options.strings['auth_route'].trim_space()
+	auth_route := if auth_route_raw != '' { auth_route_raw } else { 'relay/auth' }
+	multi_session := plan.options.bools['multi_session'] || auth_adapter != ''
 	descriptor := RelayDescriptor{
 		id:                 plan.id
 		mode:               mode
@@ -37,6 +44,9 @@ pub fn descriptor_from_plan(plan runtime_plan.RelayPlan) !RelayDescriptor {
 		path:               plan.options.strings['path']
 		node_id:            node_id
 		token:              plan.options.strings['token']
+		multi_session:      multi_session
+		auth_adapter:       auth_adapter
+		auth_route:         auth_route
 		max_channels:       relay_int_or_default(plan.options, 'max_channels', 1024)
 		channel_buffer:     relay_int_or_default(plan.options, 'channel_buffer', 64)
 		reconnect_delay_ms: relay_int_or_default(plan.options, 'reconnect_delay_ms', 1000)

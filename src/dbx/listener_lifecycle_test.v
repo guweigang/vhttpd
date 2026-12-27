@@ -18,6 +18,7 @@ $if enable_db ? {
 		continue_cleanup  chan bool = chan bool{cap: 1}
 		finished          chan bool = chan bool{cap: 1}
 		gate_dispatch     bool
+		thread_ids        chan u64 = chan u64{cap: 16}
 		executing         chan bool = chan bool{cap: 1}
 		continue_dispatch chan bool = chan bool{cap: 1}
 		started_events    int
@@ -57,6 +58,7 @@ $if enable_db ? {
 				return ServerContext{
 					driver_fn:   fn () string { return 'sqlite' }
 					dispatch_fn: fn [mut fixture] (_ Request) Response {
+						fixture.thread_ids <- sync.thread_id()
 						if fixture.gate_dispatch {
 							fixture.executing <- true
 							_ := <-fixture.continue_dispatch
@@ -156,6 +158,50 @@ $if enable_db ? {
 		generation := fixture.rt.listener_owner.reserve() or { panic('failed start kept reservation') }
 		assert fixture.rt.listener_owner.finish(generation)
 	}
+	fn test_db_reuses_worker_for_sequential_requests() {
+		mut fixture := &ListenerFixture{}
+		ctx := fixture.context()
+		path := db_listener_path()
+		assert Server.start(ctx, path)
+		mut generation := u64(0)
+		select {
+			token := <-fixture.bound {
+				generation = token
+			}
+			3 * time.second {
+				panic('DB did not bind')
+			}
+		}
+		fixture.continue_start <- true
+		mut first := u64(0)
+		for i in 0 .. 12 {
+			mut peer := unix.connect_stream(path) or { panic(err) }
+			FrameCodec.write(mut peer, '{"op":"ping"}') or { panic(err) }
+			FrameCodec.read(mut peer) or { panic(err) }
+			peer.close() or {}
+			id := <-fixture.thread_ids
+			if i == 0 {
+				first = id
+			}
+			assert id == first
+			deadline := time.now().add(time.second)
+			for fixture.rt.listener_owner.active_requests(generation) != 0 {
+				assert time.now() < deadline
+				time.sleep(time.millisecond)
+			}
+		}
+		fixture.rt.listener_owner.request_stop()
+		await_db_signal(fixture.cleaning)
+		assert fixture.rt.listener_owner.active_requests(generation) == 0
+		assert fixture.pool_closed.len == 0
+		assert !Server.start(ctx, path)
+		fixture.continue_cleanup <- true
+		await_db_signal(fixture.finished)
+		await_db_signal(fixture.pool_closed)
+		fixture.rt.listener_owner.wait_stopped(generation)
+		assert !os.exists(path)
+	}
+
 	fn test_db_stop_waits_for_dispatch_before_session_and_pool_cleanup() {
 		mut fixture := &ListenerFixture{ gate_dispatch: true }
 		ctx := fixture.context()

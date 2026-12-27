@@ -321,7 +321,10 @@ pub mut:
 	node_id            string @[toml: 'node_id']
 	token              string
 	autostart          bool
-	max_channels       int @[toml: 'max_channels']
+	multi_session      bool   @[toml: 'multi_session']
+	auth_adapter       string @[toml: 'auth_adapter']
+	auth_route         string @[toml: 'auth_route']
+	max_channels       int    @[toml: 'max_channels']
 	channel_buffer     int @[toml: 'channel_buffer']
 	reconnect_delay_ms int @[toml: 'reconnect_delay_ms']
 	options            map[string]string

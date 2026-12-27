@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "id": "755df8bd-5d94-4efa-a9e5-369c467a57e2",
+  "name": "site",
+  "display_name": "VMan 微客部落 官网",
+  "version": "0.2.0",
+  "description": "VMan 产品入口、隐私政策和服务条款",
+  "entry": "component.toml"
+}

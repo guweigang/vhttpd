@@ -99,7 +99,7 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 	static_meta_json := e.build_startup_runtime_payload(VjsxExecutionLane{ id: lane_id }, 'http', '')
 	static_meta_eval := ctx.eval('globalThis.__vhttpd_static_runtime_meta = ' + static_meta_json + ';')!
 	static_meta_eval.free()
-	mut config_cache := InProcVjsxHostApi.install(mut ctx, mut state, idx)
+	mut config_cache := InProcVjsxHostApi.install(mut session, mut state, idx)
 	defer { if !owned_by_lane { config_cache.close() } }
 	InProcVjsxRuntimeProfileLog.write(lane_id, idx, config.runtime_profile, ctx)
 	mut module_binding_ptr := ?&vjsx.ScriptModule(none)

@@ -31,7 +31,8 @@ fn test_menu_structure_empty_and_local_lifecycle_states() ! {
 	assert fixture_menu_item(running, 'admin').title == '打开 Admin UI'
 	assert fixture_menu_item(running, 'project_0').checked
 	assert !fixture_menu_item(running, 'project_1').checked
-	assert !fixture_menu_item(running, 'import').enabled
+	// A running local environment stays active when importing another configuration.
+	assert fixture_menu_item(running, 'import').enabled
 	card := config_status_view(&app, 0, 0, 708)
 	assert fixture_menu_item(running, 'config_diff').enabled == menu_button_enabled(card, 'config_diff')
 	app.snapshot = host.Snapshot{phase: .stopping, pid: 42}

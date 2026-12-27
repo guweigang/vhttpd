@@ -8,7 +8,7 @@ import vjsx
 pub interface DatabaseFacade {
 	EmbeddedHost
 mut:
-	vjsx_database_backend() !DatabaseBackend
+	vjsx_database_backend(engine_id string) !DatabaseBackend
 }
 
 // A plain-data port avoids executor -> dbx -> provider -> executor cycles.
@@ -23,6 +23,11 @@ pub:
 fn (backend DatabaseBackend) close() { backend.close_fn() }
 
 struct DatabaseWireRequest {
+	gateway string
+	mode string
+	branch string
+	database string
+	database_oid string
 	op         string
 	timeout_ms int
 	session_id string
@@ -34,12 +39,19 @@ mut:
 	mu       sync.Mutex
 	closed   bool
 	workers  int
+	started  int
+	jobs     chan &VjsxDatabaseWork = chan &VjsxDatabaseWork{cap: 96}
 	database ?DatabaseBackend
 }
 
 fn (mut bridge VjsxDatabaseBridge) close() {
 	bridge.mu.@lock()
+	if bridge.closed {
+		bridge.mu.unlock()
+		return
+	}
 	bridge.closed = true
+	bridge.jobs.close()
 	database := bridge.database
 	bridge.mu.unlock()
 	if service := database { spawn service.close() }
@@ -51,6 +63,7 @@ fn InProcVjsxHostApi.database_builder(mut state VjsxExecutorState, idx int) vjsx
 		ctx.register_host_cleanup(fn [mut bridge] () { bridge.close() })
 		return ctx.js_function(fn [ctx, mut bridge, mut state, idx] (args []vjsx.Value) vjsx.Value {
 			state.mu.@lock()
+			engine_id := state.application_log_scope.engine_id
 			mut session := state.hosts[idx].session_handle() or {
 				state.mu.unlock()
 				return ctx.js_throw(ctx.js_error(message: 'database_session_unavailable'))
@@ -83,7 +96,7 @@ fn InProcVjsxHostApi.database_builder(mut state VjsxExecutorState, idx int) vjsx
 				}
 				mut host := access.host
 				if mut host is DatabaseFacade {
-					backend := host.vjsx_database_backend() or {
+					backend := host.vjsx_database_backend(engine_id) or {
 						return ctx.js_throw(ctx.js_error(
 							message: err.msg()
 						))
@@ -124,25 +137,45 @@ fn InProcVjsxHostApi.database_builder(mut state VjsxExecutorState, idx int) vjsx
 					return ctx.js_throw(ctx.js_error(message: err.msg(), name: 'TypeError'))
 				}
 			}
-			spawn vjsx_database_worker(mut bridge, database, req, request_json, operation.completion, operation.cancel)
+			bridge.submit(&VjsxDatabaseWork{
+				database: database
+				req: req
+				request_json: request_json
+				port: operation.completion
+				token: operation.cancel
+			})
 			return operation.promise
 		})
 	}
 }
 
-fn vjsx_database_worker(mut bridge VjsxDatabaseBridge, database DatabaseBackend, req DatabaseWireRequest, request_json string, port vjsx.RuntimeHostAsyncCompletionPort, token vjsx.RuntimeHostAsyncCancelToken) {
-	defer {
+// Admission reserves a slot before constructing the Promise. The channel
+// fits every reserved slot, including rollback capacity. No JS values leave
+// the lane and each operation still owns a separate callback lifetime.
+fn (mut bridge VjsxDatabaseBridge) submit(work &VjsxDatabaseWork) {
+	bridge.mu.@lock()
+	if bridge.closed {
+		bridge.workers--
+		bridge.mu.unlock()
+		work.port.reject('database_busy_or_closed')
+		return
+	}
+	if bridge.started < bridge.workers {
+		bridge.started++
+		spawn bridge.serve_database()
+	}
+	bridge.jobs <- work
+	bridge.mu.unlock()
+}
+
+fn (mut bridge VjsxDatabaseBridge) serve_database() {
+	for {
+		work := <-bridge.jobs or { return }
+		run_scoped_database_work(work) or { work.port.reject('database_callback_scope_failed:${err}') }
 		bridge.mu.@lock()
 		bridge.workers--
 		bridge.mu.unlock()
 	}
-	run_scoped_database_work(&VjsxDatabaseWork{
-		database:     database
-		req:          req
-		request_json: request_json
-		port:         port
-		token:        token
-	}) or { port.reject('database_callback_scope_failed:${err}') }
 }
 
 // Cancellation callbacks are borrowed by the synchronous native backend. The
@@ -159,7 +192,7 @@ fn vjsx_database_worker_run(database DatabaseBackend, req DatabaseWireRequest, r
 			port.reject(err.msg())
 		}
 		if req.session_id != '' && stop() {
-			database.run_fn(json.encode(DatabaseWireRequest{ op: 'rollback', session_id: req.session_id }), fn () bool {
+			database.run_fn(json.encode(DatabaseWireRequest{ ...req, op: 'rollback', session_id: req.session_id }), fn () bool {
 				return false
 			}) or {}
 		}
@@ -170,7 +203,7 @@ fn vjsx_database_worker_run(database DatabaseBackend, req DatabaseWireRequest, r
 	// BEGIN may finish after an abort/close has won. Never orphan its lease.
 	if !delivered && req.op == 'begin' {
 		begin := json.decode[DatabaseWireRequest](response) or { return }
-		database.run_fn(json.encode(DatabaseWireRequest{ op: 'rollback', session_id: begin.session_id }), fn () bool {
+		database.run_fn(json.encode(DatabaseWireRequest{ ...req, op: 'rollback', session_id: begin.session_id }), fn () bool {
 			return false
 		}) or {}
 	}

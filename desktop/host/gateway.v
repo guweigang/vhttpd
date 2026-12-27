@@ -1,5 +1,6 @@
 module host
 
+import app_bundle
 import app_meta
 import json2 as json
 
@@ -11,7 +12,7 @@ pub mut:
 	resolver_url                string
 	propagation_timeout_seconds string
 	resources                   map[string]string
-	routes                      []GatewayRoute
+	routes                      []app_bundle.GatewayRoute
 	public_access               bool
 	production                  bool
 	redirect_port               int

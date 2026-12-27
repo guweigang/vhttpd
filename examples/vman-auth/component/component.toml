@@ -1,0 +1,29 @@
+version = 2
+
+[listeners.vmanauth]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 19887
+
+[engines.vmanauth]
+kind = "vjsx"
+entry = "app.mts"
+module_root = "."
+runtime_profile = "node"
+thread_count = 1
+enable_fs = true
+enable_network = true
+promise_timeout_ms = 30000
+signature_include = ["app.mts", "app.json", "index.html"]
+
+[adapters.vmanauth]
+kind = "http-handler"
+engine = "engine:vmanauth"
+
+[[pipelines]]
+id = "vmanauth.http"
+group = "vmanauth"
+ingress = "listener:vmanauth"
+match.paths = ["*"]
+egress = "adapter:vmanauth"

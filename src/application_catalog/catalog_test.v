@@ -86,3 +86,29 @@ fn test_builtin_instances_are_independent_of_module_and_site_group() {
 	}
 	assert view.apps.filter(it.builtin_entry!='').len == 2
 }
+
+fn test_gateway_owns_both_listeners_even_when_tenant_routes_sort_first() {
+	for id in ['edge', 'edge_http'] {
+		ingress := runtime_plan.ResourceRef{ domain: .listener, id: id }
+		plan := runtime_plan.RuntimePlan{
+			engines: {
+				'edge': runtime_plan.EnginePlan{
+					id: 'edge'
+					kind: 'vjsx'
+					options: runtime_plan.PlanOptions{
+						strings: {
+							'entry': 'builtin:acme'
+						}
+					}
+				}
+			}
+			pipelines: [
+				runtime_plan.PipelinePlan{ id: 'edge.route0', group: 'site:tenant', ingress: ingress },
+				runtime_plan.PipelinePlan{ id: id + '.unmatched', group: 'site:builtin:edge', ingress: ingress },
+			]
+		}
+		builder := Builder.new(plan)
+		assert builder.app_id_from_listener(id) == 'builtin:edge'
+		assert builder.app_id_from_pipeline(plan.pipelines[0]) == 'tenant'
+	}
+}

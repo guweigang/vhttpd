@@ -159,8 +159,15 @@ fn test_workspace_application_action_layout_fits_wide_and_narrow_details() {
 				detail := workbench_text_layout(localize_element(workbench_font_layout(rows.filter(it.id == 'workspace_app_detail')[0])))
 				title := detail.children.filter(it.id == 'workspace_application_name')[0].frame
 				content := detail.children.filter(it.id == 'workspace_application_details')[0].frame
-				header := detail.children.filter(it.id in ['workspace_app_variables_bodytest_container', 'workspace_app_deploy_bodytest_container', 'takeover_open_container', 'workspace_app_logs_bodytest_container'])
-				assert header.len == if remote { 2 } else { 4 }
+				header := detail.children.filter(it.id in ['workspace_app_variables_bodytest_container', 'workspace_app_deploy_bodytest_container', 'workspace_app_logs_bodytest_container'])
+				assert header.len == if remote { 2 } else { 3 }
+				debug := detail.children.filter(it.id == 'workspace_app_debug')
+				assert debug.len == if remote { 0 } else { 1 }
+				if !remote {
+					assert workspace_has_action(debug[0], 'takeover_open')
+					assert workspace_has_action(debug[0], 'takeover_database_open')
+					assert debug[0].frame.y > content.y + content.height
+				}
 				for action in header {
 					assert action.frame.x + action.frame.width <= detail.frame.width + 0.01
 					assert action.frame.y + action.frame.height < content.y
@@ -367,5 +374,54 @@ fn test_every_workspace_page_validates_with_sidebar_in_both_locations() ! {
 		app.workspace_page = .relay
 		assert app.handle_workspace_event('workspace_relay_library')
 		assert app.show_shared_relays && !app.show_remote
+	}
+}
+
+fn test_environment_actions_are_grouped_by_scope_after_localization() ! {
+	previous := workbench_language
+	defer { workbench_language = previous }
+	for language in ['zh-CN', 'en'] {
+		workbench_language = language
+		for remote in [false, true] {
+			mut app := Workshop{
+				projects: [host.Project{name: 'demo', config_path: '/demo/vhttpd.toml'}]
+				environment_id: if remote { 'server' } else { '' }
+				remote_snapshot: host.RemoteSnapshot{connected: true}
+			}
+			for width in [488.0, 708.0] {
+				tree := ui.screen(workbench_colors.paper, runtime_workspace_view(mut app, width, 660))
+				root := workbench_text_layout(localize_element(workbench_font_layout(tree)))
+				ui.validate_element_tree(root)!
+				groups := root.children.filter(it.id in ['workspace_controls', 'workspace_access', 'workspace_connection'])
+				assert groups.len == if remote { 3 } else { 2 }
+				assert workspace_has_action(groups[0], if remote { 'remote_start' } else { 'start' })
+				assert workspace_has_action(groups[1], 'profile_environment')
+				assert workspace_has_action(groups[1], if remote { 'remote_open' } else { 'admin' })
+				if remote {
+					assert workspace_has_action(groups[2], 'remote_disconnect')
+					assert workspace_has_action(groups[2], 'remote_edit')
+				} else {
+					assert workspace_has_action(groups[1], 'workspace_mcp')
+					assert workspace_has_action(groups[1], 'folder')
+				}
+				mut bottom := 0.0
+				for group in groups {
+					assert group.accessibility_role == 'group'
+					assert group.frame.y > bottom
+					bottom = group.frame.y + group.frame.height
+					body := group.children.last()
+					for i, action in body.children {
+						assert action.frame.x + action.frame.width <= body.frame.width + 0.01
+						assert action.frame.y + action.frame.height <= body.frame.height + 0.01
+						if i > 0 {
+							prev := body.children[i - 1].frame
+							assert action.frame.y >= prev.y + prev.height || action.frame.x >= prev.x + prev.width
+						}
+					}
+				}
+				assert groups[1].children.last().children[0].id == 'profile_environment_container'
+				assert root.children.filter(it.id == 'workspace_lifecycle_hint')[0].frame.y > bottom
+			}
+		}
 	}
 }

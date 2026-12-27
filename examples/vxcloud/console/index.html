@@ -1,0 +1,1539 @@
+<!doctype html>
+<html lang="zh-CN" data-auth="checking">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="application-name" content="vxcloud" />
+  <title>WeChat Cloud · 微信云 | VMan 微客部落</title>
+  <link rel="icon" href="/favicon.ico?v=product" sizes="any" />
+  <link rel="icon" type="image/png" href="/favicon.png?v=product" sizes="192x192" />
+  <link rel="apple-touch-icon" href="/favicon.png?v=product" />
+  <script>
+    // Decide initial view synchronously before first paint to prevent login flash on refresh.
+    (function () {
+      try {
+        var hasToken = Boolean(localStorage.getItem('vxcloud_session'));
+        document.documentElement.dataset.auth = hasToken ? 'checking' : 'guest';
+      } catch (_) {
+        document.documentElement.dataset.auth = 'guest';
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #f6f9fc;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --line: #e2e8f0;
+      --line-strong: #cbd5e1;
+      --ink: #0f172a;
+      --ink-2: #334155;
+      --muted: #64748b;
+      --brand-grad: linear-gradient(135deg, #10b981 0%, #0ea5e9 100%);
+      --brand-grad-hover: linear-gradient(135deg, #059669 0%, #0284c7 100%);
+      --ok-bg: #ecfdf5;
+      --ok-line: #a7f3d0;
+      --ok-fg: #047857;
+      --warn-bg: #fffbeb;
+      --warn-line: #fde68a;
+      --warn-fg: #b45309;
+      --err-bg: #fef2f2;
+      --err-line: #fecaca;
+      --err-fg: #b91c1c;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-card: 0 14px 40px -12px rgba(15, 23, 42, 0.10), 0 2px 8px -2px rgba(15, 23, 42, 0.04);
+      --shadow-modal: 0 24px 64px -16px rgba(15, 23, 42, 0.24);
+    }
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      background:
+        radial-gradient(920px 520px at 10% -8%, rgba(16, 185, 129, 0.09), transparent 60%),
+        radial-gradient(840px 500px at 92% 0%, rgba(14, 165, 233, 0.10), transparent 58%),
+        var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .hidden { display: none !important; }
+
+    /* Auth state gating - zero flash */
+    #bootShell, #authShell, #appShell { display: none; }
+    html[data-auth="checking"] #bootShell { display: flex; }
+    html[data-auth="guest"] #authShell { display: flex; }
+    html[data-auth="authed"] #appShell { display: block; }
+
+    /* Boot loading screen (shown only while verifying existing session) */
+    #bootShell {
+      min-height: 100vh;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 24px;
+    }
+    .boot-bar {
+      width: 156px;
+      height: 3px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      overflow: hidden;
+    }
+    .boot-bar::after {
+      content: "";
+      display: block;
+      width: 48%;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--brand-grad);
+      animation: bootSlide 1.1s ease-in-out infinite;
+    }
+    @keyframes bootSlide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(260%); }
+    }
+    #bootRetry {
+      display: none;
+      margin-top: 4px;
+      text-align: center;
+    }
+
+    /* Centered Auth Shell */
+    /* Badges & Links */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.11);
+      color: #047857;
+      white-space: nowrap;
+    }
+    .badge.blue { background: rgba(14, 165, 233, 0.12); color: #0369a1; }
+    .badge.warn { background: var(--warn-bg); color: var(--warn-fg); border: 1px solid var(--warn-line); }
+    .badge.gray { background: #f1f5f9; color: #64748b; }
+    .badge.err { background: var(--err-bg); color: var(--err-fg); }
+
+    .link-btn {
+      background: none;
+      border: 0;
+      padding: 0 2px;
+      color: #0284c7;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: inherit;
+    }
+    .link-btn:hover { text-decoration: underline; color: #0369a1; }
+
+    /* Topbar */
+    header.topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255, 255, 255, 0.90);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 62px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 28px; min-width: 0; }
+    .brand-lockup { display: flex; align-items: center; gap: 10px; text-decoration: none; flex-shrink: 0; }
+    nav.tabs { display: flex; align-items: center; gap: 6px; }
+    nav.tabs button {
+      background: transparent;
+      border: 0;
+      padding: 8px 14px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--muted);
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    nav.tabs button:hover { background: var(--surface-soft); color: var(--ink); }
+    nav.tabs button.active {
+      background: rgba(14, 165, 233, 0.10);
+      color: #0369a1;
+      font-weight: 600;
+    }
+    .user-chip { display: flex; align-items: center; gap: 10px; }
+    .avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      background: var(--brand-grad);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .user-meta { display: flex; flex-direction: column; line-height: 1.25; }
+    .user-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+    .user-email { font-size: 11px; color: var(--muted); }
+
+    /* Workspace */
+    main.workspace {
+      max-width: 1120px;
+      margin: 24px auto;
+      padding: 0 24px 72px;
+      display: grid;
+      gap: 20px;
+    }
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: var(--shadow-sm);
+    }
+    .stat-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .stat-val { font-size: 24px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; }
+    .stat-sub { font-size: 12px; color: var(--muted); margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .section-title { margin: 0; font-size: 17px; font-weight: 600; color: var(--ink); }
+    .section-desc { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px 22px;
+      box-shadow: var(--shadow-sm);
+    }
+    .project-group {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+    .project-head {
+      padding: 15px 20px;
+      background: var(--surface-soft);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .project-name { font-size: 15px; font-weight: 600; color: var(--ink); }
+    .env-grid {
+      padding: 16px 20px 20px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 14px;
+    }
+    .env-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .env-card:hover {
+      border-color: #cbd5e1;
+      box-shadow: 0 6px 18px -8px rgba(15, 23, 42, 0.10);
+    }
+    .env-meta { display: grid; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+    .env-meta-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .env-actions {
+      margin-top: 4px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--line);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .empty-box {
+      background: var(--surface);
+      border: 1px dashed var(--line-strong);
+      border-radius: 14px;
+      padding: 40px 24px;
+      text-align: center;
+      color: var(--muted);
+    }
+    .empty-box h3 { margin: 0 0 6px; font-size: 16px; color: var(--ink); }
+    .empty-box p { margin: 0 0 16px; font-size: 13px; }
+
+    /* Guide steps */
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .guide-step {
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      font-size: 13px;
+      color: var(--ink-2);
+    }
+    .guide-step strong { display: block; color: var(--ink); margin-bottom: 4px; font-size: 13.5px; }
+
+    /* Token banner */
+    .token-secret-box {
+      margin-top: 14px;
+      padding: 16px;
+      border-radius: 12px;
+      background: #f0fdf4;
+      border: 1px solid #86efac;
+      display: grid;
+      gap: 10px;
+    }
+    .token-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #ffffff;
+      border: 1px solid #bbf7d0;
+      border-radius: 9px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+    }
+    .token-line code { border: 0; background: transparent; padding: 0; word-break: break-all; }
+    .token-item {
+      padding: 13px 16px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .token-item.revoked { opacity: 0.62; background: var(--surface-soft); }
+
+    /* Form controls */
+    label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-2);
+      margin: 12px 0 5px;
+    }
+    label:first-of-type { margin-top: 0; }
+    input, select, button { font: inherit; }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 14px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input::placeholder { color: #94a3b8; }
+    input:focus, select:focus {
+      outline: none;
+      border-color: #0ea5e9;
+      box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.14);
+    }
+    input[type="checkbox"] { width: auto; padding: 0; margin: 0; }
+
+    button.btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 15px;
+      border-radius: 10px;
+      border: 0;
+      background: var(--brand-grad);
+      color: #ffffff;
+      font-weight: 600;
+      font-size: 13.5px;
+      cursor: pointer;
+      transition: filter 0.15s, transform 0.05s, opacity 0.15s;
+      white-space: nowrap;
+    }
+    button.btn:hover { background: var(--brand-grad-hover); }
+    button.btn:active { transform: translateY(1px); }
+    button.btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    button.btn.full { width: 100%; margin-top: 18px; padding: 11px 16px; font-size: 14px; }
+    button.btn.ghost {
+      background: var(--surface);
+      color: var(--ink-2);
+      border: 1px solid var(--line-strong);
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    button.btn.ghost:hover { background: var(--surface-soft); border-color: #94a3b8; }
+    button.btn.sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+    button.btn.danger {
+      background: #fff1f2;
+      color: #be123c;
+      border: 1px solid #fecdd3;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+    button.btn.danger:hover { background: #ffe4e6; }
+
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .muted { color: var(--muted); font-size: 13px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 1px 6px;
+      font-size: 12px;
+      color: #0f172a;
+    }
+
+    /* Inline auth alert */
+    .msg {
+      padding: 10px 13px;
+      border-radius: 10px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      display: none;
+    }
+    .msg.ok { display: block; background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--ok-fg); }
+    .msg.err { display: block; background: var(--err-bg); border: 1px solid var(--err-line); color: var(--err-fg); }
+
+    /* Floating Toast */
+    #toast {
+      position: fixed;
+      top: 18px;
+      right: 20px;
+      z-index: 90;
+      max-width: 380px;
+      padding: 11px 16px;
+      border-radius: 11px;
+      font-size: 13.5px;
+      font-weight: 500;
+      box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.22);
+      opacity: 0;
+      transform: translateY(-10px);
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
+    #toast.ok { background: #0f172a; color: #f8fafc; }
+    #toast.err { background: #b91c1c; color: #ffffff; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(15, 23, 42, 0.42);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal {
+      width: 100%;
+      max-width: 520px;
+      max-height: 86vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow-modal);
+      padding: 22px 24px;
+    }
+    .modal.wide { max-width: 720px; }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .modal-title { margin: 0; font-size: 16px; font-weight: 600; }
+    .modal-close {
+      background: transparent;
+      border: 0;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      font-size: 18px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .modal-close:hover { background: var(--surface-soft); color: var(--ink); }
+    .modal-foot {
+      margin-top: 18px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    /* Tables inside modals */
+    table.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 10px; }
+    table.tbl th, table.tbl td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    table.tbl th { color: var(--muted); font-weight: 600; background: var(--surface-soft); }
+
+    @media (max-width: 640px) {
+      .topbar-inner { padding: 0 14px; }
+      .user-meta { display: none; }
+      main.workspace { padding: 0 14px 56px; }
+      .env-grid { grid-template-columns: 1fr; }
+    }
+  /* Shared VMan account controls. Embedded so each component can run independently. */
+.vm-page{box-sizing:border-box;display:grid;place-items:center;grid-template-columns:minmax(0,1fr);min-height:100vh;min-height:100svh;padding:28px 20px;background:radial-gradient(ellipse at 10% 0%,#e9e6ff,transparent 56%),radial-gradient(ellipse at 94% 100%,#d8f3ef,transparent 52%),#f5f7fc;color:#18223a;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.vm-page *{box-sizing:border-box}
+.vm-page [hidden]{display:none!important}
+.vm-gate{display:grid;width:min(960px,100%);min-width:0;grid-template-columns:minmax(0,1fr) minmax(0,1.04fr);min-height:552px;border-radius:26px;background:#fff;overflow:hidden;box-shadow:0 24px 72px -20px #24335e38,0 0 0 1px #25376609}
+.vm-art{padding:40px;display:flex;flex-direction:column;justify-content:space-between;gap:24px;color:#fff;background:radial-gradient(circle at 80% 42%,#8873fa48,transparent 48%),linear-gradient(145deg,#1d1d49,#393087 65%,#5444bd)}
+.vm-brand{display:flex;align-items:center;gap:11px;font-size:22px;font-weight:700;letter-spacing:-.5px}
+.vm-brand>img{height:40px;width:40px;flex:none;border-radius:11px}
+.vm-emblem{width:22px;height:22px;border-radius:6px;flex:none}
+.vm-art>svg{display:block;width:100%;height:auto;max-height:278px;align-self:center}
+.vm-art h2{margin:0 0 6px;color:white;font-size:21px;line-height:1.45;letter-spacing:0;font-weight:650}
+.vm-art p{color:#dfddff;margin:0;font-size:14px}
+.vm-panel{min-width:0;align-self:center;padding:40px clamp(32px,4.5vw,56px);overflow-wrap:anywhere}
+.vm-panel h1{font-size:26px;letter-spacing:-.5px;line-height:1.35;margin:0;color:#17213a;font-weight:700}
+.vm-panel .vm-note{font-size:14px;line-height:1.65;margin:8px 0 22px;color:#606e87}
+.vm-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.vm-panel button,.vm-bind{font-family:inherit;font-size:14px;font-weight:600;line-height:1.5;display:inline-flex;align-items:center;justify-content:center;gap:9px;color:#192441;border:1px solid #d6deed;border-radius:11px;min-height:46px;width:100%;padding:10px 12px;margin:0;cursor:pointer;background:#fff;transition:background .15s,border-color .15s,box-shadow .15s}
+.vm-panel button:hover:enabled,.vm-bind:hover:enabled{background:#f6f7ff;border-color:#bcbfe5}
+.vm-panel button.primary,.vm-panel button.primary:enabled,.vm-panel #quickLogin[hidden]~#enter{background:#5144d9;color:#fff;border-color:transparent;box-shadow:0 3px 6px #4035ab1c}
+.vm-panel button.primary:hover:enabled,.vm-panel #quickLogin[hidden]~#enter:hover:enabled{background:#4335bd}
+.vm-panel button.text,.vm-panel button.text:hover:enabled{background:none;border-color:transparent;color:#5144cf;min-height:44px;padding:8px}
+.vm-panel button.text:hover:enabled{text-decoration:underline;text-underline-offset:4px}
+.vm-panel button:disabled,.vm-bind:disabled{opacity:.58;cursor:not-allowed}
+.vm-panel button:focus-visible,.vm-bind:focus-visible,.vm-panel a:focus-visible{outline:3px solid #beb8ff;outline-offset:2px}
+.vm-panel button svg,.vm-bind svg{width:19px;height:19px;flex:none}
+.vm-panel label{display:block;color:#253049;font-size:14px;line-height:1.5;font-weight:600;margin:0 0 7px}
+.vm-panel input:not([type=checkbox]){width:100%;display:block;margin:0;min-width:0;border:1px solid #d4dcee;color:#192441;background:white;border-radius:11px;height:46px;padding:0 13px;font:inherit;box-shadow:none}
+.vm-panel input::placeholder{color:#74809a}
+.vm-panel input:not([type=checkbox]):focus{outline:3px solid #5144d918;border-color:#776bea}
+.vm-panel input+label,.vm-panel .vm-field+label{margin-top:16px}
+.vm-panel .vm-field{position:relative}
+.vm-panel .vm-field input:not([type=checkbox]){padding-right:54px}
+.vm-panel button.vm-eye{position:absolute;right:1px;top:1px;width:44px;min-height:44px;padding:0;border:0;color:#61708b;background:transparent}
+.vm-panel .vm-divider{display:flex;align-items:center;gap:14px;color:#707e98;font-size:13px;line-height:20px;margin:18px 0}
+.vm-divider:before,.vm-divider:after{content:"";flex:1;height:1px;background:#e4e8f2}
+.vm-panel .vm-submit{margin-top:18px}
+.vm-panel .vm-link{margin-top:10px}
+.vm-panel .vm-message:not(:empty),.vm-result:not(:empty){display:block;margin:12px 0 0;padding:10px 13px;border-radius:10px;line-height:1.55;font-size:13px;color:#a32340;border:1px solid #ffdbdf;background:#fff5f6;overflow-wrap:anywhere}
+.vm-panel .vm-message.ok:not(:empty),.vm-result.ok:not(:empty){color:#106653;background:#ecfaf6;border-color:#cbeee5}
+.vm-panel .vm-message:empty,.vm-result:empty{display:none}
+.vm-account{margin:0 0 20px;background:#f5f6fd;color:#454d73;border:1px solid #e8eaf6;font-weight:550;font-size:14px;padding:14px;border-radius:12px;display:flex;align-items:center;gap:10px}
+.vm-account svg{width:22px;height:22px;color:#5144cf}
+.vm-panel footer{border-top:1px solid #e4e8f2;margin:18px 0 0;padding-top:16px;text-align:center;font-size:13px;color:#647089}
+.vm-panel footer a{color:#5144cf;font-weight:600;text-decoration:none}
+.vm-panel footer a:hover{text-decoration:underline}
+@media(max-width:800px){
+ .vm-page{padding:20px 16px}
+ .vm-gate{grid-template-columns:minmax(0,1fr);max-width:464px;min-height:0;border-radius:22px}
+ .vm-art{padding:21px 28px}
+ .vm-art>svg,.vm-art>div:last-child{display:none}
+ .vm-brand{font-size:20px}.vm-brand>img{height:36px;width:36px}
+ .vm-panel{padding:28px}.vm-panel h1{font-size:24px}
+ .vm-panel input:not([type=checkbox]){font-size:16px}
+}
+@media(max-width:440px){
+ .vm-page{padding:12px}.vm-panel,.vm-art{padding:20px}
+ .vm-panel .vm-note{margin-bottom:18px}
+}
+@media(prefers-reduced-motion:reduce){.vm-panel button,.vm-bind{transition:none}}
+.vm-panel .vm-legal{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:4px 16px;padding:14px 0 0;margin:20px 0 0;border-top:1px solid #e4e8f2;font-size:13px;line-height:24px}
+.vm-panel .vm-legal a,.vm-panel .vm-consent a{color:#493fc1;font-weight:500;text-decoration:none;white-space:nowrap}
+.vm-panel .vm-legal a:hover,.vm-panel .vm-consent a:hover{text-decoration:underline}
+.vm-panel .vm-consent{display:flex;align-items:flex-start;gap:9px;margin:16px 0;color:#47546c;font-size:13px;line-height:22px}
+form.vm-panel .vm-consent,.vm-panel form .vm-consent{margin-bottom:0}
+.vm-panel .vm-consent input[type=checkbox]{appearance:auto;flex:none;width:17px;height:17px;min-height:0;margin:2px 0 0;padding:0;accent-color:#5144cf;cursor:pointer}
+.vm-panel .vm-consent input:focus-visible{outline:3px solid #beb8ff;outline-offset:2px}
+.vm-panel .vm-consent label{display:inline;color:inherit;font:inherit;cursor:pointer;margin:0}
+.vm-panel #links{border:0;margin:0;padding-top:12px}
+.vm-brand .vm-name{font-size:clamp(18px,2vw,22px);white-space:nowrap;line-height:1.35}
+.vm-brand .vm-name small{font-size:.82em;font-weight:550;letter-spacing:0}
+@media(max-width:1030px) and (min-width:801px),(max-width:420px){
+ .vm-brand .vm-name small{display:block;font-size:13px;color:#e3e2ff}
+ .vm-brand .vm-name small b{display:none}
+}
+.vm-panel #links{display:grid;gap:6px}
+
+html[data-auth="guest"] #authShell{display:grid}
+#userBar .vm-bind{width:auto;min-height:40px;padding:8px 12px;color:#5144cf;white-space:nowrap}
+#userBar .user-meta{max-width:180px;overflow:hidden}
+.user-meta span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:1050px){
+ #userBar .user-meta,.brand-lockup .badge{display:none}
+ .topbar-left{gap:12px}
+}
+@media(max-width:820px){
+ .topbar-inner{height:auto;padding:10px 14px;flex-wrap:wrap;gap:10px}
+ .topbar-left{display:contents}
+ nav.tabs{order:3;width:100%}
+ nav.tabs button{flex:1;padding:8px 4px}
+ #userBar{gap:6px}#userBar .avatar{display:none}
+ #userBar .vm-bind{font-size:13px;padding:8px}
+}
+@media(max-width:380px){#userBar .vm-bind{gap:4px;padding-inline:5px}#userBar .vm-emblem{width:18px;height:18px}}
+/* Show the artwork within its transparent 16:9 canvas without stretching it. */
+.cloud-logo{display:block;position:relative;overflow:hidden;width:166px;aspect-ratio:552/140;flex:none}
+.cloud-logo img{position:absolute;display:block;width:126.812%;max-width:none;height:auto;left:-13.406%;top:-90.714%}
+#bootShell .cloud-logo,.vm-brand .cloud-logo{width:204px;max-width:100%}
+.vm-brand .cloud-logo img:first-child{clip-path:inset(0 60% 0 0)}
+.vm-brand .cloud-logo img+img{clip-path:inset(0 0 0 40%);filter:brightness(0) invert(1)}
+.brand-lockup .badge{align-self:flex-start;margin-top:1px;padding:2px 6px;border-radius:5px;background:#eff4f5;color:#527072;font-size:10px;line-height:1.4;font-weight:500}
+@media(max-width:480px){
+ .brand-lockup .cloud-logo{width:clamp(116px,39vw,154px)}
+ .vm-brand .cloud-logo{width:176px}
+}
+</style>
+</head>
+<body>
+  <div id="toast"></div>
+
+  <!-- Session Checking Screen (prevents login flash on page refresh) -->
+  <section id="bootShell">
+    <span class="cloud-logo"><img src="/logo.png?v=service" alt="微信云服务 · WECHAT CLOUD SERVICE"></span>
+    <div id="bootBar" class="boot-bar"></div>
+    <div id="bootRetry">
+      <p class="muted" id="bootErrText" style="margin:0 0 10px">连接控制台失败</p>
+      <div class="row" style="justify-content:center">
+        <button class="btn sm" onclick="bootstrap()">重试</button>
+        <button class="btn ghost sm" onclick="logout()">返回登录</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Unauthenticated: Single focused Login / Register card -->
+
+  <section id="authShell" class="vm-page">
+    <div class="vm-gate">
+      <div class="vm-art">
+<template id="vmanMark"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAAXNSR0IArs4c6QAAAHhlWElmTU0AKgAAAAgABAEaAAUAAAABAAAAPgEbAAUAAAABAAAARgEoAAMAAAABAAIAAIdpAAQAAAABAAAATgAAAAAAAAEsAAAAAQAAASwAAAABAAOgAQADAAAAAQABAACgAgAEAAAAAQAAAECgAwAEAAAAAQAAAEAAAAAAEz0GrAAAAAlwSFlzAAAuIwAALiMBeKU/dgAADBJJREFUaAXtmWlwXMWdwLv79bvnlDQaje7LpzBaIlvGGJOYRTbYJllSQCCUWQdqt7IhBSm+JPmwLtcm2ar9kMoeJIFUUbubzbKVzQGG4CDj2MgsPtYYLB+yETo8Gp0zmnvem3d19z6vHUoJeGRLY1OpUn+Y6Xmv/8fv///38d5Axhj4U27oT9n5S74vAXzaGVzKwFIGFhmBpRJaZAAXLb6UgUWHcJEKSmXgLZ1EHbpIA4sUH3PoYZ2UUFICgPXnnF0ZmmOfGkMO0J1p0p9xFgYAIxC+NWM9pLMZ+ikwxCl9WGeH404dBxcGABolyCfM/Xl6rw6O2m4eb9q5lR216RYD9OaJmDQb5RJlUvIwt0xGEYT4mHnKoj05tjtHk+RGp4IlHbI7S3qypN+kcNysQaxNXmgGKgX02QpsJwwhVtQY/E6GbhxzfjRrp2/MzE7Z5Lm4szHqfCfLNArEaJElrM0VfJAvlQFY+oGmL2X2nChwBLAqwa4WgEE5ja5i8GtB88l6gsWqEtV57besYvzFGP5xWjoPGfUgKEJ+1oQp20HgYLf3zqBYQtU8AAywXf36T0eKKiHAy9FqCVOEC5QWnAfQ8PdXXqiIbABSawkD89wyhlITbz97tmMvWA68yPEgBzKc0KFO85jb1SL/a6cHgFIlNA+AO3HjJuk5nDudsHyUcO4U8AucKiKLmlm4wz71XMd/BCL3sNpHShm5GsTEf2rxN5/q37kXrxX8lAgQFEyQMwkHsxy6rVrovStQJfJXk758vVR5uSNiaYIp23uHtyvA5YqU6Q4azcPzsyBRVKHTm17xj8NfKA4/T4deLG3m43edwRfoxRdeGNz2m/QtCiJotojPJV3lrolCkWwI4FfuCEAKx9L2x2XnXpkHwDTAU/ssCsHBewJPrVABYYZJYNbCH6bgSJrH7OfnW/eTh/Uz/25OvTdXb+m+MX68ePalU3bPv51dIWIGR5LwgxTIWoZBOAc8vcqzvydoAvA3vy3aRmlNJZdRV7QtjEgM9Pxaf22C/OBOX+8Doe0tMrOYUaRwOo9HZjNZ9vL4+lG+K3n814yW2vM/coQSO3n8lQy/4tWxtTM5zA/H4UTO0h3m0PvblTceqv6HjYFXJpz79uZZjLWGuY8EP7EzTwYggl9Zz+tH4DN9+v1vFCY19PyO6l89Xru5TTENShMajudPD7BDFdumR/XcZGyuDfd9TcwgQzmHgT/YPfLj0Zmo/qFvbV+/JMYLJKHZ7jRbrr78RP1zX6iJFrj7f1t4tk8rHAFP3i5CNI+H3J49e+Za/VgfNkfAwGkydo4mRNIbtQ8M2BU8/so6X0ctd3pYLyZNMpVy7lgeypmeLKla2XpZg7t8XTC17007Pz5lz46R2xs57veujB58d4bAfrXt4Ku6Q/iakLT70ZqH14ePRuHf9Rn/NWTOphk8ibY28d94UES/l/qYY1cuzMPnjuIx2vOE2M4j4QhUY2w6SX7Spz/9k/z0B8K376td2ShaKSN6ztjfeefQGc10l5H/b5Mm+WGKnS4Cy2S9J42h2JUDmZE3oue1wRUdJ86KRp6taRG/tb12/IL0zPOFF/u0eJIo4wweA+0St2eXhPE89eOamjcD7hgY8KLPrIAnzznZEaJmmGwzzFB0Clw8Zd5SAXOOPRMrxO9uQ0Rui5tV7X5XZjBPf3SGohnmnybecXvTCj4SvrQgDh6ceE+kZ4L+//3FbENAvqOmuu8ddD6L3VUY5gCcBOY0bKvl/vkZeVmDO37+xXn+DLhWXUW3tgk/3e15aKvI2QBPAmmcqhlCiBgdUCJZGY9l9EOJ3tWNP8sKWvLSwhHBIDTo+Aes4IhVnyb1VZdiWYhrx/Kp48trBt6x7SkjnJJGz7oHHdGTccRxyk0D7MBHtkg/2+3taBGuxXtX57VkwB3mNuiRuc1dQtcafmDWsPNM1ZlUpCLgBY0XbSc7m8/55JHa4GSWNnlhix9mBs3ECatqnGxeJ3T3eApa4lfRiZeFytEzxdyB+DJdrYL1vKBCkyLIHA8Ir0Z//3X/Iz2SKrm088f+slv48tc1f6Lblkube+Du5FRH2Neak8VJHnFBBcL2hvS+33yofbb9l0H/+6PFv90k1lSayaFRzrbCrXWpQuGfLuqvJyLGBxlyaHxrq48mgwIKEMhgHZ0MmANm7rs9tZ3LSh17PtHJeY8SnyCVKlj3/HBkbLrgc5zOBLoVNpgjuL4rb3VZ//LSBL+hFQb8rTJAOZbrn2grjm9Zb2mPtj2fbtH3TxUPDD/7l03ouDx10su32P0odroa5jDXHFb2f7UlqLqVc33tGufAHyit8AiP3dvoLK81mkPHhfy+6EEtNJsZ8D28oXHXjjA4/KE3oWXGHZh1mvwVa1dE1tztPSHXmGNa8fXBv/pi3QNdjdnznkJ1fF+s77io640VZmv4sa0NC/DedWshAK7YI+1CrV+CFX60YXVa8fxu6ngUTZ59jX376WUbVvvYuQmfzrhZO0jN5fWZQqsvCj35/4ltWhP45leXn3mVXUQTb069m1I9sHsl8/nqfPyXWq879peDukCAOpX7UjNvFxwEOa6jnefDx7IXen8XZVnhyZ1NOK2L6aJqUq9liXWgFzZczBEuqv31rhaSEg68HT2WHeRxNVzZihnnFJwvN4sR5Xpn45WiWCCAu0rsXCVVYY43KKwNil6PIgSPxqN9+2bXr6usq+RgUpc1gLn0yabwm7q/cDrdIHDdnwm99Xr8yOSYylcKXhXXBHCRhjHauVq+4s71fy0YALQG+c+3CExnPORAfVCmAs+rv9x7kQNoVbuCsiZJJwvrpFeFhqksZfsnb1lThxzw33tHBUGVCQZ1QYw4ptPPt4jNgXkO/SW4Fg7gKn28U66AUDAoqvHzkuBFeGzIPnY4/medQT0RJ8us91a1DmuYHJ5kUXBrZ/WJwzMTo44HYncwCvuwQYIIPH6bVMK/eW8tCmB1hL+7WQAawwijap9EOIniN34+EfBhIYgSd7XG8gJ3dhYcmsTB5pAX7HtpTAG8TBAMeXmEocZc8VU1C5y+l9kWBeDOhEe7FZUgoQhgpU9w91WO/+BEZuDdWXRPWwwoaCgNDkQRX8+L/Lm3R4ffzyvQ7Yow5OOLwEPhl9cr177pfmI2FgkAOlvE25t46C6aHIZ+RaHuqqIfOW+k6mvYcMZ6ZxjDkKCEEUgcevkcNalKeOZVOYhdkfVNQmfzdW+9f4SxWACE4BfvUiQHCCZjARkxxmGWrIsUxnLm+yMyC3iEkKjYqBDN8CIFFocBq5AFk8o2fHCT4or/kUPX+3OxAK69rg5xTROPdIo5rEsGqZQtxaudPitZXJVUKwuQY2N0KlWsDZkK0EXDXXw4jd3aiLs6FlX9l1HLAOA+8WzfrPAG4G1AMbGqqrKxCaAVI2KtwpBSUdAHzgE5YMl8riFAABEtKJhg22b5Wp5X5k1IGQBcG+vWSu11PNTcwyUqinJuMlon1geZ6gvZ6Qv9DlWhzws4LttWBQhBOmuvF7q7F755zaUqD4AkcX++ReWK7sM7yhWzEgG1sDIY4NJj72diEygUAm4lYa5QrRKOIM1xB4uXDv1laOUBcB3p/pwcCSHTYdliKsxVVgCJspnY8DByLEaLQBWhLBhe3hRxpAqsvWtRm9dc7rIBqF5u472KbTPHMiIs6OHZ0HA/5T1I9IPEFFB44BWJiEwOb9ouq77yhN8lKRuAq2vDDm8gBIFFKpniPmOm81lV8PFSgCsYzNGpT3DfEvoifPc2931t2Vo5AXwhYeO2ALWRh/GJTFyCPpVg2YECVEE2bXsxtcHmHWFvuGz144ahnACuuvseqquqki3H1vSCD3oUgmQCFCjxumMJMCSj7VvdvxQWu3nNTV+ZAerrPA/+RV28mJco74ZfokghnIdykun+NwJ33SLXLuLkPNfvj/plBnD1Pv3E6k0PBrEhII0KJpQsJOgQ2vxjq6Rv3KaWN/yuuYW8lfiI/qodBo6+NnXwF7GZmPsynlY3y3c+2vC5LTVcWYvnsvUbA3CFjOk5233Lq/rcM085635u4G4owFxDN6pf/jlwozy9it4lgKsE5qZdXsrATQv1VQwtZeAqgblpl5cycNNCfRVD/wfVO1FmnA+ofAAAAABJRU5ErkJggg==" alt=""></template>
+<div class="vm-brand"><span class="cloud-logo"><img src="/logo.png?v=service" alt="微信云服务 · WECHAT CLOUD SERVICE"><img src="/logo.png?v=service" alt=""></span></div>
+<svg viewBox="0 0 380 260" fill="none" aria-hidden="true">
+<g stroke="#e0dcff" opacity=".38"><ellipse cx="190" cy="135" rx="178" ry="64" transform="rotate(-24 190 135)"/><ellipse cx="190" cy="135" rx="178" ry="64" transform="rotate(24 190 135)"/><circle cx="190" cy="135" r="110" stroke-dasharray="3 7"/></g>
+<g fill="#9bf1d5"><circle cx="77" cy="57" r="6"/><circle cx="323" cy="206" r="8"/><circle cx="230" cy="33" r="3"/></g>
+<g fill="#ffcc81"><circle cx="60" cy="203" r="8"/><circle cx="304" cy="47" r="6"/><circle cx="140" cy="233" r="4"/></g>
+<path d="M141 178a39 39 0 0 1-3-78 55 55 0 0 1 107 7 36 36 0 0 1-2 71Z" fill="#bbb6ff"/><path d="M141 169a39 39 0 0 1-3-78 55 55 0 0 1 107 7 36 36 0 0 1-2 71Z" fill="white"/><path d="m166 107-17 15 17 15m47-30 17 15-17 15m-16-39-14 48" stroke="#5144d9" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<div><h2>微信小程序云托管</h2><p>管理项目、部署云函数，查看各环境的运行状态。</p></div></div>
+      <div class="vm-panel">
+        <form id="loginForm" onsubmit="doLogin(event)">
+          <h1>登录控制台</h1>
+          <p class="vm-note">已绑定 VMan 的开发者可以直接登录。</p>
+          <div id="cloudQuick" hidden>
+            <button type="button" class="primary" onclick="vmanCloud('login')" id="vmanLogin">使用 VMan 登录</button>
+            <div class="vm-divider">或使用邮箱登录</div>
+          </div>
+          <label for="loginEmail">邮箱</label>
+          <input id="loginEmail" type="email" autocomplete="username" placeholder="dev@example.com" required>
+          <label for="loginPassword">密码</label>
+          <div class="vm-field"><input id="loginPassword" type="password" autocomplete="current-password" placeholder="输入密码" required></div>
+          <button id="loginBtn" class="vm-submit" type="submit">使用邮箱登录</button>
+          <button type="button" class="text vm-link" onclick="switchAuthMode('register')">使用邀请码注册</button>
+        </form>
+        <form id="registerForm" class="hidden" onsubmit="doRegister(event)">
+          <h1>创建开发者账号</h1>
+          <p class="vm-note">使用微信云邀请码注册，登录后可绑定 VMan。</p>
+          <label for="regInvite">邀请码</label>
+          <input id="regInvite" autocomplete="off" placeholder="粘贴邀请码" required>
+          <label for="regEmail">邮箱</label>
+          <input id="regEmail" type="email" autocomplete="email" placeholder="dev@example.com" required>
+          <label for="regName">开发者昵称（选填）</label>
+          <input id="regName" autocomplete="nickname" placeholder="默认使用邮箱前缀">
+          <label for="regPassword">密码</label>
+          <div class="vm-field"><input id="regPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="设置 8 至 128 位密码" required></div>
+          <div class="vm-consent" id="agreement"><input type="checkbox" id="agree" required autocomplete="off" aria-labelledby="agreementText"><span id="agreementText"><label for="agree">我已阅读并同意</label><a href="https://vman.pub/privacy" target="_blank" rel="noopener noreferrer">《隐私政策》</a>和<a href="https://vman.pub/terms" target="_blank" rel="noopener noreferrer">《服务条款》</a></span></div>
+          <button disabled id="registerBtn" class="primary vm-submit" type="submit">注册并进入控制台</button>
+          <button type="button" class="text vm-link" onclick="switchAuthMode('login')">已有账号？返回登录</button>
+        </form>
+        <div id="authFlash" class="vm-message" role="alert"></div>
+        <div class="vm-legal"><a href="https://vman.pub/" target="_blank" rel="noopener noreferrer">微客部落官网</a><a href="https://vman.pub/privacy" target="_blank" rel="noopener noreferrer">隐私政策</a><a href="https://vman.pub/terms" target="_blank" rel="noopener noreferrer">服务条款</a></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Authenticated: Console Workspace -->
+  <div id="appShell">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <a class="brand-lockup" href="/console" onclick="event.preventDefault(); switchTab('envs')">
+            <span class="cloud-logo"><img src="/logo.png?v=service" alt="微信云服务 · WECHAT CLOUD SERVICE"></span>
+            <span class="badge">邀测版</span>
+          </a>
+          <nav class="tabs" aria-label="主导航">
+            <button id="tabBtnEnvs" class="active" onclick="switchTab('envs')">项目与环境</button>
+            <button id="tabBtnTokens" onclick="switchTab('tokens')">Workbench 令牌</button>
+          </nav>
+        </div>
+        <div class="user-chip" id="userBar"></div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- Overview Stats -->
+      <section class="stats-row">
+        <div class="stat-card">
+          <div class="stat-label">小程序项目</div>
+          <div class="stat-val" id="statProjects">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">托管云环境</div>
+          <div class="stat-val" id="statEnvs">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">有效接入令牌</div>
+          <div class="stat-val" id="statTokens">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Workbench Relay 地址</div>
+          <div class="stat-sub" style="margin-top:8px">
+            <code id="statRelayUrl">-</code>
+            <button class="btn ghost sm" onclick="copyText(state.relayURL, ' Relay 地址')">复制</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 1: Projects & Environments -->
+      <section id="tabEnvs" style="display:grid; gap:16px">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">项目与云环境</h2>
+            <p class="section-desc">在小程序 <code>client/vhttpd.js</code> 中配置环境 <code>baseURL</code> 即可直接调用云函数、云数据库与云存储。</p>
+          </div>
+          <div class="row">
+            <button class="btn ghost" onclick="openProjectModal()">+ 新建项目</button>
+            <button class="btn" onclick="openEnvModal()">+ 新建云环境</button>
+          </div>
+        </div>
+        <div id="projectsContainer" style="display:grid; gap:16px"></div>
+      </section>
+
+      <!-- Tab 2: Workbench PATs & Guide -->
+      <section id="tabTokens" class="hidden" style="display:grid; gap:16px">
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">通过 vhttpd Workbench 部署与联调</h2>
+              <p class="section-desc">只需配置一次 Relay 地址与令牌，即可零停机发布云函数、管理环境变量、查看运行日志与真机 Takeover 断点联调。</p>
+            </div>
+          </div>
+          <div class="guide-grid">
+            <div class="guide-step">
+              <strong>1. 生成接入令牌（PAT）</strong>
+              在下方为你的开发机创建一个令牌，令牌明文仅展示一次，请妥善保存。
+            </div>
+            <div class="guide-step">
+              <strong>2. 在 Workbench 添加远端目标</strong>
+              选择「添加远端目标 → Relay（Token 鉴权）」，填入 <code>wss://cloud.vman.pub/relay</code> 与 PAT。
+            </div>
+            <div class="guide-step">
+              <strong>3. 选中环境一键发布 / 回滚</strong>
+              选择本地云函数目录即可预览差异、零停机发布新版本或秒级回滚。
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head" style="margin-bottom:14px">
+            <div>
+              <h2 class="section-title">我的接入令牌（PAT）</h2>
+              <p class="section-desc">令牌撤销后对应 Workbench 会话重连将立即失效。</p>
+            </div>
+            <div class="row">
+              <input id="tokName" placeholder="令牌备注（如 MacBook Pro）" style="width:220px; padding:8px 11px" />
+              <button id="createTokenBtn" class="btn" onclick="createToken()">+ 生成新令牌</button>
+            </div>
+          </div>
+
+          <div id="newTokenBox" class="token-secret-box hidden">
+            <div class="row" style="justify-content:space-between">
+              <strong style="color:#065f46; font-size:13.5px">令牌已生成（Access Token 仅显示这一次，请立即复制保存）</strong>
+              <button class="btn ghost sm" onclick="$('newTokenBox').classList.add('hidden')">收起</button>
+            </div>
+            <div class="token-line">
+              <div><span class="muted">Relay 地址：</span><code id="newRelayUrl"></code></div>
+              <button class="btn ghost sm" onclick="copyText($('newRelayUrl').textContent, ' Relay 地址')">复制</button>
+            </div>
+            <div class="token-line">
+              <div><span class="muted">Access Token：</span><code id="newTokenValue"></code></div>
+              <button class="btn sm" onclick="copyText($('newTokenValue').textContent, ' Access Token')">复制令牌</button>
+            </div>
+          </div>
+
+          <div id="tokenList"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Shared Modal Host -->
+  <div id="modalBackdrop" class="modal-backdrop hidden" onclick="if (event.target === this) closeModal()">
+    <div id="modalBox" class="modal" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3 id="modalTitle" class="modal-title"></h3>
+        <button class="modal-close" type="button" onclick="closeModal()" aria-label="关闭">&times;</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+<script>
+const $ = id => document.getElementById(id);
+let token = localStorage.getItem('vxcloud_session') || '';
+let toastTimer = null;
+const state = {
+  user: null,
+  relayURL: '',
+  publicBaseURL: '',
+  projects: [],
+  environments: [],
+  tokens: [],
+  tab: 'envs',
+};
+
+function setAuthState(mode) {
+  document.documentElement.dataset.auth = mode;
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function fmtTime(ms) {
+  if (!ms) return '-';
+  const d = new Date(Number(ms));
+  if (Number.isNaN(d.getTime())) return '-';
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function toast(text, kind = 'ok') {
+  const el = $('toast');
+  el.textContent = text;
+  el.className = 'show ' + kind;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, 3000);
+}
+
+function authFlash(text, kind = 'err') {
+  const el = $('authFlash');
+  if (!text) { el.className = 'vm-message'; el.textContent = ''; return; }
+  el.className = 'vm-message ' + kind;
+  el.textContent = text;
+}
+
+async function copyText(text, label = '') {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`已复制${label}`);
+  } catch (_) {
+    toast('复制失败，请手动选中复制', 'err');
+  }
+}
+
+async function vmanWindow(client,mode){
+ const auth='https://auth.vman.pub'
+ const popup=window.open('about:blank','_blank','popup,width=490,height=720')
+ if(!popup)throw Error('请允许弹出 VMan 登录窗口。')
+ const encode=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+ const verifier=encode(crypto.getRandomValues(new Uint8Array(32)))
+ const challenge=encode(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)))
+ return new Promise((resolve,reject)=>{
+  const end=Date.now()+600000
+  function cleanup(){clearInterval(timer);window.removeEventListener('message',received)}
+  function received(e){
+   if(e.origin!==auth||e.source!==popup||e.data?.challenge!==challenge||!/^[a-f0-9]{64}$/.test(e.data.code))return
+   cleanup();resolve({mode,code:e.data.code,verifier})
+  }
+  const timer=setInterval(()=>{
+   if(popup.closed||Date.now()>end){cleanup();reject(Error('已取消登录或登录已过期。'))}
+  },800)
+  window.addEventListener('message',received)
+  popup.location=auth+'/#'+new URLSearchParams({client,challenge,mode})
+ })
+}
+
+function vmIcon(name){
+ if(name==='v'){
+  const mark=$('vmanMark').content.firstElementChild.cloneNode(false)
+  mark.className='vm-emblem'
+  mark.width=mark.height=22
+  return mark.outerHTML
+ }
+ const paths={
+
+  person:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  key:'<circle cx="8" cy="8" r="4"/><path d="M2 20a6 6 0 0 1 11-3M18 13v8m0-3h2"/><circle cx="18" cy="10" r="3"/>',
+  eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  hide:'<path d="m3 3 18 18M9 5.4C16 3 22 12 22 12s-1 2-3 3.8M5 8c-2 2-3 4-3 4s5 9 14 6.5M10 10a3 3 0 0 0 4 4"/>',
+  google:'<g stroke="none"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.07 5.07 0 0 1-2.2 3.32v2.77h3.56c2.08-1.92 3.28-4.74 3.28-8.1Z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.65l-3.56-2.77c-.99.66-2.26 1.05-3.72 1.05-2.86 0-5.29-1.93-6.16-4.53H2.17v2.84A11 11 0 0 0 12 23Z"/><path fill="#FBBC05" d="M5.84 14.1a6.7 6.7 0 0 1 0-4.2V7.06H2.17a11 11 0 0 0 0 9.88Z"/><path fill="#EA4335" d="M12 5.37c1.62 0 3.07.56 4.21 1.65l3.15-3.15A10.54 10.54 0 0 0 12 1a11 11 0 0 0-9.83 6.06L5.84 9.9C6.71 7.3 9.14 5.37 12 5.37Z"/></g>',
+  github:'<path fill="currentColor" stroke="none" d="M12 1a11 11 0 0 0-3.48 21.44c.55.1.75-.24.75-.53v-2.05c-3.06.66-3.7-1.3-3.7-1.3-.5-1.28-1.23-1.62-1.23-1.62-1-.68.08-.67.08-.67 1.1.08 1.68 1.14 1.68 1.14.99 1.68 2.59 1.2 3.22.91.1-.71.38-1.2.7-1.47-2.44-.28-5-1.22-5-5.44 0-1.2.42-2.18 1.13-2.95-.12-.28-.5-1.4.1-2.91 0 0 .93-.3 3.03 1.13a10.6 10.6 0 0 1 5.52 0c2.1-1.43 3.02-1.13 3.02-1.13.6 1.51.22 2.63.1 2.91.71.77 1.14 1.75 1.14 2.95 0 4.23-2.57 5.16-5.02 5.43.4.34.75 1.01.75 2.04v3.03c0 .29.2.64.76.53A11 11 0 0 0 12 1Z"/>'
+ }
+ return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+paths[name]+'</svg>'
+}
+for(const field of document.querySelectorAll('.vm-field')){
+ const input=field.querySelector('input'),b=document.createElement('button')
+ b.className='vm-eye';b.type='button'
+ const set=show=>{
+  input.type=show?'text':'password'
+  b.setAttribute('aria-label',(show?'隐藏':'显示')+(input.id==='token'?'工作区密钥':'密码'))
+  b.innerHTML=vmIcon(show?'hide':'eye')
+ }
+ b.onclick=()=>set(input.type==='password')
+ field.append(b);set(false)
+ input.form.addEventListener('submit',()=>set(false))
+ field.addEventListener('mask',()=>set(false))
+}
+
+const hasVman=location.hostname==='cloud.vman.pub'
+$('cloudQuick').hidden=!hasVman
+$('vmanLogin').innerHTML=vmIcon('v')+'使用 VMan 登录'
+$('loginBtn').classList.toggle('primary',!hasVman)
+if(!hasVman)$('loginForm').querySelector('p').textContent='使用开发者邮箱和密码登录。'
+$('agree').onchange=()=>{$('registerBtn').disabled=!$('agree').checked}
+function lockCloud(busy){
+ for(const b of document.querySelectorAll('#authShell button'))b.disabled=busy
+ $('agree').disabled=busy
+ $('registerBtn').disabled=busy||!$('agree').checked
+}
+function cloudMessage(e){
+ return ({INVALID_EMAIL:'请输入有效的邮箱地址。',INVALID_CREDENTIALS:'邮箱或密码不正确，请重试。',ACCOUNT_DISABLED:'该账号已停用，请联系管理员。',INVALID_PASSWORD:'请设置 8 至 128 位密码。',EMAIL_EXISTS:'邮箱已注册，请返回登录。',INVITE_REQUIRED:'请输入邀请码。',INVALID_INVITE_CODE:'邀请码无效，请检查后重试。',INVITE_EXPIRED:'邀请码已过期，请申请新的邀请码。',INVITE_EXHAUSTED:'邀请码已用完，请申请新的邀请码。'})[e.code]||'操作未完成，请检查网络后重试。'
+}
+async function vmanCloud(mode){
+  const initial=token,binding=mode==='bind',button=$(binding?'cloudBind':'vmanLogin')
+  if(button.disabled)return
+  const label=button.innerHTML
+  if(!binding){authFlash('');lockCloud(true)}
+  button.disabled=true;button.textContent='等待确认…'
+  try{
+    const grant=await vmanWindow('cloud',mode)
+    if(initial!==token)return
+    const r=await api('/api/console/vman','POST',grant)
+    if(mode==='bind'){toast('已绑定 VMan 账号');return}
+    token=r.token
+    localStorage.setItem('vxcloud_session',token)
+    await loadConsoleData()
+    setAuthState('authed')
+  }catch(e){
+    const msg=e.code==='IDENTITY_UNLINKED'?'请先用原账号登录或凭邀请注册，再绑定 VMan 账号。':e.code==='IDENTITY_CONFLICT'?'此 VMan 账号已关联其他开发者。':'登录未完成，请重试。'
+    const detail=e.message?.includes('弹出')||e.message?.includes('取消')?e.message:msg
+    if(binding)toast(detail,'err');else authFlash(detail,'err')
+  }finally{
+    button.disabled=false;button.innerHTML=label
+    if(!binding)lockCloud(false)
+  }
+}
+async function api(path, method = 'GET', body) {
+  const res = await fetch(path, {
+    method,
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data?.error?.message || data?.error?.code || ('HTTP ' + res.status));
+    err.status = res.status;
+    err.code = data?.error?.code || '';
+    throw err;
+  }
+  return data;
+}
+
+function switchAuthMode(mode, updateHash = true) {
+  authFlash('');
+  const isReg = mode === 'register';
+  $('agree').checked=false; $('registerBtn').disabled=true;
+  $('loginForm').classList.toggle('hidden', isReg);
+  $('registerForm').classList.toggle('hidden', !isReg);
+  for(const field of document.querySelectorAll('.vm-field'))field.dispatchEvent(new Event('mask'))
+  if(!updateHash)return
+  history.replaceState(null, '', isReg ? '#register' : '#login');
+  setTimeout(() => {
+    const first = isReg ? ($('regInvite').value ? $('regEmail') : $('regInvite')) : $('loginEmail');
+    first?.focus();
+  }, 0);
+}
+
+function switchTab(tab) {
+  state.tab = tab;
+  $('tabEnvs').classList.toggle('hidden', tab !== 'envs');
+  $('tabTokens').classList.toggle('hidden', tab !== 'tokens');
+  $('tabBtnEnvs').classList.toggle('active', tab === 'envs');
+  $('tabBtnTokens').classList.toggle('active', tab === 'tokens');
+  history.replaceState(null, '', tab === 'tokens' ? '#tokens' : '#envs');
+}
+
+function openModal(title, html, { wide = false } = {}) {
+  $('modalTitle').textContent = title;
+  $('modalBody').innerHTML = html;
+  $('modalBox').classList.toggle('wide', wide);
+  $('modalBackdrop').classList.remove('hidden');
+}
+
+function closeModal() {
+  $('modalBackdrop').classList.add('hidden');
+  $('modalBody').innerHTML = '';
+}
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('modalBackdrop').classList.contains('hidden')) closeModal();
+});
+
+async function doLogin(ev) {
+  if (ev) ev.preventDefault();
+  authFlash('');
+  const btn = $('loginBtn');
+  if(btn.disabled)return;lockCloud(true);
+  btn.textContent = '登录中…';
+  try {
+    const r = await api('/api/console/login', 'POST', {
+      email: $('loginEmail').value.trim(),
+      password: $('loginPassword').value,
+    });
+    token = r.token;
+    localStorage.setItem('vxcloud_session', token);
+    $('loginPassword').value = '';
+    await loadConsoleData();
+    setAuthState('authed');
+    toast('登录成功');
+  } catch (e) {
+    authFlash(cloudMessage(e), 'err');
+  } finally {
+    lockCloud(false);
+    btn.textContent = '使用邮箱登录';
+  }
+}
+
+async function doRegister(ev) {
+  if (ev) ev.preventDefault();
+  authFlash('');
+  const btn = $('registerBtn');
+  if(!$('agree').checked)return;
+  if(btn.disabled)return;lockCloud(true);
+  btn.textContent = '注册中…';
+  try {
+    const r = await api('/api/console/register', 'POST', {
+      accepted: $('agree').checked,
+      inviteCode: $('regInvite').value.trim(),
+      email: $('regEmail').value.trim(),
+      displayName: $('regName').value.trim(),
+      password: $('regPassword').value,
+    });
+    token = r.token;
+    localStorage.setItem('vxcloud_session', token);
+    $('regPassword').value = '';
+    await loadConsoleData();
+    setAuthState('authed');
+    toast('注册成功，欢迎使用微信云');
+  } catch (e) {
+    authFlash(cloudMessage(e), 'err');
+  } finally {
+    lockCloud(false);
+    btn.textContent = '注册并进入控制台';
+  }
+}
+
+function logout(notice = '') {
+  token = '';
+  localStorage.removeItem('vxcloud_session');
+  state.user = null;
+  closeModal();
+  setAuthState('guest');
+  switchAuthMode('login', false);
+  if (notice) authFlash(notice, 'err');
+}
+
+async function loadConsoleData() {
+  const [me, prjs, envs, toks] = await Promise.all([
+    api('/api/console/me'),
+    api('/api/console/projects'),
+    api('/api/console/envs'),
+    api('/api/console/tokens'),
+  ]);
+  state.user = me.user;
+  state.relayURL = me.relayURL || '';
+  state.publicBaseURL = me.publicBaseURL || '';
+  state.projects = prjs.projects || [];
+  state.environments = envs.environments || [];
+  state.tokens = toks.tokens || [];
+  renderConsole();
+}
+
+function renderConsole() {
+  const u = state.user;
+  if (!u) return;
+  const initial = (u.displayName || u.email || 'U').trim().charAt(0).toUpperCase();
+  $('userBar').innerHTML = `
+    <span class="avatar">${escapeHtml(initial)}</span>
+    <div class="user-meta">
+      <span class="user-name">${escapeHtml(u.displayName || u.email)}</span>
+      <span class="user-email">${escapeHtml(u.email)}</span>
+    </div>
+    ${hasVman?'<button id="cloudBind" class="vm-bind" onclick="vmanCloud(&quot;bind&quot;)">'+vmIcon('v')+'绑定 VMan</button>':''}
+    <button class="btn ghost sm" onclick="logout()">退出</button>
+  `;
+
+  $('statProjects').textContent = state.projects.length;
+  $('statEnvs').textContent = state.environments.length;
+  $('statTokens').textContent = state.tokens.filter(t => !t.revoked).length;
+  $('statRelayUrl').textContent = state.relayURL || 'wss://cloud.vman.pub/relay';
+
+  renderProjectsAndEnvs();
+  renderTokens();
+}
+
+function renderProjectsAndEnvs() {
+  const box = $('projectsContainer');
+  if (!state.projects.length) {
+    box.innerHTML = `
+      <div class="empty-box">
+        <h3>还没有小程序项目</h3>
+        <p>先创建一个小程序项目，再为它创建 dev / prod 托管云环境。</p>
+        <button class="btn" onclick="openProjectModal()">+ 创建第一个项目</button>
+      </div>`;
+    return;
+  }
+
+  const envsByProject = new Map();
+  for (const p of state.projects) envsByProject.set(p.projectId, []);
+  for (const e of state.environments) {
+    if (!envsByProject.has(e.project_id)) envsByProject.set(e.project_id, []);
+    envsByProject.get(e.project_id).push(e);
+  }
+
+  box.innerHTML = state.projects.map(p => {
+    const envs = envsByProject.get(p.projectId) || [];
+    const envCards = envs.length ? envs.map(e => `
+      <div class="env-card">
+        <div class="row" style="justify-content:space-between">
+          <div class="row">
+            <strong style="font-size:15px">${escapeHtml(e.env_name)}</strong>
+            <span class="badge ${e.active_release_id ? '' : 'gray'}">${e.active_release_id ? '已发布' : '待部署'}</span>
+          </div>
+          <code>${escapeHtml(e.env_id)}</code>
+        </div>
+        <div class="env-meta">
+          <div class="env-meta-row">
+            <span class="muted">API baseURL：</span>
+            <code>${escapeHtml(e.public_base_url)}</code>
+            <button class="btn ghost sm" onclick="copyText('${escapeHtml(e.public_base_url)}', ' baseURL')">复制</button>
+          </div>
+          <div class="env-meta-row">
+            <span class="muted">当前版本：</span>
+            <code>${escapeHtml(e.active_release_id || '尚未发布')}</code>
+          </div>
+          <div class="env-meta-row">
+            <span class="muted">微信凭据：</span>
+            ${e.wx_app_id
+              ? `<code>${escapeHtml(e.wx_app_id)}</code> <span class="badge ${e.wx_secret_configured ? '' : 'warn'}">${e.wx_secret_configured ? 'Secret 已加密' : '未配置 Secret'}</span>`
+              : `<span class="badge warn">未配置 AppID</span>`}
+          </div>
+        </div>
+        <div class="env-actions">
+          <button class="btn ghost sm" onclick="openCredentialsModal('${escapeHtml(e.env_id)}')">微信凭据</button>
+          <button class="btn ghost sm" onclick="openVarsModal('${escapeHtml(e.env_id)}')">环境变量</button>
+          <button class="btn ghost sm" onclick="openReleasesModal('${escapeHtml(e.env_id)}')">版本与回滚</button>
+          <button class="btn ghost sm" onclick="openLogsModal('${escapeHtml(e.env_id)}')">运行日志</button>
+        </div>
+      </div>`).join('')
+      : `<div class="muted" style="grid-column:1/-1; padding:8px 0">该项目还没有云环境，点击右上角「+ 添加云环境」即可创建。</div>`;
+
+    return `
+      <div class="project-group">
+        <div class="project-head">
+          <div>
+            <div class="row">
+              <span class="project-name">${escapeHtml(p.name)}</span>
+              <code>${escapeHtml(p.projectId)}</code>
+            </div>
+            ${p.description ? `<div class="muted" style="margin-top:2px; font-size:12.5px">${escapeHtml(p.description)}</div>` : ''}
+          </div>
+          <button class="btn ghost sm" onclick="openEnvModal('${escapeHtml(p.projectId)}')">+ 添加云环境</button>
+        </div>
+        <div class="env-grid">${envCards}</div>
+      </div>`;
+  }).join('');
+}
+
+function renderTokens() {
+  const el = $('tokenList');
+  if (!state.tokens.length) {
+    el.innerHTML = '<div class="muted" style="padding:18px 0 4px; text-align:center">尚未创建任何接入令牌。</div>';
+    return;
+  }
+  el.innerHTML = state.tokens.map(t => `
+    <div class="token-item ${t.revoked ? 'revoked' : ''}">
+      <div>
+        <div class="row">
+          <strong>${escapeHtml(t.name)}</strong>
+          <code>${escapeHtml(t.tokenId)}</code>
+          <span class="badge ${t.revoked ? 'gray' : ''}">${t.revoked ? '已撤销' : '有效'}</span>
+        </div>
+        <div class="muted" style="font-size:12px; margin-top:4px">
+          权限：<code>${escapeHtml(t.scopes)}</code> · 创建于 ${fmtTime(t.createdAt)}
+          ${t.lastUsedAt ? ` · 最近使用 ${fmtTime(t.lastUsedAt)}` : ''}
+        </div>
+      </div>
+      ${t.revoked ? '' : `<button class="btn danger" onclick="revokeToken('${escapeHtml(t.tokenId)}')">撤销</button>`}
+    </div>`).join('');
+}
+
+/* Modals: Create Project / Create Env */
+function openProjectModal() {
+  openModal('新建小程序项目', `
+    <form onsubmit="submitProject(event)">
+      <label for="mPrjName">项目名称</label>
+      <input id="mPrjName" placeholder="例如：我的咖啡点单小程序" required />
+      <label for="mPrjDesc">项目描述（可选）</label>
+      <input id="mPrjDesc" placeholder="简单备注项目用途" />
+      <div class="modal-foot">
+        <button type="button" class="btn ghost" onclick="closeModal()">取消</button>
+        <button id="mPrjSubmit" type="submit" class="btn">创建项目</button>
+      </div>
+    </form>
+  `);
+  setTimeout(() => $('mPrjName')?.focus(), 0);
+}
+
+async function submitProject(ev) {
+  ev.preventDefault();
+  const btn = $('mPrjSubmit');
+  btn.disabled = true;
+  try {
+    await api('/api/console/projects', 'POST', {
+      name: $('mPrjName').value.trim(),
+      description: $('mPrjDesc').value.trim(),
+    });
+    closeModal();
+    await loadConsoleData();
+    toast('项目已创建');
+  } catch (e) {
+    toast(e.message, 'err');
+    btn.disabled = false;
+  }
+}
+
+function openEnvModal(presetProjectId = '') {
+  if (!state.projects.length) {
+    toast('请先创建一个小程序项目', 'err');
+    openProjectModal();
+    return;
+  }
+  const opts = state.projects.map(p =>
+    `<option value="${escapeHtml(p.projectId)}" ${p.projectId === presetProjectId ? 'selected' : ''}>${escapeHtml(p.name)} (${escapeHtml(p.projectId)})</option>`
+  ).join('');
+  openModal('新建托管云环境', `
+    <form onsubmit="submitEnv(event)">
+      <label for="mEnvProject">所属项目</label>
+      <select id="mEnvProject">${opts}</select>
+      <label for="mEnvName">环境标识（小写字母/数字/短横线，如 dev / prod）</label>
+      <input id="mEnvName" value="prod" pattern="[a-z0-9][a-z0-9_-]{0,31}" required />
+      <label for="mEnvWxAppId">微信小程序 AppID（可选，稍后也可配置）</label>
+      <input id="mEnvWxAppId" placeholder="wx..." />
+      <label for="mEnvWxSecret">微信小程序 AppSecret（AES-256-GCM 加密保存）</label>
+      <input id="mEnvWxSecret" type="password" placeholder="可选" />
+      <div class="modal-foot">
+        <button type="button" class="btn ghost" onclick="closeModal()">取消</button>
+        <button id="mEnvSubmit" type="submit" class="btn">创建云环境</button>
+      </div>
+    </form>
+  `);
+}
+
+async function submitEnv(ev) {
+  ev.preventDefault();
+  const btn = $('mEnvSubmit');
+  btn.disabled = true;
+  try {
+    await api('/api/console/envs', 'POST', {
+      projectId: $('mEnvProject').value,
+      name: $('mEnvName').value.trim(),
+      wxAppId: $('mEnvWxAppId').value.trim(),
+      wxAppSecret: $('mEnvWxSecret').value.trim(),
+    });
+    closeModal();
+    await loadConsoleData();
+    toast('云环境已创建');
+  } catch (e) {
+    toast(e.message, 'err');
+    btn.disabled = false;
+  }
+}
+
+/* Modal: WeChat Credentials */
+function openCredentialsModal(envId) {
+  const env = state.environments.find(e => e.env_id === envId);
+  if (!env) return;
+  openModal(`微信凭据 · ${env.project_name} / ${env.env_name}`, `
+    <form onsubmit="submitCredentials(event, '${escapeHtml(envId)}')">
+      <label for="mCredAppId">微信小程序 AppID</label>
+      <input id="mCredAppId" value="${escapeHtml(env.wx_app_id)}" placeholder="wx..." />
+      <label for="mCredSecret">微信小程序 AppSecret（留空表示保留原密钥）</label>
+      <input id="mCredSecret" type="password" placeholder="${env.wx_secret_configured ? '已配置，输入新值可覆盖' : '请输入 AppSecret'}" />
+      <div class="modal-foot">
+        <button type="button" class="btn ghost" onclick="closeModal()">取消</button>
+        <button id="mCredSubmit" type="submit" class="btn">保存凭据</button>
+      </div>
+    </form>
+  `);
+}
+
+async function submitCredentials(ev, envId) {
+  ev.preventDefault();
+  const btn = $('mCredSubmit');
+  btn.disabled = true;
+  try {
+    const payload = { env_id: envId, wxAppId: $('mCredAppId').value.trim() };
+    const secret = $('mCredSecret').value.trim();
+    if (secret) payload.wxAppSecret = secret;
+    await api('/api/console/envs/credentials', 'POST', payload);
+    closeModal();
+    await loadConsoleData();
+    toast('微信凭据已更新并立即生效');
+  } catch (e) {
+    toast(e.message, 'err');
+    btn.disabled = false;
+  }
+}
+
+/* Modal: Env Variables */
+async function openVarsModal(envId) {
+  const env = state.environments.find(e => e.env_id === envId);
+  openModal(`环境变量 · ${env ? env.project_name + ' / ' + env.env_name : envId}`, '<p class="muted">正在加载环境变量…</p>', { wide: true });
+  try {
+    const r = await api('/api/console/vars/list', 'POST', { env_id: envId });
+    const vars = r.variables || [];
+    const rows = vars.map(v => `
+      <tr>
+        <td><code>${escapeHtml(v.key)}</code> ${v.system ? '<span class="badge blue">系统</span>' : ''}</td>
+        <td><code>${escapeHtml(v.value_preview || (v.configured ? '********' : '未配置'))}</code></td>
+        <td>${v.is_secret ? '<span class="badge gray">密文</span>' : '<span class="badge">明文</span>'}</td>
+        <td style="text-align:right">
+          ${v.system ? '<span class="muted">-</span>' : `<button class="btn danger sm" onclick="deleteEnvVar('${escapeHtml(envId)}', '${escapeHtml(v.key)}')">删除</button>`}
+        </td>
+      </tr>`).join('');
+    $('modalBody').innerHTML = `
+      <form onsubmit="submitEnvVar(event, '${escapeHtml(envId)}')" class="row" style="align-items:flex-end">
+        <div style="flex:1; min-width:140px">
+          <label for="mVarKey">变量名</label>
+          <input id="mVarKey" placeholder="例如 API_BASE_URL" pattern="[A-Za-z_][A-Za-z0-9_]{0,127}" required />
+        </div>
+        <div style="flex:1.4; min-width:160px">
+          <label for="mVarVal">变量值</label>
+          <input id="mVarVal" placeholder="输入值" required />
+        </div>
+        <label class="row" style="margin:0 4px 10px; cursor:pointer; user-select:none">
+          <input id="mVarSecret" type="checkbox" /> 加密保存
+        </label>
+        <button id="mVarSubmit" type="submit" class="btn" style="margin-bottom:1px">保存</button>
+      </form>
+      <table class="tbl">
+        <thead><tr><th>Key</th><th>预览</th><th>类型</th><th style="text-align:right">操作</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="4" class="muted">暂无变量</td></tr>'}</tbody>
+      </table>
+    `;
+  } catch (e) {
+    $('modalBody').innerHTML = `<p class="msg err" style="display:block">${escapeHtml(e.message)}</p>`;
+  }
+}
+
+async function submitEnvVar(ev, envId) {
+  ev.preventDefault();
+  const btn = $('mVarSubmit');
+  btn.disabled = true;
+  try {
+    await api('/api/console/vars/upsert', 'POST', {
+      env_id: envId,
+      set: [{ key: $('mVarKey').value.trim(), value: $('mVarVal').value, is_secret: $('mVarSecret').checked }],
+    });
+    toast('环境变量已保存并生效');
+    await openVarsModal(envId);
+  } catch (e) {
+    toast(e.message, 'err');
+    btn.disabled = false;
+  }
+}
+
+async function deleteEnvVar(envId, key) {
+  try {
+    await api('/api/console/vars/upsert', 'POST', { env_id: envId, remove: [key] });
+    toast(`已删除变量 ${key}`);
+    await openVarsModal(envId);
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+/* Modal: Releases & Rollback */
+async function openReleasesModal(envId) {
+  const env = state.environments.find(e => e.env_id === envId);
+  openModal(`发布历史与回滚 · ${env ? env.project_name + ' / ' + env.env_name : envId}`, '<p class="muted">正在加载版本历史…</p>', { wide: true });
+  try {
+    const r = await api('/api/console/releases', 'POST', { env_id: envId, limit: 20 });
+    const rels = r.releases || [];
+    const rows = rels.map(rel => `
+      <tr>
+        <td><code>${escapeHtml(rel.release_id)}</code> ${rel.active ? '<span class="badge">当前生效</span>' : ''}</td>
+        <td>${rel.functions.length ? rel.functions.map(f => `<code>${escapeHtml(f)}</code>`).join(' ') : '<span class="muted">-</span>'}</td>
+        <td>${escapeHtml(rel.note || '-')}</td>
+        <td class="muted">${fmtTime(rel.created_at)}</td>
+        <td style="text-align:right">
+          ${rel.active ? '<span class="muted">-</span>' : `<button class="btn ghost sm" onclick="doRollback('${escapeHtml(envId)}', '${escapeHtml(rel.release_id)}')">回滚到此版本</button>`}
+        </td>
+      </tr>`).join('');
+    $('modalBody').innerHTML = rels.length
+      ? `<table class="tbl"><thead><tr><th>Release</th><th>云函数</th><th>备注</th><th>发布时间</th><th style="text-align:right">操作</th></tr></thead><tbody>${rows}</tbody></table>`
+      : '<p class="muted">暂无发布记录，请在 vhttpd Workbench 中连接 Relay 首次发布云函数目录。</p>';
+  } catch (e) {
+    $('modalBody').innerHTML = `<p class="msg err" style="display:block">${escapeHtml(e.message)}</p>`;
+  }
+}
+
+async function doRollback(envId, releaseId) {
+  try {
+    await api('/api/console/rollback', 'POST', { env_id: envId, release_id: releaseId });
+    toast(`已零停机回滚至 ${releaseId}`);
+    await loadConsoleData();
+    await openReleasesModal(envId);
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+/* Modal: Function Logs */
+async function openLogsModal(envId, fnFilter = '') {
+  const env = state.environments.find(e => e.env_id === envId);
+  openModal(`云函数运行日志 · ${env ? env.project_name + ' / ' + env.env_name : envId}`, '<p class="muted">正在加载日志…</p>', { wide: true });
+  try {
+    const r = await api('/api/console/logs', 'POST', { env_id: envId, function_name: fnFilter, limit: 50 });
+    const logs = r.logs || [];
+    const rows = logs.map(l => `
+      <tr>
+        <td class="muted" style="white-space:nowrap">${fmtTime(l.created_at)}</td>
+        <td><code>${escapeHtml(l.function_name)}</code></td>
+        <td><span class="badge ${l.status >= 400 ? 'err' : ''}">${escapeHtml(l.status)}</span></td>
+        <td class="muted">${escapeHtml(l.duration_ms)} ms</td>
+        <td>${l.error_code ? `<code>${escapeHtml(l.error_code)}</code> ${escapeHtml(l.message || '')}` : '<span class="muted">OK</span>'}</td>
+      </tr>`).join('');
+    $('modalBody').innerHTML = `
+      <div class="row" style="justify-content:space-between; margin-bottom:6px">
+        <div class="row">
+          <input id="mLogFilter" value="${escapeHtml(fnFilter)}" placeholder="按函数名筛选（留空全部）" style="width:220px; padding:7px 10px" />
+          <button class="btn ghost sm" onclick="openLogsModal('${escapeHtml(envId)}', $('mLogFilter').value.trim())">刷新</button>
+        </div>
+        <span class="muted">最近 ${logs.length} 条</span>
+      </div>
+      <table class="tbl">
+        <thead><tr><th>时间</th><th>云函数</th><th>状态</th><th>耗时</th><th>详情</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="5" class="muted">暂无调用日志</td></tr>'}</tbody>
+      </table>
+    `;
+  } catch (e) {
+    $('modalBody').innerHTML = `<p class="msg err" style="display:block">${escapeHtml(e.message)}</p>`;
+  }
+}
+
+/* Tokens */
+async function createToken() {
+  const btn = $('createTokenBtn');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/console/tokens', 'POST', { name: $('tokName').value.trim() || 'workbench' });
+    $('tokName').value = '';
+    $('newRelayUrl').textContent = r.relayURL || state.relayURL;
+    $('newTokenValue').textContent = r.token;
+    $('newTokenBox').classList.remove('hidden');
+    await loadConsoleData();
+    toast('已生成新的 Workbench 接入令牌');
+  } catch (e) {
+    toast(e.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function revokeToken(id) {
+  try {
+    await api('/api/console/tokens/revoke', 'POST', { tokenId: id });
+    await loadConsoleData();
+    toast('已撤销接入令牌');
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+async function bootstrap() {
+  const params = new URLSearchParams(location.search);
+  const invite = params.get('invite') || params.get('code');
+
+  if (!token) {
+    setAuthState('guest');
+    if (invite) {
+      $('regInvite').value = invite;
+      switchAuthMode('register', false);
+    } else if (location.hash === '#register') {
+      switchAuthMode('register', false);
+    } else {
+      switchAuthMode('login', false);
+    }
+    return;
+  }
+
+  $('bootBar').style.display = 'block';
+  $('bootRetry').style.display = 'none';
+  setAuthState('checking');
+  try {
+    await loadConsoleData();
+    if (location.hash === '#tokens') switchTab('tokens');
+    else switchTab('envs');
+    setAuthState('authed');
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) {
+      logout('登录会话已过期，请重新登录');
+    } else {
+      $('bootBar').style.display = 'none';
+      $('bootErrText').textContent = '加载控制台失败：' + e.message;
+      $('bootRetry').style.display = 'block';
+    }
+  }
+}
+
+bootstrap();
+</script>
+</body>
+</html>

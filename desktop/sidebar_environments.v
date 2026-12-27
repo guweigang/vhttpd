@@ -73,8 +73,8 @@ fn (app &Workshop) sidebar_environment_list(frame ui.Rect) (ui.ListConfig, strin
 		}
 	} else {
 		for i, profile in app.environment_profiles() {
-			remote := app.remote_snapshot
-			state := if profile.id != remote.profile_id || !remote.connected {
+			remote := app.remote_session_for(profile.id)
+			state := if !remote.connected {
 				'未连接'
 			} else if remote.restarting {
 				'正在重启'

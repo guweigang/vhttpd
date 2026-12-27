@@ -1,6 +1,41 @@
 module main
 
 import host
+import ui
+
+fn test_sidebar_keeps_the_connection_status_of_unselected_remote_environments() {
+	first := host.RemoteProfile{id: 'first-runtime', server_id: 'server'}
+	second := host.RemoteProfile{id: 'second-runtime', server_id: 'server'}
+	mut app := Workshop{remote_profiles: [first, second]}
+	app.select_remote_profile(first)
+	app.receive_remote_sessions(host.RemoteSnapshot{sessions: {
+		first.id: host.RemoteSnapshot{
+			profile_id: first.id
+			connected: true
+			sequence: 1
+			instance: host.RemoteInstance{ready: true, version: '0.9.5'}
+		}
+		second.id: host.RemoteSnapshot{
+			profile_id: second.id
+			connected: true
+			sequence: 2
+			instance: host.RemoteInstance{ready: true, version: '0.9.6'}
+		}
+	}})
+
+	app.select_remote_profile(second)
+	frame := ui.rect(0, 0, 220, 300)
+	config, _, index, colors := app.sidebar_environment_list(frame)
+	assert index == 1
+	assert config.items[0].description == ui_text('vhttpd 0.9.5 · SSH 已连接')
+	assert config.items[1].description == ui_text('vhttpd 0.9.6 · SSH 已连接')
+	assert colors[config.items[0].id] == workbench_colors.sidebar_running
+
+	app.receive_remote_sessions(host.RemoteSnapshot{profile_id: first.id, sequence: 3})
+	updated, _, _, _ := app.sidebar_environment_list(frame)
+	assert updated.items[0].description == ui_text('版本待确认 · 未连接')
+	assert updated.items[1].description == config.items[1].description
+}
 
 fn test_sidebar_versions_follow_instance_then_its_bound_package() {
 	mut app := Workshop{

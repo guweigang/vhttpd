@@ -104,7 +104,7 @@ fn (mut app Workshop) handle_shared_relay_event(event string) bool {
 			app.shared_message = '连接已保存；已有项目保持原配置。可点击测试连接。'
 		}
 		'shared_delete' {
-			if !ui_confirm('删除共享连接', '仅从连接库删除；不会修改或删除任何项目中的 Relay 配置。') {
+			if !ui_confirm_action('删除共享连接', '仅从连接库删除；不会修改或删除任何项目中的 Relay 配置。', '删除', true) {
 				return true
 			}
 			if app.environment_id != '' { app.catalog_command(.relay_delete); return true }

@@ -43,9 +43,22 @@ fn test_database_worker_callback_scopes_keep_parallel_results_separate() ! {
 		close_fn: fn () {}
 	}
 	mut bridge := &VjsxDatabaseBridge{ workers: 2 }
+	defer { bridge.close() }
 	req := DatabaseWireRequest{ timeout_ms: 5000 }
-	spawn vjsx_database_worker(mut bridge, backend, req, 'left', left.completion, left.cancel)
-	spawn vjsx_database_worker(mut bridge, backend, req, 'right', right.completion, right.cancel)
+	bridge.submit(&VjsxDatabaseWork{
+		database:     backend
+		req:          req
+		request_json: 'left'
+		port:         left.completion
+		token:        left.cancel
+	})
+	bridge.submit(&VjsxDatabaseWork{
+		database:     backend
+		req:          req
+		request_json: 'right'
+		port:         right.completion
+		token:        right.cancel
+	})
 	deadline := time.now().unix_milli() + 5000
 	for session.pending_host_async_operation_count() > 0 {
 		session.drain_host_async_events()!

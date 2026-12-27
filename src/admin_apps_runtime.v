@@ -17,7 +17,11 @@ fn (app &App) admin_apps_snapshot() application_catalog.Snapshot {
    if identity.app_id != '' && (identity.app_id != found.app_id || identity.installation_id != found.installation_id) {identity_error='application_binding_ambiguous';break}
    identity=found
   }
-  groups[i]=application_catalog.Application{...group,identity:if identity_error == '' {identity} else {app_bundle.ApplicationIdentity{}},identity_error:identity_error}
+  mut gateway := app_bundle.GatewayView{}
+  if identity_error == '' && group.builtin_entry == 'builtin:acme' && identity.installation_id != '' {
+   gateway = app_bundle.gateway_snapshot(plan.source.config_path,identity) or {app_bundle.GatewayView{name:group.label}}
+  }
+  groups[i]=application_catalog.Application{...group,gateway:gateway,identity:if identity_error == '' {identity} else {app_bundle.ApplicationIdentity{}},identity_error:identity_error}
  }
  return application_catalog.Snapshot{...snapshot,apps:groups}
 }

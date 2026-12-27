@@ -214,7 +214,7 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 			}
 		}
 		'remote_delete' {
-			if !ui_confirm('移除远端连接', '只移除本机连接记录，远端运行环境和配置继续保留。') {
+			if !ui_confirm_action('移除远端连接', '只移除本机连接记录，远端运行环境和配置继续保留。', '移除', true) {
 				return true
 			}
 			host.save_remote_profiles(app.remote_profiles.filter(it.id != app.remote_id)) or {
@@ -240,7 +240,7 @@ fn (mut app Workshop) handle_remote_event(event string) bool {
 		'remote_restart' {
             if app.removal_sequence > 0 {return true}
 			if app.remote_upgrade_running() || app.deployment_running() { app.remote_message = '远端正在升级或部署应用，请等待操作结果。'; return true }
-			if ui_confirm('重启远端 vhttpd', '将先校验全部配置，再重启远端 vhttpd 进程及其中全部应用。重启期间连接会短暂中断，随后自动检查所有 include 配置是否生效。') {
+			if ui_confirm_action('重启远端 vhttpd', '将先校验全部配置，再重启远端 vhttpd 进程及其中全部应用。重启期间连接会短暂中断，随后自动检查所有 include 配置是否生效。', '重启', true) {
 				app.remote_message = ''
 				app.send_remote(.restart)
 			}
@@ -267,7 +267,7 @@ fn remote_instances_view(app &Workshop, width f64) []ui.Element {
 	heading_inset := if can_go_back && has_mcp_target { 258.0 } else if can_go_back { 168.0 } else if has_mcp_target { 90.0 } else { 0.0 }
 	mut rows := [
 		label('remote_heading', if app.environment_id == '' { '远端运行环境' } else { app.environment_name() + ' · 运行环境' }, 0, 28, width - heading_inset, 26, workbench_colors.ink),
-		label('remote_description', 'SSH 管理远端运行环境；停止后可启动，运行后可编辑配置、重启和检查生效。', 0, 68, width, 12, workbench_colors.muted),
+		label('remote_description', '通过 SSH 启动远端环境，或编辑配置、重启并检查生效。', 0, 68, width, 12, workbench_colors.muted),
 	]
 	if can_go_back {
 		rows << back_button('remote_close', if !app.remote_edit_connection { '返回服务器' } else { '返回运行环境' }, width - 156, 25, 156, !app.remote_snapshot.busy)
@@ -289,9 +289,10 @@ fn remote_instances_view(app &Workshop, width f64) []ui.Element {
 	if app.environment_id == '' && app.remote_profiles.len > 0 {
 		mut instances := []ui.ListItem{cap: app.remote_profiles.len}
 		for profile in app.remote_profiles {
-			state := if profile.id == app.remote_snapshot.profile_id && app.remote_snapshot.busy {
+			remote := app.remote_session_for(profile.id)
+			state := if remote.busy {
 				ui_text(' · 正在处理')
-			} else if profile.id == app.remote_snapshot.profile_id && app.remote_snapshot.connected {
+			} else if remote.connected {
 				ui_text(' · 已连接')
 			} else {
 				''

@@ -258,7 +258,7 @@ fn (mut app Workshop) handle_application_variable_event(event string) bool {
 		'application_variable_refresh' { app.apply_application_variable('list') }
 		'application_variable_import' {
 			if app.variable_editor.can_import_credentials && app.variable_editor.sequence == 0
-				&& ui_confirm('导入应用变量', '将在当前应用的目录中读取 .runtime/credentials.json。已有变量值会保留，导入项按密钥处理。') {
+				&& ui_confirm_action('导入应用变量', '将在当前应用的目录中读取 .runtime/credentials.json。已有变量值会保留，导入项按密钥处理。', '导入', false) {
 				app.apply_application_variable('import_scoped_credentials')
 			}
 		}

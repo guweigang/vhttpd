@@ -205,6 +205,14 @@ pub fn (plan RuntimePlan) listener_fallback_engine(listener_id string) ?EnginePl
 	if engines.len > 0 {
 		return engines[0]
 	}
+	// A protocol-only listener still owns its engine and its DB resources.
+	// Keep explicit fallback and HTTP engine precedence for mixed listeners.
+	if adapter := plan.listener_adapter(listener_id, 'mcp') {
+		ref := adapter.engine or { return none }
+		if ref.domain == .engine {
+			return plan.engines[ref.id] or { return none }
+		}
+	}
 	return none
 }
 

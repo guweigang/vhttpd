@@ -15,7 +15,12 @@ export default function handle(ctx) {
     emit: typeof globalThis.vhttpdHost?.emit === "function",
     snapshot: typeof globalThis.vhttpdHost?.snapshot === "function",
     readTextFile: typeof globalThis.vhttpdHost?.readTextFile === "function",
-    findCodexSessionPath: typeof globalThis.vhttpdHost?.findCodexSessionPath === "function"
+    findCodexSessionPath: typeof globalThis.vhttpdHost?.findCodexSessionPath === "function",
+    mail: typeof globalThis.vhttpdHost?.mail === "object",
+    mailSend: typeof globalThis.vhttpdHost?.mail?.send === "function",
+    mailList: typeof globalThis.vhttpdHost?.mail?.list === "function",
+    mailSearch: typeof globalThis.vhttpdHost?.mail?.search === "function",
+    mailRead: typeof globalThis.vhttpdHost?.mail?.read === "function"
   }, 200);
 }
 ') or {
@@ -53,6 +58,11 @@ export default function handle(ctx) {
 	assert outcome.response.body.contains('"snapshot":true')
 	assert outcome.response.body.contains('"readTextFile":true')
 	assert outcome.response.body.contains('"findCodexSessionPath":true')
+	assert outcome.response.body.contains('"mail":true')
+	assert outcome.response.body.contains('"mailSend":true')
+	assert outcome.response.body.contains('"mailList":true')
+	assert outcome.response.body.contains('"mailSearch":true')
+	assert outcome.response.body.contains('"mailRead":true')
 }
 
 fn test_inproc_vjsx_runtime_session_store_persists_across_requests() {

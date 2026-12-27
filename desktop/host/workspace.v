@@ -12,6 +12,7 @@ import application_logs
 pub struct RuntimeApplication {
 pub:
 	builtin_entry string
+ gateway app_bundle.GatewayView @[omitempty]
 	identity app_bundle.ApplicationIdentity
  identity_error string
  id        string

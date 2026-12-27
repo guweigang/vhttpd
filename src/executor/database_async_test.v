@@ -11,7 +11,7 @@ struct DatabaseTestHost {
 	access dbx.AsyncDatabaseAccess
 }
 
-pub fn (mut h DatabaseTestHost) vjsx_database_backend() !DatabaseBackend {
+pub fn (mut h DatabaseTestHost) vjsx_database_backend(_ string) !DatabaseBackend {
 	mut database := dbx.AsyncDatabase.new(h.access)
 	return DatabaseBackend{
 		run_fn:   fn [mut database] (request string, cancelled fn () bool) !string {

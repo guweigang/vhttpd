@@ -22,9 +22,34 @@ fn ui_text(text string) string { return l10n.text(workbench_language, text) }
 
 fn ui_text_in(context string, text string) string {return l10n.text_in(workbench_language,context,text)}
 
-fn ui_alert(title string, text string) { ui.alert(ui_text(title), ui_text(text)) }
+fn ui_alert_config(title string, text string) ui.MessageBoxConfig {
+	return ui.MessageBoxConfig{
+		title:         ui_text(title)
+		text:          ui_text(text)
+		style:         .info
+		buttons:       .ok
+		button_titles: [ui_text('好')]
+	}
+}
 
-fn ui_confirm(title string, text string) bool { return ui.confirm(ui_text(title), ui_text(text)) }
+fn ui_confirm_config(title string, text string, action_label string, warning bool) ui.MessageBoxConfig {
+	confirm_label := if action_label.len > 0 { action_label } else { '继续' }
+	return ui.MessageBoxConfig{
+		title:         ui_text(title)
+		text:          ui_text(text)
+		style:         if warning { ui.MessageBoxStyle.warning } else { ui.MessageBoxStyle.question }
+		buttons:       .ok_cancel
+		button_titles: [ui_text(confirm_label), ui_text('取消')]
+	}
+}
+
+fn ui_alert(title string, text string) { ui.message_box(ui_alert_config(title, text)) }
+
+fn ui_confirm_action(title string, text string, action_label string, warning bool) bool {
+	return ui.message_box(ui_confirm_config(title, text, action_label, warning)) == .ok
+}
+
+fn ui_confirm_restart(title string, text string) bool { return ui_confirm_action(title, text, '重启', true) }
 
 fn choose_language(preference string) {
 	if !l10n.valid_preference(preference) { return }

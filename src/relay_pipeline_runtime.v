@@ -2,6 +2,8 @@ module main
 
 import api.mcp.protocol as mcp_protocol
 import dispatch
+import executor
+import json2 as json
 import net.http
 import relay
 import runtime_plan
@@ -172,6 +174,9 @@ fn (mut app App) dispatch_relay_pipeline_adapter_egress_on_view(view PipelineDis
 	adapter_plan := view.plan.adapters[adapter_id] or {
 		return relay_pipeline_failure(exchange, 404, 'relay_adapter_unknown:${adapter_id}',
 			'relay_adapter_unknown')
+	}
+	if adapter_plan.kind == 'http-handler' && adapter_plan.engine != none {
+		return app.dispatch_relay_http_handler_adapter(view, adapter_plan, adapter_id, exchange)
 	}
 	if adapter_plan.kind == 'debug-control' {
 		return app.dispatch_takeover_control(view, adapter_plan, exchange)
@@ -446,4 +451,257 @@ fn relay_pipeline_failure(exchange dispatch.Exchange, status int, error string, 
 		error:       error
 		error_class: error_class
 	}
+}
+
+struct RelayAuthRequestPayload {
+	relay_id    string
+	carrier_id  string
+	node_id     string
+	token       string
+	remote_addr string
+	path        string
+}
+
+struct RelayAuthResponsePayload {
+	ok           bool
+	principal_id string
+	scopes       string
+	metadata     map[string]string
+	error        string
+}
+
+struct RelayTakeoverAuthRequestPayload {
+	relay_id     string
+	carrier_id   string
+	principal_id string
+	scopes       string
+	app_id       string
+	accounts     []string
+}
+
+fn relay_extract_bearer_token(frame_headers map[string]string, conn_headers map[string]string) string {
+	for source in [frame_headers, conn_headers] {
+		for key, value in source {
+			if key.to_lower() == 'authorization' {
+				trimmed := value.trim_space()
+				if trimmed.len > 7 && trimmed[..7].to_lower() == 'bearer ' {
+					return trimmed[7..].trim_space()
+				}
+			}
+		}
+	}
+	return ''
+}
+
+fn relay_resolve_auth_engine(view PipelineDispatchView, raw_adapter string) !string {
+	mut adapter_id := raw_adapter.trim_space()
+	if adapter_id.starts_with('adapter:') {
+		adapter_id = adapter_id['adapter:'.len..]
+	}
+	adapter_plan := view.plan.adapters[adapter_id] or {
+		return error('relay_auth_adapter_unknown:${adapter_id}')
+	}
+	if adapter_plan.kind != 'http-handler' {
+		return error('relay_auth_adapter_unsupported:${adapter_plan.kind}')
+	}
+	engine_ref := adapter_plan.engine or {
+		return error('relay_auth_engine_missing:${adapter_id}')
+	}
+	return engine_ref.id
+}
+
+fn (mut app App) relay_engine_owner(engine_id string) &App {
+	if owner := app.takeover_engine_owners[engine_id] {
+		return owner
+	}
+	return &app
+}
+
+fn (mut app App) authenticate_relay_session(descriptor relay.RelayDescriptor, carrier_id string, frame relay.WireFrame, conn_headers map[string]string, remote_addr string, path string) !RelayAuthIdentity {
+	if descriptor.auth_adapter.trim_space() == '' {
+		return error('relay_auth_not_configured')
+	}
+	token := relay_extract_bearer_token(frame.headers, conn_headers)
+	if token == '' {
+		return error('unauthorized')
+	}
+	view := app.pipeline_dispatch_view()
+	engine_id := relay_resolve_auth_engine(view, descriptor.auth_adapter)!
+	mut owner_app := app.relay_engine_owner(engine_id)
+	owner_view := owner_app.pipeline_dispatch_view()
+	auth_path := '/' + descriptor.auth_route.trim_space().trim_left('/')
+	payload := json.encode(RelayAuthRequestPayload{
+		relay_id:    descriptor.id
+		carrier_id:  carrier_id
+		node_id:     frame.metadata['node_id'] or { '' }
+		token:       token
+		remote_addr: remote_addr
+		path:        path
+	})
+	mut req := http.Request{
+		method: .post
+		url:    auth_path
+		data:   payload
+		host:   'vhttpd.internal'
+	}
+	req.header.set(.content_type, 'application/json')
+	req.header.set_custom('x-vhttpd-relay-internal', '1') or {}
+	req.header.set_custom('x-vhttpd-relay-id', descriptor.id) or {}
+	req.header.set_custom('x-vhttpd-relay-carrier-id', carrier_id) or {}
+	selection := owner_view.engines.dispatch_selection(engine_id)
+	mut facade := owner_app.as_facade()
+	mut response := selection.dispatch_http(mut facade, executor.HttpLogicDispatchRequest{
+		method:        'POST'
+		path:          auth_path
+		original_path: auth_path
+		req:           req
+		trace_id:      frame.trace_id
+		request_id:    frame.id
+	}) or { return error('relay_auth_dispatch_failed') }
+	defer {
+		response.close_live_conn()
+		response.finish_worker()
+	}
+	if response.kind != .response || response.response.status != 200 {
+		return error('unauthorized')
+	}
+	decoded := json.decode[RelayAuthResponsePayload](response.response.body) or {
+		return error('unauthorized')
+	}
+	if !decoded.ok || decoded.principal_id.trim_space() == '' {
+		return error(if decoded.error != '' { decoded.error } else { 'unauthorized' })
+	}
+	return RelayAuthIdentity{
+		authenticated: true
+		principal_id:  decoded.principal_id.trim_space()
+		scopes:        decoded.scopes.trim_space()
+		metadata:      decoded.metadata.clone()
+	}
+}
+
+fn (mut app App) authorize_relay_takeover(view PipelineDispatchView, descriptor runtime_plan.RelayPlan, carrier_id string, principal_id string, scopes string, app_id string, accounts []string, trace_id string, request_id string) ! {
+	auth_adapter := descriptor.options.strings['auth_adapter'].trim_space()
+	if auth_adapter == '' {
+		return
+	}
+	engine_id := relay_resolve_auth_engine(view, auth_adapter)!
+	mut owner_app := app.relay_engine_owner(engine_id)
+	owner_view := owner_app.pipeline_dispatch_view()
+	raw_route := descriptor.options.strings['auth_route'].trim_space()
+	base_route := if raw_route != '' { raw_route.trim_left('/').trim_right('/') } else { 'relay/auth' }
+	auth_path := '/' + base_route + '/takeover'
+	payload := json.encode(RelayTakeoverAuthRequestPayload{
+		relay_id:     descriptor.id
+		carrier_id:   carrier_id
+		principal_id: principal_id
+		scopes:       scopes
+		app_id:       app_id
+		accounts:     accounts
+	})
+	mut req := http.Request{
+		method: .post
+		url:    auth_path
+		data:   payload
+		host:   'vhttpd.internal'
+	}
+	req.header.set(.content_type, 'application/json')
+	req.header.set_custom('x-vhttpd-relay-internal', '1') or {}
+	req.header.set_custom('x-vhttpd-relay-id', descriptor.id) or {}
+	req.header.set_custom('x-vhttpd-relay-carrier-id', carrier_id) or {}
+	req.header.set_custom('x-vhttpd-relay-principal', principal_id) or {}
+	selection := owner_view.engines.dispatch_selection(engine_id)
+	mut facade := owner_app.as_facade()
+	mut response := selection.dispatch_http(mut facade, executor.HttpLogicDispatchRequest{
+		method:        'POST'
+		path:          auth_path
+		original_path: auth_path
+		req:           req
+		trace_id:      trace_id
+		request_id:    request_id
+	}) or { return error('takeover_auth_failed') }
+	defer {
+		response.close_live_conn()
+		response.finish_worker()
+	}
+	if response.kind != .response || response.response.status != 200 {
+		return error('takeover_forbidden')
+	}
+	decoded := json.decode[RelayAuthResponsePayload](response.response.body) or {
+		return error('takeover_forbidden')
+	}
+	if !decoded.ok {
+		return error('takeover_forbidden')
+	}
+}
+
+fn (mut app App) dispatch_relay_http_handler_adapter(view PipelineDispatchView, adapter_plan runtime_plan.AdapterPlan, adapter_id string, exchange dispatch.Exchange) RelayPipelineDispatchOutcome {
+	engine_ref := adapter_plan.engine or {
+		return relay_pipeline_failure(exchange, 500, 'relay_http_handler_engine_missing:${adapter_id}',
+			'relay_http_handler_engine_missing')
+	}
+	raw_route := (exchange.metadata['link_id'] or { '' }).trim_space()
+	target_path := '/' + (if raw_route != '' { raw_route } else { exchange.pipeline }).trim_left('/')
+	body := relay_pipeline_exchange_body(exchange)
+	mut req := http.Request{
+		method: .post
+		url:    target_path
+		data:   body
+		host:   'vhttpd.internal'
+	}
+	mut has_content_type := false
+	for key, value in exchange.headers {
+		lower := key.to_lower()
+		if lower.starts_with('x-vhttpd-relay-') {
+			continue
+		}
+		if lower == 'content-type' {
+			has_content_type = true
+			req.header.set(.content_type, value)
+			continue
+		}
+		req.header.set_custom(lower, value) or {}
+	}
+	if !has_content_type {
+		req.header.set(.content_type, 'application/json')
+	}
+	req.header.set_custom('x-vhttpd-relay-internal', '1') or {}
+	req.header.set_custom('x-vhttpd-relay-id', exchange.metadata['relay_id'] or { '' }) or {}
+	req.header.set_custom('x-vhttpd-relay-carrier-id', exchange.metadata['carrier_id'] or { '' }) or {}
+	req.header.set_custom('x-vhttpd-relay-route', raw_route) or {}
+	req.header.set_custom('x-vhttpd-relay-trace-id', exchange.identity.trace_id) or {}
+	if principal := exchange.metadata['auth_principal_id'] {
+		req.header.set_custom('x-vhttpd-relay-principal', principal) or {}
+	}
+	if scopes := exchange.metadata['auth_scopes'] {
+		req.header.set_custom('x-vhttpd-relay-scopes', scopes) or {}
+	}
+	mut owner_app := app.relay_engine_owner(engine_ref.id)
+	owner_view := owner_app.pipeline_dispatch_view()
+	selection := owner_view.engines.dispatch_selection(engine_ref.id)
+	mut facade := owner_app.as_facade()
+	mut response := selection.dispatch_http(mut facade, executor.HttpLogicDispatchRequest{
+		method:        'POST'
+		path:          target_path
+		original_path: target_path
+		req:           req
+		trace_id:      exchange.identity.trace_id
+		request_id:    exchange.identity.request_id
+	}) or {
+		return relay_pipeline_failure(exchange, 502, err.msg(), 'relay_http_handler_failed')
+	}
+	defer {
+		response.close_live_conn()
+		response.finish_worker()
+	}
+	if response.kind != .response {
+		return relay_pipeline_failure(exchange, 502, 'relay_http_handler_unsupported_outcome',
+			'relay_http_handler_unsupported_outcome')
+	}
+	mut headers := map[string]string{}
+	for key, value in response.response.headers {
+		headers[key.to_lower()] = value
+	}
+	status := if response.response.status > 0 { response.response.status } else { 200 }
+	return relay_pipeline_success_with_body(exchange, 'response', status, response.response.body,
+		headers)
 }

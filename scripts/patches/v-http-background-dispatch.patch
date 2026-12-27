@@ -1,0 +1,576 @@
+diff --git a/fasthttp/background_dispatch_nix.c.v b/fasthttp/background_dispatch_nix.c.v
+new file mode 100644
+index 0000000..dd14f64
+--- /dev/null
++++ b/fasthttp/background_dispatch_nix.c.v
+@@ -0,0 +1,150 @@
++module fasthttp
++
++import sync
++
++const background_queue_capacity = 32
++const background_busy_response = 'HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'.bytes()
++
++fn C.pipe(fds &i32) i32
++
++@[heap]
++struct BackgroundInbox {
++	read_fd int = -1
++	write_fd int = -1
++mut:
++	mu sync.Mutex
++	completed []&BackgroundRequest
++	pending int // owned by the I/O worker
++}
++
++@[heap]
++struct BackgroundRequest {
++	inbox &BackgroundInbox @[required]
++	original_fd int
++	request HttpRequest
++mut:
++	response HttpResponse
++}
++
++@[heap]
++struct BackgroundDispatch {
++	jobs chan &BackgroundRequest = chan &BackgroundRequest{cap: background_queue_capacity}
++	handler AppendHandler @[required]
++	predicate fn (HttpRequest) bool = unsafe { nil }
++	make_state fn () voidptr = unsafe { nil }
++	workers int
++mut:
++	threads []thread
++}
++
++fn new_background_dispatch(config ServerConfig) ?&BackgroundDispatch {
++	if config.background_workers <= 0 || config.background_request == unsafe { nil }
++		|| config.append_handler == unsafe { nil } { return none }
++	return &BackgroundDispatch{
++		handler: config.append_handler
++		predicate: config.background_request
++		make_state: config.make_state
++		workers: config.background_workers
++	}
++}
++
++fn (mut p BackgroundDispatch) start() {
++	for _ in 0 .. p.workers {
++		p.threads << spawn p.run_worker()
++	}
++}
++
++fn (mut p BackgroundDispatch) stop() {
++	p.jobs.close()
++	for t in p.threads { t.wait() }
++}
++
++fn (p &BackgroundDispatch) run_worker() {
++	worker_state := if p.make_state != unsafe { nil } { p.make_state() } else { unsafe { nil } }
++	for {
++		mut job := <-p.jobs or { return }
++		mut req := job.request
++		req.worker_state = worker_state
++		mut out := []u8{}
++		mut ctl := ResponseControl{}
++		step := p.handler(req, mut out, worker_state, mut ctl)
++		// The reactor keeps its original descriptor. A manual response may
++		// take ownership of the duplicate independently of reactor shutdown.
++		if ctl.takeover_mode != .manual { C.close(req.client_conn_fd) }
++		job.response = HttpResponse{
++			content: out
++			content_owned: true
++			file_path: ctl.file_path
++			takeover_mode: ctl.takeover_mode
++			should_close: ctl.should_close || step != .done
++		}
++		mut inbox := job.inbox
++		inbox.mu.@lock()
++		inbox.completed << job
++		signal := u8(1)
++		// EAGAIN means the pipe is already readable. Serialize write & drain
++		// with publication so the reactor can safely close a drained inbox.
++		for {
++			if C.write(inbox.write_fd, &signal, 1) >= 0 || C.errno != C.EINTR { break }
++		}
++		inbox.mu.unlock()
++	}
++}
++
++fn new_background_inbox() !&BackgroundInbox {
++	// POSIX writes two C ints, even when V int is wider.
++	mut fds := [2]i32{}
++	if C.pipe(&fds[0]) != 0 { return error('failed to open HTTP completion pipe') }
++	for fd in fds {
++		if C.fcntl(fd, C.F_SETFD, C.FD_CLOEXEC) == -1
++			|| C.fcntl(fd, C.F_SETFL, C.O_NONBLOCK) == -1 {
++			C.close(fds[0])
++			C.close(fds[1])
++			return error('failed to configure HTTP completion pipe')
++		}
++	}
++	return &BackgroundInbox{read_fd: fds[0], write_fd: fds[1]}
++}
++
++fn (inbox &BackgroundInbox) close() {
++	C.close(inbox.read_fd)
++	C.close(inbox.write_fd)
++}
++
++fn (mut inbox BackgroundInbox) take() []&BackgroundRequest {
++	inbox.mu.@lock()
++	mut tmp := [64]u8{}
++	for {
++		n := C.read(inbox.read_fd, &tmp[0], tmp.len)
++		if n > 0 || (n < 0 && C.errno == C.EINTR) { continue }
++		break
++	}
++	result := inbox.completed
++	inbox.completed = []
++	inbox.mu.unlock()
++	inbox.pending -= result.len
++	return result
++}
++
++fn (p &BackgroundDispatch) submit(mut inbox BackgroundInbox, request HttpRequest) ?&BackgroundRequest {
++	if inbox.pending >= background_queue_capacity { return none }
++	dup := C.fcntl(request.client_conn_fd, C.F_DUPFD_CLOEXEC, 0)
++	if dup < 0 { return none }
++	job := &BackgroundRequest{
++		inbox: &inbox
++		original_fd: request.client_conn_fd
++		request: HttpRequest{
++			...request
++			buffer: request.buffer.clone()
++			client_conn_fd: dup
++			client_conn_handle: uint(dup)
++			worker_state: unsafe { nil }
++		}
++	}
++	if p.jobs.try_push(job) != .success {
++		C.close(dup)
++		return none
++	}
++	inbox.pending++
++	return job
++}
+diff --git a/fasthttp/fasthttp.v b/fasthttp/fasthttp.v
+index aa3f278..1b36a9f 100644
+--- a/fasthttp/fasthttp.v
++++ b/fasthttp/fasthttp.v
+@@ -266,6 +266,9 @@ pub:
+ 	// raw response into the connection's reused write buffer instead of returning
+ 	// one. When set, it is used instead of `handler`. Set exactly one of the two.
+ 	append_handler AppendHandler = nil
++	// Selected append handlers may run on a bounded pool outside the I/O reactor.
++	background_workers int
++	background_request fn (HttpRequest) bool = nil
+ }
+ 
+ // ShutdownParams configures how long graceful shutdown should wait for in-flight requests.
+diff --git a/fasthttp/fasthttp_bsd.c.v b/fasthttp/fasthttp_bsd.c.v
+index eeafc7b..7c34af9 100644
+--- a/fasthttp/fasthttp_bsd.c.v
++++ b/fasthttp/fasthttp_bsd.c.v
+@@ -160,6 +160,8 @@ mut:
+ 	read_extra     []u8 = []u8{} // dynamic overflow buffer for large requests (e.g. chunked uploads)
+ 	write_buf      []u8 = []u8{}
+ 	write_pos      int
++	inbox ?&BackgroundInbox
++	background_job ?&BackgroundRequest
+ 	request_active bool
+ 	read_start     i64 // monotonic timestamp when request data was last received
+ 	write_start    i64 // monotonic timestamp while a response is blocked on the socket
+@@ -237,6 +239,7 @@ pub mut:
+ 	stopped                 &stdatomic.AtomicVal[bool]     = stdatomic.new_atomic(true)
+ 	active_requests         &stdatomic.AtomicVal[int]      = stdatomic.new_atomic(0)
+ mut:
++	background ?&BackgroundDispatch
+ 	poll_fds []int    
+ 	threads  []thread 
+ }
+@@ -269,6 +272,7 @@ pub fn new_server(config ServerConfig) !&Server {
+ 		max_request_body_size:   config.max_request_body_size
+ 		timeout_in_seconds:      config.timeout_in_seconds
+ 		user_data:               config.user_data
++		background: new_background_dispatch(config)
+ 		request_handler:         config.handler
+ 		append_handler:          config.append_handler
+ 		make_state:              config.make_state
+@@ -466,6 +470,18 @@ fn process_request(server &Server, kq int, c_ptr voidptr, frame_total int, strea
+ 	decoded.client_conn_handle = uint(c.fd)
+ 	decoded.user_data = server.user_data
+ 	decoded.worker_state = c.worker_state
++	if pool := server.background {
++		if mut inbox := c.inbox {
++			if pool.predicate(decoded) {
++				c.background_job = pool.submit(mut inbox, decoded)
++				if c.background_job == none {
++					mut busy := HttpResponse{content: background_busy_response.clone(), content_owned: true, should_close: true}
++					finish_request_response(server, kq, c_ptr, mut busy, mut clients)
++				}
++				return
++			}
++		}
++	}
+ 
+ 	mut resp := if using_append {
+ 		// Zero-copy contract: the handler appends its response into `out` and
+@@ -495,7 +511,11 @@ fn process_request(server &Server, kq int, c_ptr voidptr, frame_total int, strea
+ 		}
+ 	}
+ 	resp.attach_request_arena_if_empty(request_arena)
++	finish_request_response(server, kq, c_ptr, mut resp, mut clients)
++}
+ 
++fn finish_request_response(server &Server, kq int, c_ptr voidptr, mut resp HttpResponse, mut clients map[int]voidptr) {
++	mut c := unsafe { &Conn(c_ptr) }
+ 	match resp.takeover_mode {
+ 		.manual {
+ 			// The handler has taken ownership of the connection.
+@@ -739,7 +759,7 @@ fn handle_read(server &Server, kq int, c_ptr voidptr, mut clients map[int]voidpt
+ 	dispatch_buffered_request(server, kq, c_ptr, mut clients)
+ }
+ 
+-fn accept_clients(kq int, listen_fd int, worker_state voidptr, retired &RetiredConns, mut clients map[int]voidptr) {
++fn accept_clients(kq int, listen_fd int, worker_state voidptr, retired &RetiredConns, inbox ?&BackgroundInbox, mut clients map[int]voidptr) {
+ 	for _ in 0 .. accept_batch_size {
+ 		client_fd := C.accept(listen_fd, unsafe { nil }, unsafe { nil })
+ 		if client_fd < 0 {
+@@ -762,6 +782,7 @@ fn accept_clients(kq int, listen_fd int, worker_state voidptr, retired &RetiredC
+ 			fd:           client_fd
+ 			user_data:    unsafe { nil }
+ 			file_fd:      -1
++			inbox: inbox
+ 			worker_state: worker_state
+ 			retired:      retired
+ 		}
+@@ -836,7 +857,7 @@ fn create_server_socket(server Server) !int {
+ 	return socket_fd
+ }
+ 
+-fn process_events(server &Server, kq int, listen_fd int) {
++fn process_events(server &Server, kq int, listen_fd int, inbox ?&BackgroundInbox) {
+ 	mut events := [kqueue_max_events]C.kevent{}
+ 	mut clients := map[int]voidptr{}
+ 	mut retired := &RetiredConns{}
+@@ -878,6 +899,21 @@ fn process_events(server &Server, kq int, listen_fd int) {
+ 
+ 		for i := 0; i < nev; i++ {
+ 			event := events[i]
++			if mut box := inbox {
++				if event.ident == u64(box.read_fd) {
++					for mut job in box.take() {
++						c_ptr := clients[job.original_fd] or { continue }
++						mut c := unsafe { &Conn(c_ptr) }
++						c.background_job = none
++						if job.response.takeover_mode == .manual {
++							close_conn(server, kq, c_ptr, mut clients)
++						} else {
++							finish_request_response(server, kq, c_ptr, mut job.response, mut clients)
++						}
++					}
++					continue
++				}
++			}
+ 			if event.ident == u64(listen_fd) {
+ 				if event.flags & u16(C.EV_ERROR) != 0 {
+ 					C.perror(c'listener error')
+@@ -886,7 +922,7 @@ fn process_events(server &Server, kq int, listen_fd int) {
+ 				if server.is_shutting_down() {
+ 					continue
+ 				}
+-				accept_clients(kq, listen_fd, worker_state, retired, mut clients)
++				accept_clients(kq, listen_fd, worker_state, retired, inbox, mut clients)
+ 				continue
+ 			}
+ 
+@@ -899,6 +935,8 @@ fn process_events(server &Server, kq int, listen_fd int) {
+ 			if c_ptr != event.udata {
+ 				continue
+ 			}
++			c := unsafe { &Conn(c_ptr) }
++			if c.background_job != none { continue }
+ 			if event.flags & u16(C.EV_ERROR) != 0 {
+ 				close_conn(server, kq, c_ptr, mut clients)
+ 				continue
+@@ -970,10 +1008,33 @@ pub fn (mut s Server) run() ! {
+ 		}
+ 	}
+ 
++	mut inboxes := []?&BackgroundInbox{len: s.threads.len}
++	defer {
++		for candidate in inboxes {
++			if box := candidate { box.close() }
++		}
++	}
++	if mut pool := s.background {
++		for i in 0 .. inboxes.len {
++			box := new_background_inbox() or {
++				s.stop_accepting()
++				s.close_pollers()
++				return err
++			}
++			inboxes[i] = box
++			if add_event(s.poll_fds[i], u64(box.read_fd), i16(C.EVFILT_READ),
++				u16(C.EV_ADD | C.EV_ENABLE | C.EV_CLEAR), unsafe { nil }) < 0 {
++				s.stop_accepting()
++				s.close_pollers()
++				return error('failed to register HTTP completion pipe with kqueue')
++			}
++		}
++		pool.start()
++	}
+ 	s.poll_fd = s.poll_fds[0]
+ 	s.mark_starting()
+ 	for i := 0; i < s.threads.len; i++ {
+-		s.threads[i] = spawn process_events(s, s.poll_fds[i], s.socket_fd)
++		s.threads[i] = spawn process_events(s, s.poll_fds[i], s.socket_fd, inboxes[i])
+ 	}
+ 
+ 	s.mark_running()
+@@ -988,5 +1049,6 @@ pub fn (mut s Server) run() ! {
+ 		C.close(s.socket_fd)
+ 		s.socket_fd = -1
+ 	}
++	if mut pool := s.background { pool.stop() }
+ 	s.mark_stopped()
+ }
+diff --git a/fasthttp/fasthttp_linux.v b/fasthttp/fasthttp_linux.v
+index a725cbf..f58dc2f 100644
+--- a/fasthttp/fasthttp_linux.v
++++ b/fasthttp/fasthttp_linux.v
+@@ -44,6 +44,7 @@ pub:
+ 	timeout_in_seconds      int = 30
+ 	user_data               voidptr
+ mut:
++	background ?&BackgroundDispatch
+ 	listen_fds      []int                          
+ 	epoll_fds       []int                          
+ 	threads         []thread                       
+@@ -85,6 +86,7 @@ pub fn new_server(config ServerConfig) !&Server {
+ 		max_request_body_size:   config.max_request_body_size
+ 		timeout_in_seconds:      config.timeout_in_seconds
+ 		user_data:               config.user_data
++		background: new_background_dispatch(config)
+ 		request_handler:         config.handler
+ 		append_handler:          config.append_handler
+ 		make_state:              config.make_state
+@@ -136,6 +138,7 @@ mut:
+ 	file_remaining i64
+ 	should_close   bool // close the connection once the current batch is flushed
+ 	read_eof       bool // peer half-closed its write side; flush queued responses, then close
++	background_job ?&BackgroundRequest
+ 	request_active bool // a response is buffered/parked and counts toward active_requests
+ 	read_start_ns  i64  // monotonic ns; >0 while a partial request is buffered (408)
+ 	write_start_ns i64  // monotonic ns; >0 while a batch is parked for writing
+@@ -150,6 +153,7 @@ mut:
+ struct Worker {
+ mut:
+ 	server                &Server = unsafe { nil }
++	inbox                 ?&BackgroundInbox
+ 	epoll_fd              int
+ 	listen_fd             int
+ 	conns                 []&ConnState
+@@ -674,6 +678,34 @@ fn drain_requests(mut w Worker, fd int, mut cs ConnState) bool {
+ 			decoded.client_conn_handle = uint(fd)
+ 			decoded.user_data = w.server.user_data
+ 			decoded.worker_state = w.worker_state
++			if pool := w.server.background {
++				if mut inbox := w.inbox {
++					if pool.predicate(decoded) {
++						// Flush an earlier buffered response before handing the next
++						// request to the pool, including if it upgrades the socket.
++						if cs.write_buf.len > cs.write_off {
++							compact_read_buf(mut cs, pos - total)
++							mark_active(mut w, mut cs)
++							match flush_batch(mut w, fd, mut cs) {
++								.closed { return false }
++								.blocked { return true }
++								.drained {}
++							}
++							pos = 0
++							continue
++						}
++						cs.background_job = pool.submit(mut inbox, decoded)
++						compact_read_buf(mut cs, pos)
++						mark_active(mut w, mut cs)
++						if cs.background_job == none {
++							cs.write_buf << background_busy_response
++							cs.should_close = true
++							return flush_batch(mut w, fd, mut cs) != .closed
++						}
++						return true
++					}
++				}
++			}
+ 			mut ctl := ResponseControl{}
+ 			// write_len before the handler runs: a takeover handler writes its
+ 			// response directly to the socket (it does not append to `out`), so any
+@@ -900,7 +932,7 @@ fn serve_conn(mut w Worker, fd int, mut cs ConnState) {
+ 		}
+ 		// A file or buffered response that hit EAGAIN owns the wire until it drains.
+ 		// Do not read/dispatch another request across that ordering boundary.
+-		if cs.write_start_ns != 0 {
++		if cs.background_job != none || cs.write_start_ns != 0 {
+ 			return
+ 		}
+ 	}
+@@ -955,6 +987,7 @@ fn handle_writable(mut w Worker, fd int) {
+ 		if !drain_requests(mut w, fd, mut cs) {
+ 			return
+ 		}
++		if cs.background_job != none { return }
+ 		if !has_pending_response(cs) {
+ 			break
+ 		}
+@@ -1018,6 +1051,7 @@ fn sweep_timeouts(mut w Worker, polled_at i64) {
+ 		if unsafe { cs == nil } {
+ 			continue
+ 		}
++		if cs.background_job != none { continue }
+ 		if cs.read_start_ns > 0 && polled_at - cs.read_start_ns >= timeout_ns {
+ 			C.send(fd, status_408_response.data, status_408_response.len, C.MSG_NOSIGNAL)
+ 			close_conn(mut w, fd)
+@@ -1037,8 +1071,39 @@ fn close_worker_clients(mut w Worker) {
+ 	}
+ }
+ 
+-fn process_events(server &Server, epoll_fd int, listen_fd int) {
++fn complete_background_requests(mut w Worker, mut inbox BackgroundInbox) {
++	for mut job in inbox.take() {
++		fd := job.original_fd
++		if fd >= w.conns.len { continue }
++		mut cs := w.conns[fd]
++		if unsafe { cs == nil } { continue }
++		cs.background_job = none
++		mut response := job.response
++		if response.takeover_mode == .manual {
++			close_conn(mut w, fd)
++			continue
++		}
++		set_blocking(fd, false)
++		cs.should_close = response.should_close
++		cs.write_buf = response.take_or_clone_content()
++		cs.write_off = 0
++		if response.file_path != '' {
++			open_deferred_file(mut cs, response.file_path)
++		}
++		if flush_batch(mut w, fd, mut cs) == .drained {
++			// There may be pipelined data already buffered, with no new socket edge.
++			if cs.read_buf.len == 0 || drain_requests(mut w, fd, mut cs) {
++				if cs.background_job == none && cs.write_start_ns == 0 {
++					serve_conn(mut w, fd, mut cs)
++				}
++			}
++		}
++	}
++}
++
++fn process_events(server &Server, epoll_fd int, listen_fd int, inbox ?&BackgroundInbox) {
+ 	mut w := Worker{
++		inbox: inbox
+ 		epoll_fd:  epoll_fd
+ 		listen_fd: listen_fd
+ 		conns:     []&ConnState{len: conn_table_min, init: unsafe { nil }}
+@@ -1081,6 +1146,17 @@ fn process_events(server &Server, epoll_fd int, listen_fd int) {
+ 		for i := 0; i < num_events; i++ {
+ 			fd := unsafe { events[i].data.fd }
+ 			ev := unsafe { events[i].events }
++			if mut box := w.inbox {
++				if fd == box.read_fd {
++					complete_background_requests(mut w, mut box)
++					continue
++				}
++			}
++			// A parked request still owns its reactor descriptor, even after EOF.
++			if fd != listen_fd && fd >= 0 && fd < w.conns.len {
++				c := w.conns[fd]
++				if c != unsafe { nil } && c.background_job != none { continue }
++			}
+ 			// Accept new connections when the listening socket is readable.
+ 			if fd == listen_fd {
+ 				if !server.is_shutting_down() {
+@@ -1187,9 +1263,29 @@ pub fn (mut server Server) run() ! {
+ 		}
+ 	}
+ 
++	mut inboxes := []?&BackgroundInbox{len: server.threads.len}
++	defer {
++		for candidate in inboxes {
++			if box := candidate { box.close() }
++		}
++	}
++	if mut pool := server.background {
++		for i in 0 .. inboxes.len {
++			box := new_background_inbox() or {
++				server.close_setup_fds()
++				return err
++			}
++			inboxes[i] = box
++			if add_fd_to_epoll(server.epoll_fds[i], box.read_fd, u32(C.EPOLLIN | C.EPOLLET)) < 0 {
++				server.close_setup_fds()
++				return error('failed to register HTTP completion pipe with epoll')
++			}
++		}
++		pool.start()
++	}
+ 	server.mark_starting()
+ 	for i := 0; i < server.threads.len; i++ {
+-		server.threads[i] = spawn process_events(server, server.epoll_fds[i], server.listen_fds[i])
++		server.threads[i] = spawn process_events(server, server.epoll_fds[i], server.listen_fds[i], inboxes[i])
+ 	}
+ 
+ 	server.mark_running()
+@@ -1202,6 +1298,7 @@ pub fn (mut server Server) run() ! {
+ 			server.epoll_fds[i] = -1
+ 		}
+ 	}
++	if mut pool := server.background { pool.stop() }
+ 	server.mark_stopped()
+ }
+ 
+diff --git a/veb/veb_fasthttp.v b/veb/veb_fasthttp.v
+index 1fb4804..801d9d0 100644
+--- a/veb/veb_fasthttp.v
++++ b/veb/veb_fasthttp.v
+@@ -108,6 +108,30 @@ pub fn run_at[A, X](mut global_app A, params RunParams) ! {
+ }
+ 
+ // run_new - start a new veb server using the parallel fasthttp backend.
++interface BackgroundHttpApp {
++	background_http_request(req http.Request) bool
++}
++
++fn background_request[A](req fasthttp.HttpRequest) bool {
++	$if A is BackgroundHttpApp {
++		// Stream prefixes are incomplete and must stay with the socket-owning upload handler.
++		if req.streamed { return false }
++		head_end := if req.body.start > 0 { req.body.start } else { req.buffer.len }
++		mut parsed := http.parse_request_head_str(req.buffer[..head_end].bytestr()) or { return false }
++		if parsed.header.contains(.upgrade) { return false }
++		if req.body.len > 0 {
++			parsed.data = req.buffer[req.body.start..req.body.start + req.body.len].bytestr()
++		}
++		mut params := unsafe { &RequestParams(req.user_data) }
++		app := unsafe { &A(params.global_app) }
++		if transfer_encoding_is_chunked(parsed.header) {
++			parsed.data = decode_chunked_body(parsed.data) or { return false }
++		}
++		return app.background_http_request(parsed)
++	}
++	return false
++}
++
+ pub fn run_new[A, X](mut global_app A, params RunParams) ! {
+ 	if params.port <= 0 || params.port > 65535 {
+ 		return error('invalid port number `${params.port}`, it should be between 1 and 65535')
+@@ -150,6 +174,8 @@ pub fn run_new[A, X](mut global_app A, params RunParams) ! {
+ 		workers:                 params.http_workers
+ 		stream_check:            check_upload[A]
+ 		append_handler:          parallel_append_handler[A, X]
++		background_workers: $if A is BackgroundHttpApp { 16 } $else { 0 }
++		background_request: background_request[A]
+ 		make_state:              make_response_writer_state[A]
+ 		max_request_buffer_size: params.max_request_buffer_size
+ 		max_request_body_size:   params.max_request_body_size

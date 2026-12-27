@@ -1,0 +1,206 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  authenticateConsole,
+  createAccessToken,
+  createInviteCode,
+  listAccessTokens,
+  loginDeveloper, vmanSession,
+  registerDeveloper,
+  requireAdminToken,
+  revokeAccessToken,
+} from './lib/auth.mjs';
+import {
+  createEnv,
+  createProject,
+  listEnvVars,
+  listEnvs,
+  listProjects,
+  listReleases,
+  queryFunctionLogs,
+  rollbackRelease,
+  updateEnvWechatCredentials,
+  upsertEnvVars,
+} from './lib/control-plane.mjs';
+import {VxCloudError, parseJsonBody, readPlatformConfig} from './lib/config.mjs';
+import {ApplicationError} from './lib/cloud/runtime.mjs';
+import {createRelayHandler} from './lib/relay-handler.mjs';
+import {createTenantRuntime} from './lib/tenant-runtime.mjs';
+
+const DATA_PLANE_RE = /^\/v1\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})(\/.*)$/;
+
+export function createVxCloudApp(config, options = {}) {
+  const tenantRuntime = createTenantRuntime(config, options);
+  const relayHandler = createRelayHandler(config, tenantRuntime);
+  let consoleHtml;
+  const staticAssetCache = new Map();
+  const loadConsoleHtml = moduleRoot => {
+    if (consoleHtml !== undefined) return consoleHtml;
+    const htmlPath = path.join(moduleRoot || '.', 'console', 'index.html');
+    consoleHtml = fs.existsSync(htmlPath) ? fs.readFileSync(htmlPath, 'utf8') : '<h1>vxcloud</h1>';
+    return consoleHtml;
+  };
+  const loadConsoleAsset = (moduleRoot, fileName, contentType) => {
+    const key = `${moduleRoot || '.'}:${fileName}`;
+    if (staticAssetCache.has(key)) return staticAssetCache.get(key);
+    const assetPath = path.join(moduleRoot || '.', 'console', fileName);
+    if (!fs.existsSync(assetPath)) return null;
+    const data = fs.readFileSync(assetPath);
+    const entry = {
+      status: 200,
+      headers: {
+        'content-type': contentType,
+        'cache-control': 'public, max-age=86400',
+        'x-content-type-options': 'nosniff',
+      },
+      bodyBase64: Buffer.from(data).toString('base64'),
+    };
+    staticAssetCache.set(key, entry);
+    return entry;
+  };
+
+  return async function handle(ctx) {
+    const requestId = ctx.runtime?.requestId || 'req';
+    try {
+      if (ctx.method === 'GET' && ctx.path === '/healthz') {
+        return ctx.json({ok: true, service: 'vxcloud', version: '0.1.0'}, 200);
+      }
+
+      // 1. Relay dynamic auth + Workbench Remote Relay Protocol v1
+      if (ctx.path === '/relay/auth' || ctx.path === '/relay/auth/takeover' || ctx.path.startsWith('/workbench/remote/')) {
+        const res = await relayHandler(ctx);
+        if (res !== undefined) return res;
+      }
+
+      // 2. Multi-tenant Mini Program Data Plane: /v1/<env_id>/*
+      const dpMatch = DATA_PLANE_RE.exec(ctx.path);
+      if (dpMatch) {
+        return await tenantRuntime.handleRequest(ctx, dpMatch[1], dpMatch[2]);
+      }
+
+      // 3. Console static UI & brand assets (logo + favicon)
+      if (ctx.method === 'GET' && (ctx.path === '/' || ctx.path === '/console' || ctx.path === '/console/')) {
+        ctx.header('content-type', 'text/html; charset=utf-8');
+        return ctx.text(loadConsoleHtml(ctx.runtime?.moduleRoot), 200);
+      }
+      if (ctx.method === 'GET' && ctx.path === '/logo.png') {
+        const asset = loadConsoleAsset(ctx.runtime?.moduleRoot, 'logo.png', 'image/png');
+        if (asset) return asset;
+      }
+      if (ctx.method === 'GET' && (ctx.path === '/favicon.ico')) {
+        const asset = loadConsoleAsset(ctx.runtime?.moduleRoot, 'favicon.ico', 'image/x-icon');
+        if (asset) return asset;
+      }
+      if (ctx.method === 'GET' && (ctx.path === '/favicon.png' || ctx.path === '/apple-touch-icon.png')) {
+        const asset = loadConsoleAsset(ctx.runtime?.moduleRoot, 'favicon.png', 'image/png');
+        if (asset) return asset;
+      }
+
+      // 4. Operator Admin API (create invite codes)
+      if (ctx.method === 'POST' && ctx.path === '/api/admin/invites') {
+        requireAdminToken(ctx, config);
+        const body = parseJsonBody(ctx, 16384);
+        const invite = await createInviteCode(ctx.runtime.db, body, config);
+        return ctx.json({invite, requestId}, 201);
+      }
+
+      // 5. Developer Console API
+      if(ctx.method==='POST'&&ctx.path==='/api/console/vman'){
+        const session=await vmanSession(ctx,ctx.runtime.db,config,parseJsonBody(ctx,4096))
+        return ctx.json({...session,requestId},200)
+      }
+      if (ctx.method === 'POST' && ctx.path === '/api/console/register') {
+        const body = parseJsonBody(ctx, 16384);
+        if (body?.accepted !== true) return ctx.json({error:{code:'CONSENT_REQUIRED'},requestId},400);
+        const session = await registerDeveloper(ctx.runtime.db, body, config);
+        return ctx.json({...session, requestId}, 201);
+      }
+      if (ctx.method === 'POST' && ctx.path === '/api/console/login') {
+        const body = parseJsonBody(ctx, 16384);
+        const session = await loginDeveloper(ctx.runtime.db, body, config);
+        return ctx.json({...session, requestId}, 200);
+      }
+      if (ctx.path.startsWith('/api/console/')) {
+        const user = await authenticateConsole(ctx, ctx.runtime.db, config);
+        const db = ctx.runtime.db;
+        if (ctx.method === 'GET' && ctx.path === '/api/console/me') {
+          return ctx.json({user, relayURL: config.relayURL, publicBaseURL: config.publicBaseURL}, 200);
+        }
+        if (ctx.method === 'GET' && ctx.path === '/api/console/projects') {
+          return ctx.json({projects: await listProjects(db, user, config)}, 200);
+        }
+        if (ctx.method === 'POST' && ctx.path === '/api/console/projects') {
+          const project = await createProject(db, user, parseJsonBody(ctx, 16384), config);
+          return ctx.json({project}, 201);
+        }
+        if (ctx.method === 'GET' && ctx.path === '/api/console/envs') {
+          return ctx.json({environments: await listEnvs(db, user, config)}, 200);
+        }
+        if (ctx.method === 'POST' && ctx.path === '/api/console/envs') {
+          const env = await createEnv(db, user, parseJsonBody(ctx, 16384), config);
+          return ctx.json({environment: env}, 201);
+        }
+        if (ctx.method === 'POST' && ctx.path === '/api/console/envs/credentials') {
+          const body = parseJsonBody(ctx, 16384);
+          const updated = await updateEnvWechatCredentials(db, user.userId, body.envId || body.env_id, body, config);
+          tenantRuntime.invalidateEnv(updated.env_id);
+          return ctx.json({environment: updated}, 200);
+        }
+        if (ctx.method === 'GET' && ctx.path === '/api/console/tokens') {
+          return ctx.json({tokens: await listAccessTokens(db, user, config)}, 200);
+        }
+        if (ctx.method === 'POST' && ctx.path === '/api/console/tokens') {
+          const created = await createAccessToken(db, user, parseJsonBody(ctx, 16384), config);
+          return ctx.json(created, 201);
+        }
+        if (ctx.method === 'POST' && ctx.path === '/api/console/tokens/revoke') {
+          const body = parseJsonBody(ctx, 16384);
+          return ctx.json(await revokeAccessToken(db, user, body.tokenId, config), 200);
+        }
+        if (ctx.method === 'POST' && ctx.path === '/api/console/vars/list') {
+          const body = parseJsonBody(ctx, 16384);
+          return ctx.json({variables: await listEnvVars(db, user.userId, body.env_id, config)}, 200);
+        }
+        if (ctx.method === 'POST' && ctx.path === '/api/console/vars/upsert') {
+          const body = parseJsonBody(ctx, 65536);
+          const result = await upsertEnvVars(db, user.userId, body.env_id, body, config);
+          tenantRuntime.invalidateEnv(body.env_id);
+          return ctx.json(result, 200);
+        }
+        if (ctx.method === 'POST' && ctx.path === '/api/console/releases') {
+          const body = parseJsonBody(ctx, 16384);
+          return ctx.json({releases: await listReleases(db, user.userId, body.env_id, body.limit, config)}, 200);
+        }
+        if (ctx.method === 'POST' && ctx.path === '/api/console/rollback') {
+          const body = parseJsonBody(ctx, 16384);
+          const result = await rollbackRelease(db, user.userId, body, config);
+          tenantRuntime.invalidateEnv(body.env_id);
+          return ctx.json(result, 200);
+        }
+        if (ctx.method === 'POST' && ctx.path === '/api/console/logs') {
+          const body = parseJsonBody(ctx, 16384);
+          return ctx.json({logs: await queryFunctionLogs(db, user.userId, body, config)}, 200);
+        }
+      }
+
+      return ctx.json({error: {code: 'NOT_FOUND'}, requestId}, 404);
+    } catch (error) {
+      if (error instanceof VxCloudError) {
+        return ctx.json({error: {code: error.code, message: error.message}, requestId}, error.status);
+      }
+      if (error instanceof ApplicationError) {
+        return ctx.json({error: {code: error.code, message: error.message}, requestId}, error.status);
+      }
+      console.error('[vxcloud] internal error:', ctx.method, ctx.path, error?.stack || error);
+      return ctx.json({error: {code: 'INTERNAL_ERROR'}, requestId}, 500);
+    }
+  };
+}
+
+let defaultHandler;
+export default async function main(ctx) {
+  if (!defaultHandler) {
+    defaultHandler = createVxCloudApp(readPlatformConfig(process.env));
+  }
+  return await defaultHandler(ctx);
+}

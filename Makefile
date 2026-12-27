@@ -34,6 +34,15 @@ $(error Failed to stage V upload support)
 endif
 V_MODULE_FLAGS = -d vhttpd_upload $(V_OPENSSL_FLAGS) -path "$(V_UPLOAD_OVERLAY)|$(V_OPENSSL_MODULE_PREFIX)$(V_MODULE_PATH)"
 V_FLAGS ?= $(V_TLS_FLAGS) -enable-globals
+ifeq ($(WITH_HY2),1)
+V_FLAGS += -d vhttpd_hy2
+endif
+ifeq ($(WITH_PASSKEYS),1)
+V_FLAGS += -d passkeys
+endif
+ifeq ($(WITH_VAULT),1)
+V_FLAGS += -d managed_vault
+endif
 # V development builds reopen $embed_file paths at runtime. All server
 # entry points must carry their assets, even after staging is removed.
 V_PROD_FLAGS ?=
@@ -120,7 +129,11 @@ ifeq ($(V_TLS_BACKEND),openssl)
 endif
 	@VJSX_DIR="$(VJSX_DIR)" bash $(ROOT)/scripts/ensure-vjsx.sh >/dev/null
 
-prepare-build-src: check-build-vjsx
+.PHONY: verify-v-pin
+verify-v-pin:
+	@python3 $(ROOT)/scripts/ci/verify_v_pin.py v $(ROOT)/scripts/ci/toolchain.env
+
+prepare-build-src: check-build-vjsx verify-v-pin
 	@rm -rf $(BUILD_STAGE_ROOT)
 	@mkdir -p $(BUILD_STAGE_DIR)
 	@if command -v rsync >/dev/null 2>&1; then \
@@ -132,6 +145,12 @@ prepare-build-src: check-build-vjsx
 		find $(BUILD_STAGE_DIR) -name 'test_*.v' -delete; \
 		find $(BUILD_STAGE_DIR) -name 'inproc_vjsx_executor_codexbot_helpers.v' -delete; \
 	fi
+
+ifeq ($(WITH_HY2),1)
+	@mkdir -p "$(BUILD_STAGE_DIR)/vjsx"
+	@git -C "$(VJSX_DIR)" archive HEAD | tar -xf - -C "$(BUILD_STAGE_DIR)/vjsx"
+	@cd "$(BUILD_STAGE_DIR)/vjsx" && patch -s -p1 < "$(ROOT)/scripts/patches/vjsx-fetch-selector.patch"
+endif
 
 # Production imports must use the staged tree, where test helpers are removed.
 build prod: V_MODULE_PATH = $(BUILD_STAGE_DIR)|$(abspath $(VJSX_DIR)/..)|@vlib|@vmodules
@@ -259,3 +278,11 @@ test-protocol-feishu:
 	@mkdir -p $(dir $(PROTOCOL_DRIVER))
 	$(V_ENV) v -cc $(V_CC) $(VJSX_FLAGS) $(V_MODULE_FLAGS) $(V_FLAGS) $(V_TEST_FLAGS) -o $(PROTOCOL_DRIVER) $(ROOT)/tests/protocol/feishu_codec_driver.v
 	@node $(ROOT)/tests/protocol/check-feishu-codec.mjs $(PROTOCOL_DRIVER)
+
+.PHONY: vault-stream test-vault-stream
+vault-stream:
+	@mkdir -p bin
+	v -o bin/vault-stream tools/vault-stream
+
+test-vault-stream: vault-stream
+	sh tools/vault-stream/test.sh bin/vault-stream

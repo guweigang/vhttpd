@@ -2,6 +2,7 @@
 module main
 
 import host
+import app_bundle
 import devmcp
 import os
 import time
@@ -62,13 +63,15 @@ mut:
 	component_installation_id        string
 	component_new                    bool
 	component_gateway                host.Gateway
-	gateway_editor                   host.GatewayEditor
+	gateway_editor                   app_bundle.GatewayView
+	gateway_draft                    GatewayDraft
+	gateway_app_id string
 	gateway_redirect                 string = '0'
 	component_template               string = 'vjsx-http'
 	component_port                   string = '0'
 	development_message              string
 	development_service              &devmcp.Service          = unsafe { nil }
-	confirm_restart fn (string, string) bool = ui.confirm
+	confirm_restart fn (string, string) bool = ui_confirm_restart
 	workspace_page WorkspacePage
 	workspace_server_return_id string
 	workspace_application string
@@ -160,9 +163,18 @@ mut:
 	remote_profiles []host.RemoteProfile
 	remote_id string
 	remote_name string
+	remote_transport string = 'ssh'
 	remote_host string
 	remote_user string
 	remote_port string
+	remote_relay_url string
+	remote_relay_id string = 'workbench'
+	remote_relay_token string
+	relay_target_env_id string
+	relay_target_source_dir string
+	relay_target_var_key string
+	relay_target_var_value string
+	relay_target_var_secret bool
 	remote_admin_port string
 	remote_identity string
 	remote_auth string = 'key'
@@ -697,6 +709,15 @@ fn (mut app Workshop) launch_with_browser(open_browser bool) {
 
 fn handle_event(event string) {
 	mut dialog_app := unsafe { workshop }
+	if dialog_app.gateway_draft.open && event !in ['quit', 'tray:quit', 'menu:quit']
+		&& !event.starts_with('menu:edit_') && !event.starts_with('pointer:down:windows_field_route_')
+		&& !event.starts_with('pointer:up:windows_field_route_') {
+		if event.starts_with('route_') {
+			dialog_app.route_event(event)
+			ui.refresh()
+		}
+		return
+	}
 	if dialog_app.variable_editor.profiles.editing && event !in ['quit','tray:quit','menu:quit']
 		&& !event.starts_with('menu:edit_') && !event.starts_with('pointer:down:windows_field_profile_')
 		&& !event.starts_with('pointer:up:windows_field_profile_') {
@@ -934,7 +955,7 @@ fn handle_event(event string) {
 			app.send(.stop)
 		}
 		'force' {
-			if ui_confirm('强制停止', '仅强制结束此工作台启动的实例及其进程组。未完成的工作可能中断。') {
+			if ui_confirm_action('强制停止', '仅强制结束此工作台启动的实例及其进程组。未完成的工作可能中断。', '强制停止', true) {
 				app.restart_after = false
 				app.send(.force_stop)
 			}
@@ -1230,8 +1251,10 @@ fn build_window() ui.Element {
 fn build_window_tree() ui.Element {
 	root := build_window_content()
 	app := unsafe { workshop }
-	if app.variable_editor.profiles.editing || app.server_monitor_open() || app.component_deploy_connection_active() || app.remote_connection_edit_active() {
-		modal := if app.variable_editor.profiles.editing {
+	if app.gateway_draft.open || app.variable_editor.profiles.editing || app.server_monitor_open() || app.component_deploy_connection_active() || app.remote_connection_edit_active() {
+		modal := if app.gateway_draft.open {
+			gateway_dialog(app, workbench_bounds()) or { return root }
+		} else if app.variable_editor.profiles.editing {
 			profile_dialog(app.variable_editor, workbench_bounds()) or { return root }
 		} else if app.server_monitor_open() {
 			server_monitor_view(app, workbench_bounds()) or { return root }

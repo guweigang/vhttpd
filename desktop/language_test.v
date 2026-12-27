@@ -150,6 +150,54 @@ fn test_empty_application_picker_keeps_a_localized_disabled_placeholder() ! {
 	}
 }
 
+fn test_message_box_configs_localize_button_titles_and_warning_style() {
+	previous := workbench_language
+	defer { workbench_language = previous }
+	workbench_language = 'zh-CN'
+	zh_alert := ui_alert_config('操作完成', '已保存')
+	assert zh_alert.style == .info
+	assert zh_alert.buttons == .ok
+	assert zh_alert.button_titles == ['好']
+	zh_warn := ui_confirm_config('强制停止', '确认停止', '强制停止', true)
+	assert zh_warn.style == .warning
+	assert zh_warn.buttons == .ok_cancel
+	assert zh_warn.button_titles == ['强制停止', '取消']
+	zh_default := ui_confirm_config('确认', '内容', '', false)
+	assert zh_default.style == .question
+	assert zh_default.button_titles == ['继续', '取消']
+
+	workbench_language = 'en'
+	en_alert := ui_alert_config('操作完成', '已保存')
+	assert en_alert.button_titles == ['OK']
+	en_warn := ui_confirm_config('强制停止', '确认停止', '强制停止', true)
+	assert en_warn.style == .warning
+	assert en_warn.button_titles == ['Force stop', 'Cancel']
+	for label, expected in {
+		'移除': 'Remove',
+		'卸载': 'Uninstall',
+		'删除': 'Delete',
+		'轮换': 'Rotate',
+		'切换版本': 'Switch version',
+		'发布': 'Release',
+		'回滚': 'Rollback',
+		'部署并重启': 'Deploy and restart',
+		'部署': 'Deploy',
+		'迁移': 'Migrate',
+		'更新': 'Update',
+		'安装': 'Install',
+		'导入': 'Import',
+		'绑定': 'Bind',
+		'允许': 'Allow',
+		'开启': 'Enable',
+		'授权': 'Authorize',
+		'重启': 'Restart',
+		'继续': 'Continue',
+	} {
+		cfg := ui_confirm_config('确认', '内容', label, false)
+		assert cfg.button_titles == [expected, 'Cancel'], label
+	}
+}
+
 fn language_test_element(elements []ui.Element, id string) !ui.Element {
  for element in elements {
   if element.id == id { return element }

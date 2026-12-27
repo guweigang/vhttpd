@@ -179,6 +179,7 @@ pub fn prepare_deployment(path string) !DeploymentPreview {
 	payload.validate()!
 	app_bundle.check_portable(payload)!
 	if payload.id != r.id { return error('invalid_application_bundle') }
+	route_change := payload.protocol == 2
 	component_id := payload.component_id
 	if component_id != '' { payload = app_bundle.compose_component(payload, r.config_path)! }
 	candidate := os.join_path(dir, 'candidate')
@@ -197,7 +198,12 @@ pub fn prepare_deployment(path string) !DeploymentPreview {
 	mut paths := payload.files.map(it.path)
 	if previous_manifest != '' {
 		previous := json.decode[ApplicationManifest](previous_manifest)!
-		for file in previous.files { if file.path !in paths { paths << file.path } }
+		// A component preview also contains other apps' configuration for
+		// whole-project validation. Never delete a previously included sibling.
+		for file in previous.files {
+			if component_id != '' && !file.path.starts_with('apps/' + component_id + '/') { continue }
+			if file.path !in paths { paths << file.path }
+		}
 	}
 	mut files := []DeploymentFile{}
 	mut views := []app_bundle.FileView{}
@@ -245,8 +251,9 @@ pub fn prepare_deployment(path string) !DeploymentPreview {
 	if installation.app_id != '' && component_id != '' {
 		missing_variables,credential_catalog = app_variables.deployment_requirements(r.config_path, app_bundle.ApplicationIdentity{
 			app_id: installation.app_id, installation_id: installation.id
-		}, app_bundle.component_manifest(payload)!)!
+		}, app_bundle.composed_manifest(payload,installation)!)!
 	}
+	if route_change && missing_variables.len > 0 {return error('application_variables_required')}
 	preview := DeploymentPreview{ installation: installation, credential_catalog: credential_catalog, missing_variables: missing_variables, id: r.id, config_path: r.config_path, files: views, preserved: preserved, revision: deployment_revision(target_sources) }
 	private_write(os.join_path(dir, 'plan.json'), json.encode(DeploymentPlan{ preview: preview, files: files, configs: payload.configs, previous_manifest: previous_manifest, component_id: component_id }))!
 	private_write(os.join_path(dir, 'preview.json'), json.encode(preview))!
