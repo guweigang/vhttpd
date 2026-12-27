@@ -1,0 +1,27 @@
+version = 2
+
+[listeners.site]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 18080
+
+[engines.site]
+kind = "vjsx"
+entry = "main.mjs"
+module_root = "."
+enable_fs = true
+runtime_profile = "node"
+signature_include = ["app.json","main.mjs","style.css","wide.jpg","portrait.jpg","favicon.png","mail.png","cloud.png"]
+thread_count = 1
+
+[adapters.site]
+kind = "http-handler"
+engine = "engine:site"
+
+[[pipelines]]
+id = "site.http"
+group = "site"
+ingress = "listener:site"
+match.paths = ["*"]
+egress = "adapter:site"
