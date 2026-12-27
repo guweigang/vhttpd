@@ -49,6 +49,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/service"
           cp v.mod "$RUNNER_TEMP/service/v.mod"
+          cp -R vjsx-dns "$RUNNER_TEMP/service/vjsx-dns"
           make prod BUILD_STAGE_ROOT="$RUNNER_TEMP/service/src" \
             BUILD_STAGE_DIR="$RUNNER_TEMP/service/src" VHTTPD_BIN="$RUNNER_TEMP/service/vhttpd" \
             V_CC=gcc VPHP_V_GC=boehm \

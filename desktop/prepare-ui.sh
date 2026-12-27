@@ -24,10 +24,7 @@ fi
 mkdir -p "$(dirname "$destination")"
 git clone --quiet --shared --no-checkout --config core.autocrlf=false "$source_dir" "$destination"
 git -C "$destination" checkout --quiet --detach "$revision"
-# Workbench uses the default ownership mode. The pinned V compiler predates
-# the value_semantics manifest field, so omit it from the build-local module.
-for patch_file in "$root/desktop/patches/ui-v-module-compat.patch" \
-                  "$root/desktop/patches/ui-linux-workbench-input.patch" \
+for patch_file in "$root/desktop/patches/ui-linux-workbench-input.patch" \
                   "$root/desktop/patches/ui-windows-workbench-rendering.patch" \
                   "$root/desktop/patches/ui-windows-focus-borders.patch" \
                   "$root/desktop/patches/ui-workbench-menu-edit.patch" \

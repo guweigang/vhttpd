@@ -349,12 +349,23 @@ fn (mut d DevelopmentState) execute_source_workspace(mut m Manager, call Develop
 	return value
 }
 
-fn development_source_guard(m &Manager, p DevelopmentPreview) !&net.TcpListener {
-	if !p.source_workspace { return development_guard(m)! }
+struct DevelopmentGuard {
+mut:
+	listener ?&net.TcpListener
+}
+
+fn (mut g DevelopmentGuard) close() {
+	if mut l := g.listener {
+		l.close() or {}
+	}
+}
+
+fn development_source_guard(m &Manager, p DevelopmentPreview) !DevelopmentGuard {
+	if !p.source_workspace { return DevelopmentGuard{ listener: development_guard(m)! } }
 	if !isnil(m.process) || m.phase in [.starting, .running, .stopping] {
 		return error('stop_runtime_before_editing')
 	}
-	if m.info.admin_port > 0 { return development_guard(m)! }
+	if m.info.admin_port > 0 { return DevelopmentGuard{ listener: development_guard(m)! } }
 	mut overrides := map[string]string{}
 	for file in p.files {
 		if os.file_ext(file.path) == '.toml' {
@@ -362,7 +373,7 @@ fn development_source_guard(m &Manager, p DevelopmentPreview) !&net.TcpListener 
 		}
 	}
 	if !os.is_file(p.project.config_path) && p.project.config_path !in overrides {
-		return unsafe { nil }
+		return DevelopmentGuard{}
 	}
 	plan := config.load_runtime_plan_with_overrides(p.project.config_path, overrides)!
 	if ref := plan.control.listener {
@@ -370,7 +381,9 @@ fn development_source_guard(m &Manager, p DevelopmentPreview) !&net.TcpListener 
 		if l.protocol != 'http' || l.tls.enabled || l.host !in ['127.0.0.1', 'localhost', '::1'] || l.port < 1 || l.port > 65535 {
 			return error('local_source_control_required')
 		}
-		return net.listen_tcp(.ip, '${url_host(l.host)}:${l.port}') or { return error('runtime_admin_port_in_use') }
+		return DevelopmentGuard{
+			listener: net.listen_tcp(.ip, '${url_host(l.host)}:${l.port}') or { return error('runtime_admin_port_in_use') }
+		}
 	}
-	return unsafe { nil }
+	return DevelopmentGuard{}
 }
