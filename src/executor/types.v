@@ -14,6 +14,8 @@ pub enum HttpLogicDispatchKind {
 
 pub struct HttpLogicDispatchRequest {
 pub:
+	// Internal protocol selection, never derived from a client-supplied header.
+	mcp bool
 	// Borrowed for synchronous dispatch only; the HTTP request owns this state.
 	timing        ?&HttpRequestTiming
 	proxy_response ?&ProxyResponse

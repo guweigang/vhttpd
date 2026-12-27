@@ -19,10 +19,7 @@ fn mcp_handle_post_http(mut app App, mut ctx Context) veb.Result {
 		return mcp_json_response(mut app, mut ctx, method, path, req_id, trace_id, start_ms, 405,
 			'{"error":"Method Not Allowed"}', '', map[string]string{})
 	}
-	app.mu.@lock()
-	has_workers := app.engines.has_socket_workers()
-	app.mu.unlock()
-	if (headers['mcp-session-id'] or { '' }) == '' && !has_workers {
+	if (headers['mcp-session-id'] or { '' }) == '' && !app.engine_runtime_snapshot().has_http_logic_executor() {
 		return mcp_json_response(mut app, mut ctx, method, path, req_id, trace_id, start_ms, 501,
 			'{"error":"MCP requires a configured logic executor"}', 'worker_unavailable',
 			map[string]string{})
@@ -44,7 +41,7 @@ fn mcp_handle_post_http(mut app App, mut ctx Context) veb.Result {
 		protocol_version, body, ctx.ip(), req_id, trace_id, headers['mcp-session-id'] or { '' }, app.protocols.mcp.client_capabilities_for_request(headers['mcp-session-id'] or {
 			''
 		}, body))
-	route := app.mcp_dispatch_route(request.session_id) or {
+	route := app.mcp_dispatch_route_for(request.session_id, headers['authorization'] or { '' }) or {
 		status := if err.msg() == 'mcp_session_unavailable' { 404 } else { 503 }
 		return mcp_json_response(mut app, mut ctx, method, path, req_id, trace_id, start_ms, status, '{"error":"MCP session unavailable"}', err.msg(), {})
 	}

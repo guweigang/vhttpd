@@ -8,6 +8,7 @@ import time
 pub struct SessionDispatch {
 pub:
 	provider string
+	credential_hash string
 	// Must only read generation liveness; never re-enter the session owner.
 	retired_fn fn () bool @[required]
 	call_fn    fn (transport.WorkerMcpDispatchRequest) !transport.WorkerMcpDispatchResponse @[required]

@@ -1,6 +1,8 @@
 module executor
 
 import net.http
+import crypto.hmac
+import crypto.sha256
 import net.urllib
 import upstream.transport
 import time
@@ -148,6 +150,9 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	ctx := host.context()
 	phases.next('vjsx_request')
 	request_obj := build_http_request_js_object(ctx, req, host.fast_cache)
+	if req.mcp {
+		request_obj.set('mcp', true)
+	}
 	defer {
 		request_obj.free()
 	}
@@ -253,9 +258,49 @@ pub fn (e InProcVjsxExecutor) dispatch_stream_with_host(mut app EmbeddedHost, re
 	return InProcVjsxError.not_ready('dispatch_stream')
 }
 
+// Declaring mcp_bearer_sha256 opts all MCP methods into live token checks.
+pub fn (e InProcVjsxExecutor) mcp_authorized(headers map[string]string) bool {
+	store := e.facade_snapshot().config.variables
+	if store.managed_access() {
+		return store.principal(headers['authorization'] or { '' }) != ''
+	}
+	if !store.declares('mcp_bearer_sha256') { return true }
+	expected := store.lookup('mcp_bearer_sha256') or { return false }
+	auth := headers['authorization'] or { return false }
+	return auth.starts_with('Bearer ') && auth.len > 7
+		&& hmac.equal(expected.bytes(), sha256.hexhash(auth[7..]).bytes())
+}
+
 pub fn (e InProcVjsxExecutor) dispatch_mcp_with_host(mut app EmbeddedHost, req transport.WorkerMcpDispatchRequest) !transport.WorkerMcpDispatchResponse {
+	if !e.mcp_authorized(req.headers) {
+		return transport.WorkerMcpDispatchResponse{handled: true, status: 401, body: '{"error":"Unauthorized"}'}
+	}
 	e.remember_app(mut app)
-	_ = app
-	_ = req
-	return InProcVjsxError.not_ready('dispatch_mcp')
+	// Reuse the lane lifecycle and promise pump, but never retry a tool call.
+	out := e.dispatch_http_once(mut app, HttpLogicDispatchRequest{
+		mcp: true
+		method: 'POST'
+		path: req.path
+		original_path: req.path
+		req: http.Request{
+			method: .post
+			url: req.path
+			header: http.new_custom_header_from_map(req.headers)!
+			data: req.body
+		}
+		remote_addr: req.remote_addr
+		request_id: req.request_id
+		trace_id: req.trace_id
+	})!
+	resp := out.response
+	return transport.WorkerMcpDispatchResponse{
+		mode: 'mcp'
+		event: 'response'
+		id: req.id
+		handled: true
+		status: resp.status
+		body: resp.body
+		headers: resp.headers
+		protocol_version: resp.headers['mcp-protocol-version'] or { req.protocol_version }
+	}
 }
