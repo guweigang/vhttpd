@@ -17,6 +17,13 @@ fn test_server_helper_entrypoint() {
 	}
 }
 
+fn test_relay_registration_preserves_configured_token() ! {
+	server := RemoteServer{ transport: 'relay', relay_token: 'test-relay-credential' }
+	restored := json.decode[RemoteServer](json.encode(server))!
+	assert restored.is_relay()
+	assert restored.relay_token == server.relay_token
+}
+
 fn test_server_registration_has_no_admin_credential() ! {
 	server := RemoteServer{ id: 'ab'.repeat(12), name: 'empty Linux host', ssh_host: 'test-server', auth_method: 'password' }
 	server.validate()!

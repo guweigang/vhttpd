@@ -22,7 +22,7 @@ pub:
 	auth_method   string = 'key'
 	relay_url     string
 	relay_id      string = 'workbench'
-	relay_token   string
+	relay_token   string @[omitempty]
 }
 
 pub fn (s RemoteServer) is_relay() bool {
