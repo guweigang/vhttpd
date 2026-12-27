@@ -57,6 +57,10 @@ fn (turn VjsxTurn) checked(value vjsx.Value) !vjsx.Value {
 fn (host VjsxLaneHost) resolve_value(val vjsx.Value) !vjsx.Value {
 	if !val.is_promise() { return val.dup_value() }
 	session := host.session_handle() or { return error('inproc_vjsx_executor_session_missing') }
+	if owner := host.wakeup_owner { owner.begin_poll() }
+	defer {
+		if owner := host.wakeup_owner { owner.end_poll() }
+	}
 	turn := begin_vjsx_turn(session, host.promise_timeout_ms, 'promise')
 	defer { session.clear_deadline() }
 	ctx := session.context()
@@ -66,7 +70,14 @@ fn (host VjsxLaneHost) resolve_value(val vjsx.Value) !vjsx.Value {
 		if ran { continue }
 		host.poll_ready_events() or { return turn.failure(err) }
 		if C.JS_PromiseState(ctx.ref, val.ref) == .pending && !ctx.has_ready_task() {
-			time.sleep(time.millisecond)
+			if owner := host.wakeup_owner {
+				select {
+					_ := <-owner.poll_signal {}
+					time.millisecond {}
+				}
+			} else {
+				time.sleep(time.millisecond)
+			}
 		}
 	}
 	turn.check()!

@@ -99,6 +99,7 @@ mut:
 	websocket_mailbox_pending_keys          []string
 	websocket_mailbox_running_by_key        map[string]u64 // selected task control identity
 	lane_wakeup_workers                     int
+	lane_wakeup_dispatchers                 int
 	lane_wakeup_owners                      map[string]&VjsxLaneWakeupOwner
 	lane_wakeup_by_id                       map[string]&VjsxLaneWakeup
 	cached_source_probe                     string
