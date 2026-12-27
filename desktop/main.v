@@ -2,6 +2,7 @@
 module main
 
 import host
+import app_bundle
 import devmcp
 import os
 import time
@@ -62,7 +63,9 @@ mut:
 	component_installation_id        string
 	component_new                    bool
 	component_gateway                host.Gateway
-	gateway_editor                   host.GatewayEditor
+	gateway_editor                   app_bundle.GatewayView
+	gateway_draft                    GatewayDraft
+	gateway_app_id string
 	gateway_redirect                 string = '0'
 	component_template               string = 'vjsx-http'
 	component_port                   string = '0'
@@ -706,6 +709,15 @@ fn (mut app Workshop) launch_with_browser(open_browser bool) {
 
 fn handle_event(event string) {
 	mut dialog_app := unsafe { workshop }
+	if dialog_app.gateway_draft.open && event !in ['quit', 'tray:quit', 'menu:quit']
+		&& !event.starts_with('menu:edit_') && !event.starts_with('pointer:down:windows_field_route_')
+		&& !event.starts_with('pointer:up:windows_field_route_') {
+		if event.starts_with('route_') {
+			dialog_app.route_event(event)
+			ui.refresh()
+		}
+		return
+	}
 	if dialog_app.variable_editor.profiles.editing && event !in ['quit','tray:quit','menu:quit']
 		&& !event.starts_with('menu:edit_') && !event.starts_with('pointer:down:windows_field_profile_')
 		&& !event.starts_with('pointer:up:windows_field_profile_') {
@@ -1239,8 +1251,10 @@ fn build_window() ui.Element {
 fn build_window_tree() ui.Element {
 	root := build_window_content()
 	app := unsafe { workshop }
-	if app.variable_editor.profiles.editing || app.server_monitor_open() || app.component_deploy_connection_active() || app.remote_connection_edit_active() {
-		modal := if app.variable_editor.profiles.editing {
+	if app.gateway_draft.open || app.variable_editor.profiles.editing || app.server_monitor_open() || app.component_deploy_connection_active() || app.remote_connection_edit_active() {
+		modal := if app.gateway_draft.open {
+			gateway_dialog(app, workbench_bounds()) or { return root }
+		} else if app.variable_editor.profiles.editing {
 			profile_dialog(app.variable_editor, workbench_bounds()) or { return root }
 		} else if app.server_monitor_open() {
 			server_monitor_view(app, workbench_bounds()) or { return root }

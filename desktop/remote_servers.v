@@ -408,8 +408,14 @@ fn (mut app Workshop) handle_server_event(event string) bool {
 		'server_new' {
 			app.select_server(host.RemoteServer{id: host.new_remote_id() or { return true }})
 		}
-		'server_transport_ssh' { app.remote_transport = 'ssh'; app.remote_message = '' }
-		'server_transport_relay' { app.remote_transport = 'relay'; if app.remote_relay_id == '' { app.remote_relay_id = 'workbench' }; app.remote_message = '' }
+		'server_transport_ssh', 'server_transport_relay' {
+			if app.server_snapshot.server_id == app.remote_id && app.server_snapshot.connected { return true }
+			transport := if event == 'server_transport_relay' { 'relay' } else { 'ssh' }
+			if transport == app.remote_transport { return true }
+			app.remote_transport = transport
+			if transport == 'relay' && app.remote_relay_id == '' { app.remote_relay_id = 'workbench' }
+			app.remote_message = ''
+		}
 		'server_name' { app.remote_name = ui.text(event) }
 		'server_host' { app.remote_host = ui.text(event) }
 		'server_user' { app.remote_user = ui.text(event) }
@@ -650,16 +656,28 @@ fn server_detail_view(app &Workshop, width f64, connection_only ...bool) []ui.El
 		rows << button('server_disconnect', '取消', 147, 274, 75, false, true)
 		return rows
 	}
+	// The transport selects the entire form, including its connection status.
+	can_switch := !busy && !session_connected
+	protocols := [
+		ui.TabBarItem{id: 'ssh', label: 'SSH', action_id: 'server_transport_ssh', enabled: can_switch},
+		ui.TabBarItem{id: 'relay', label: 'Relay', action_id: 'server_transport_relay', enabled: can_switch},
+	]
+	tab_height := ui.tab_bar_height(.segmented, .medium)
+	tab_width := if width < 340 { 164.0 } else { 196.0 }
+	rows << ui.label('server_transport_label', '连接协议', ui.rect(0, 46, width - tab_width - 12, tab_height),
+		ui.TextStyle{size: 13, color: workbench_colors.muted, valign: .middle})
+	if tabs := workbench_tab_bar('server_transport', ui_text('连接协议'), protocols,
+		if is_relay { 'relay' } else { 'ssh' }, ui.rect(width - tab_width, 46, tab_width, tab_height), .segmented) {
+		rows << tabs
+	}
+	mut y := 46 + tab_height + 14
 	message := if app.remote_message != '' { app.remote_message } else if active { state.message } else { '填写连接信息后，保存并连接。' }
 	notice_height := if active && state.error { 100.0 } else { 76.0 }
-	rows << state_notice('server_state', if active && state.host_key_changed { '主机指纹变化 · 已阻止连接' } else if busy { '正在连接…' } else if connected { if is_relay { '已通过鉴权 Relay 连接' } else { '已连接 · 下一步准备运行环境' } } else if active && state.error { '连接未完成' } else if is_relay { 'Relay 远端目标（Token 鉴权）' } else { 'SSH 连接' }, message, ui.rect(0, 38, width, notice_height), if active && state.host_key_changed { 'danger' } else if active && state.error { 'warning' } else if connected { 'good' } else { 'info' })
-	mut y := notice_height + 55
+	rows << state_notice('server_state', if active && state.host_key_changed { '主机指纹变化 · 已阻止连接' } else if busy { '正在连接…' } else if connected { if is_relay { '已通过鉴权 Relay 连接' } else { '已连接 · 下一步准备运行环境' } } else if active && state.error { '连接未完成' } else if is_relay { 'Relay 远端目标（Token 鉴权）' } else { 'SSH 连接' }, message, ui.rect(0, y, width, notice_height), if active && state.host_key_changed { 'danger' } else if active && state.error { 'warning' } else if connected { 'good' } else { 'info' })
+	y += notice_height + 18
 	half := (width - 14) / 2
-	rows << ui.label('server_transport_section', '连接协议', ui.rect(0, y, width, 23), ui.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
-	y += 30
-	rows << button('server_transport_ssh', 'SSH 服务器', 0, y, half, !is_relay, !busy && !session_connected)
-	rows << button('server_transport_relay', 'Relay 远端目标（Token 鉴权）', half + 14, y, half, is_relay, !busy && !session_connected)
-	y += 50
+	rows << ui.label('server_connection_section', '连接地址', ui.rect(0, y, width, 23), ui.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
+	y += 33
 	if is_relay {
 		rows << label('server_name_label', '显示名称', 0, y, half, 11, workbench_colors.muted)
 		rows << label('server_relay_id_label', 'Relay ID', half + 14, y, half, 11, workbench_colors.muted)
@@ -669,12 +687,12 @@ fn server_detail_view(app &Workshop, width f64, connection_only ...bool) []ui.El
 		rows << label('server_relay_url_label', 'Relay 地址 (wss://...)', 0, y, width, 11, workbench_colors.muted)
 		rows << input('server_relay_url', app.remote_relay_url, 'wss://cloud.example.com/relay', 0, y + 20, width, !busy)
 		y += 73
-		rows << label('server_relay_token_label', 'Access Token（鉴权凭据）', 0, y, width, 11, workbench_colors.muted)
+		rows << ui.label('server_auth_heading', '登录方式', ui.rect(0, y, width, 23), ui.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
+		y += 31
+		rows << label('server_relay_token_label', 'Access Token', 0, y, width, 11, workbench_colors.muted)
 		rows << ui.Element{...input('server_relay_token', app.remote_relay_token, '粘贴平台签发的 Access Token', 0, y + 20, width, !busy), secure: true}
 		y += 80
 	} else {
-		rows << ui.label('server_connection_section', '连接地址', ui.rect(0, y, width, 23), ui.TextStyle{size: 13, bold: true, color: workbench_colors.ink})
-		y += 33
 		rows << label('server_name_label', '显示名称', 0, y, half, 11, workbench_colors.muted)
 		rows << label('server_host_label', 'SSH 主机', half + 14, y, half, 11, workbench_colors.muted)
 		rows << input('server_name', app.remote_name, '例如：测试环境', 0, y + 20, half, !busy)

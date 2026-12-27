@@ -104,16 +104,17 @@ fn relay_metric(id string, title string, value string, hint string, frame ui.Rec
 fn relay_overview_view(app &Workshop, width f64, remote bool) []ui.Element {
 	data := app.workspace_data()
 	live := data.relay
-	mut rows := [label('relay_overview_title','连接与通道',0,164,width-196,18,workbench_colors.ink),
-		button('workspace_relay_library','从已保存连接选择…',width-184,160,184,false,true),
+	mut rows := [label('relay_overview_title','连接与通道',0,164,width,18,workbench_colors.ink),
 		label('relay_overview_hint','运行中的服务与连接状态 · 自动刷新',0,194,width,12,workbench_colors.muted)]
-	mut origin := 232.0
+	mut actions := [scoped_action('workspace_relay_library', '从已保存连接选择…', false, true)]
 	if !remote {
 		selected := app.selected_workspace_application(data)
-		rows << button('takeover_database_open', '数据库 Relay…', 0, origin, 152, false,
+		actions << scoped_action('takeover_database_open', '数据库 Relay…', false,
 			data.applications.any(it.id == selected && it.engines.any(it.kind == 'vjsx')))
-		origin += 54
 	}
+	toolbar, bottom := workspace_action_row(actions, width, 0, 228)
+	rows << toolbar
+	mut origin := bottom + 16
 	if app.relay_attach_message != '' && app.relay_attach_target == app.relay_picker_target() {
 		config_status := if remote { app.remote_snapshot.config_status } else { app.snapshot.config_status }
 		running := if remote { app.remote_snapshot.connected } else { app.snapshot.phase == .running }

@@ -253,11 +253,19 @@ fn (mut app Workshop) handle_environment_event(event string) bool {
 	return false
 }
 
+fn (app &Workshop) remote_session_for(profile_id string) host.RemoteSnapshot {
+	if profile_id != '' && app.remote_snapshot.profile_id == profile_id {
+		return app.remote_snapshot
+	}
+	return app.remote_sessions[profile_id] or { host.RemoteSnapshot{} }
+}
+
 // Prefer the connected instance's actual version. Offline entries can show the
 // version of their bound package, scoped to that server's discovered inventory.
 fn (app &Workshop) remote_environment_version(profile host.RemoteProfile) string {
- if app.remote_snapshot.connected && app.remote_snapshot.profile_id == profile.id && app.remote_snapshot.instance.version != '' {
-  return app.remote_snapshot.instance.version
+ remote := app.remote_session_for(profile.id)
+ if remote.connected && remote.instance.version != '' {
+  return remote.instance.version
  }
  if app.server_snapshot.server_id != profile_environment(profile) { return '' }
  mut runtime_id := profile.runtime_id

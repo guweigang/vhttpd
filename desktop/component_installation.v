@@ -1,5 +1,6 @@
 module main
 
+import app_bundle
 import host
 import app_meta
 import app_variables
@@ -24,7 +25,9 @@ fn (mut app Workshop) component_command(commit bool, build_frontend bool) {
 		}
 		values = app.component_variable_values.clone()
 	}
-	source := if app.component_deploy {
+	source := if app.gateway_editor.revision != '' && !app.component_deploy {
+		app.gateway_change_project()
+	} else if app.component_deploy {
 		app.component_deploy_source
 	} else {
 		host.application_source_from_file(app.component_file) or {
@@ -125,8 +128,10 @@ fn (mut app Workshop) handle_component_event(event string) bool {
         app.component_adopt_engines=[]string{}
         app.component_installation_id = ''
         app.component_new = event == 'application_new_open'
-        app.component_gateway = host.Gateway{routes:[host.GatewayRoute{path: '/', target: host.gateway_welcome_target}]}
-        app.gateway_editor = host.GatewayEditor{}
+        app.component_gateway = host.Gateway{routes:[app_bundle.GatewayRoute{path: '/', target: host.gateway_welcome_target}]}
+        app.gateway_editor = app_bundle.GatewayView{}
+        app.gateway_draft = GatewayDraft{}
+        app.gateway_app_id = ''
         app.gateway_redirect = '0'
         app.component_template = 'vjsx-http'
         app.component_port = '0'
@@ -266,13 +271,13 @@ fn (mut app Workshop) handle_component_event(event string) bool {
                 app.component_error = host.component_target_missing
                 return true
             }
-            if !app.component_deploy && (app.gateway_editor.source != '' || (app.component_new && app.component_template=='gateway')) {
+            if !app.component_deploy && (app.gateway_editor.revision != '' || (app.component_new && app.component_template=='gateway')) {
                 available:=app.gateway_choices().values()
                 if app.component_gateway.routes.any(!it.external && it.target != host.gateway_welcome_target && it.target !in available) {app.component_error='请为每条路由选择可用的目标应用。';return true}
             }
-            if app.gateway_editor.source != '' && !app.component_deploy {
-                app.gateway_editor.save(app.component_gateway.routes) or {app.component_error=err.msg();return true}
-                app.gateway_editor=host.read_gateway(app.component_file,app.component_name) or {app.component_error=err.msg();return true}
+            if app.gateway_editor.revision != '' && app.gateway_diff().len == 0 {
+                app.component_error='路由没有变化。'
+                return true
             }
             if app.component_new {
                 if app.component_template=='gateway' {
@@ -315,7 +320,7 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 		}
 		'component_commit' {
 			if !app.component_preview_ready() || !app.component_variables_ready() { return true }
-			if app.component_prepared_file == '' || app.component_prepared_name == '' {
+			if (app.component_prepared_file == '' && app.gateway_editor.revision == '') || app.component_prepared_name == '' {
 				return true
 			}
 			preview := if !app.component_remote() {
@@ -333,6 +338,13 @@ fn (mut app Workshop) handle_component_event(event string) bool {
 					&& ui_confirm_action('部署应用', ui_text('部署目标：') + app.remote_name + ' / ' + targets[0].name + '\n'
 						+ ui_text('目标运行环境会短暂重启，失败时自动恢复。'), '部署', false) {
 					app.component_command(true, false)
+				}
+				return true
+			}
+			if app.gateway_editor.revision != '' {
+				if preview.installation.id == app.component_installation_id && preview.config_path == app.workspace_config_path()
+					&& ui_confirm_action('发布网关路由',app.workspace_name()+' / '+app.component_name+'\n'+ui_text('目标运行环境会短暂重启，失败时自动恢复。'),'发布路由',true) {
+					app.component_command(true,false)
 				}
 				return true
 			}
@@ -354,11 +366,11 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
 	}
 	busy := app.server_busy || app.server_snapshot.busy || app.snapshot.sequence < app.sequence || app.deployment_running()
 	mut rows := [
-		label('component_title', if app.component_deploy {'部署应用'} else if app.gateway_editor.source!='' {'编辑网关路由'} else if app.component_adopt_engines.len > 0 {'迁移旧安装身份'} else if app.component_installation_id != '' {'更新应用'} else if app.component_new {'新建应用'} else {'安装独立应用'}, 0, 30, width - 130, 24, workbench_colors.ink),
+		label('component_title', if app.component_deploy {'部署应用'} else if app.gateway_editor.revision!='' {'编辑网关路由'} else if app.component_adopt_engines.len > 0 {'迁移旧安装身份'} else if app.component_installation_id != '' {'更新应用'} else if app.component_new {'新建应用'} else {'安装独立应用'}, 0, 30, width - 130, 24, workbench_colors.ink),
 		back_button('component_close', '返回应用', width - 110, 29, 110, !busy),
 	]
 	mut deploy_name_top := 0.0
-	editing_routes := !app.component_deploy && app.gateway_editor.source != ''
+	editing_routes := !app.component_deploy && app.gateway_editor.revision != ''
 	if editing_routes {
 		rows << label('component_gateway_instance',app.component_name+' · '+app.gateway_editor.zone+' · HTTPS :'+app.gateway_editor.port.str(),0,82,width,14,workbench_colors.ink)
 	} else if app.component_deploy {
@@ -421,7 +433,7 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
 		name_top=acme_instance_fields(app.component_gateway,width,name_top,!busy,mut rows)
         name_top=gateway_options(app,width,name_top,!busy,mut rows)
 	}
-    if !app.component_deploy && ((app.component_new && app.component_template=='gateway') || app.gateway_editor.source!='') {
+    if !app.component_deploy && ((app.component_new && app.component_template=='gateway') || app.gateway_editor.revision!='') {
         name_top=gateway_routes_view(app,width,name_top,!busy,mut rows)
     }
 	if !editing_routes {
@@ -430,7 +442,7 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
 	} else { name_top -= 74 }
 	has_build := app.component_has_frontend_build()
 	can_preview := !busy && !app.component_target_missing()
-		&& (app.component_new || app.component_file != '') && app.component_name != ''
+		&& (editing_routes || app.component_new || app.component_file != '') && app.component_name != ''
 	if has_build {
 		rows << button('component_build_prepare', if busy { '正在处理…' } else { '构建前端并预览' },
 			0, name_top + 82, 180, true, can_preview)
@@ -439,7 +451,7 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
 		rows << button('component_prepare', if busy {
 			'正在处理…'
 		} else {
-			if app.component_deploy {'预览部署'} else if app.gateway_editor.source!='' {'保存路由并预览更新'} else if app.component_installation_id != '' {'预览更新'} else {'预览并检查安装'}
+			if app.component_deploy {'预览部署'} else if app.gateway_editor.revision!='' {'预览路由变更'} else if app.component_installation_id != '' {'预览更新'} else {'预览并检查安装'}
 		}, 0, name_top + 82, 180, true, can_preview)
 	}
 	mut y := name_top + 140
@@ -452,6 +464,12 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
 		changed := preview.files.filter(it.action != 'unchanged')
 		rows << label('component_preview_heading', if app.component_deploy { '部署预览 · ${changed.len} 个文件变更' } else if app.component_installation_id != '' {'更新预览 · ${changed.len} 个文件变更'} else {'安装预览 · ${changed.len} 个文件变更'}, 0, y, width, 16, workbench_colors.ink)
 		y += 36
+		if editing_routes {
+			for i, line in app.gateway_diff() {
+				rows << label('gateway_diff_${i}',line,0,y,width,13,workbench_colors.ink)
+				y += 30
+			}
+		}
 		if preview.missing_variables.len > 0 {
 			rows << label('component_required_variables', '填写目标环境的必填变量', 0, y, width, 14, workbench_colors.ink)
 			y += 34
@@ -501,7 +519,7 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
 			}) + file.path, 0, y, width, 12, workbench_colors.ink)
 			y += 28
 		}
-		rows << button('component_commit', if app.component_deploy {'部署并应用'} else if app.component_installation_id != '' {'更新并应用'} else {'安装并应用'}, 0, y + 16, 160, true, !busy && !app.component_target_missing() && app.component_variables_ready())
+		rows << button('component_commit', if editing_routes {'发布路由'} else if app.component_deploy {'部署并应用'} else if app.component_installation_id != '' {'更新并应用'} else {'安装并应用'}, 0, y + 16, 160, true, !busy && !app.component_target_missing() && app.component_variables_ready())
 		y += 74
 	}
 	return rows
@@ -558,6 +576,7 @@ fn (app &Workshop) component_feedback() (string, string, string) {
 		if !app.component_preview_ready() {
 			return '预览已失效', '请重新预览当前应用的安装改动。', 'warning'
 		}
+		if app.gateway_editor.revision != '' {return '预览检查通过','请核对下方路由变更。发布时目标运行环境会短暂重启。','info'}
 		if app.component_deploy { return '预览检查通过', '请核对目标运行环境和文件变更，再提交部署。', 'info' }
 		return '预览检查通过', if app.component_installation_id != '' {'尚未更新。请核对下方文件变更，再点击“更新并应用”。'} else {'尚未安装。请核对下方文件变更，再点击“安装并应用”。'}, 'info'
 	}
@@ -592,7 +611,7 @@ fn (app &Workshop) component_preview_ready() bool {
 	} else {
 		app.snapshot.component_result
 	}
-	return app.component_action == 'preview' && app.component_sequence > 0 && result.sequence == app.component_sequence && result.target == app.component_target && !result.error && result.action == 'preview' && result.preview_id == preview.id && preview.id != '' && preview.id != app.component_preview_before && app.component_prepared_name != '' && app.component_prepared_file != '' && app.component_prepared_name == app.component_name && app.component_prepared_file == app.component_file
+	return app.component_action == 'preview' && app.component_sequence > 0 && result.sequence == app.component_sequence && result.target == app.component_target && !result.error && result.action == 'preview' && result.preview_id == preview.id && preview.id != '' && preview.id != app.component_preview_before && app.component_prepared_name != '' && (app.component_prepared_file != '' || app.gateway_editor.revision != '') && app.component_prepared_name == app.component_name && app.component_prepared_file == app.component_file
 }
 
 fn (mut app Workshop) reset_component_preview() {

@@ -35,12 +35,12 @@ fn runtime_remote_view(app &Workshop, width f64) []ui.Element {
 	}
 	rows << ui.label('runtime_relationship', '安装到主机的版本库；已有运行环境保持当前版本。',
 		ui.rect(0, 48, width, 38), ui.TextStyle{size: 12, color: workbench_colors.muted, lines: 2})
-	install_actions, install_bottom := workspace_action_row([
+	install_actions := action_group('runtime_install_actions', '安装运行包到主机', width, 94, [
 		button('server_install', '下载运行包…', 0, 0, 136, state.runtimes.len == 0, !busy),
 		button('server_package', '从本地安装…', 0, 0, 142, false, !busy),
-	], width, 0, 94)
+	])
 	rows << install_actions
-	mut y := install_bottom + 28
+	mut y := install_actions.frame.y + install_actions.frame.height + 20
 	projects := app.managed_runtime_projects()
 	selected := projects.filter(it.id == app.selected_upgrade_project())
 	creating := app.runtime_create_open

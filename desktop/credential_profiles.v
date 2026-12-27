@@ -282,6 +282,20 @@ fn profile_view(editor ApplicationVariableEditor, width f64) []ui.Element {
 		choices << item
 		if info.id == p.selected { selected = item }
 	}
+	if library {
+		mut actions := []ui.Element{}
+		if ready && p.catalog.templates.len > 0 {
+			actions << scoped_action('profile_new', '新建凭据组', true, true)
+		}
+		if !p.editing {
+			actions << scoped_action('profile_refresh', '刷新', false, ready)
+		}
+		if actions.len > 0 {
+			toolbar, bottom := workspace_action_row(actions, width, 0, y)
+			rows << toolbar
+			y = bottom + 16
+		}
+	}
 	if ready && p.catalog.templates.len > 0 {
 		if !library && p.alias == '' {
 			rows << label('profile_no_requirements', '当前应用配置没有声明凭据需求。', 0, y, width, 14, workbench_colors.muted)
@@ -323,46 +337,41 @@ fn profile_view(editor ApplicationVariableEditor, width f64) []ui.Element {
 						y += 26
 					}
 					y += 10
-				}
-				rows << button('profile_new', '新建凭据组', 0, y, 142, true, true)
-				if selected != '' {
-					rows << button('profile_edit', '轮换…', 154, y, 100, false, true)
-					rows << button('profile_remove', '删除…', 266, y, 100, false, p.catalog.usage[p.selected].len == 0)
+					group := action_group('profile_selection_actions', '所选凭据组', width, y, [
+						scoped_action('profile_edit', '轮换…', false, true),
+						scoped_action('profile_remove', '删除…', false, p.catalog.usage[p.selected].len == 0),
+					])
+					rows << group
+					y += group.frame.height + 12
 				}
 			} else {
 				bound := p.catalog.bindings[p.alias]
-				can_bind := selected != '' && p.selected != bound
+				mut actions := []ui.Element{}
 				if choices.len > 0 {
-					rows << button('profile_bind', if bound == '' {
-						'绑定所选凭据'
-					} else {
-						'更换绑定'
-					}, 0, y, 146, true, can_bind)
+					actions << scoped_action('profile_bind', if bound == '' { '绑定所选凭据' } else { '更换绑定' },
+						true, selected != '' && p.selected != bound)
 				}
-				rows << button('profile_new', '新建并绑定…', if choices.len == 0 {
-					0.0
-				} else {
-					158.0
-				}, y, 164, choices.len == 0, true)
+				actions << scoped_action('profile_new', '新建并绑定…', choices.len == 0, true)
 				if !editor.inline_builtin() && bound != '' {
-					rows << button('profile_unbind', '解除绑定', if choices.len == 0 {
-						176.0
-					} else {
-						334.0
-					}, y, 116, false, true)
+					actions << scoped_action('profile_unbind', '解除绑定', false, true)
 				}
+				group := action_group('profile_binding_actions', '应用凭据绑定', width, y, actions)
+				rows << group
+				y += group.frame.height + 12
 			}
-			y += 52
 		}
 	}
 	if !p.editing {
-		rows << button('profile_refresh', '刷新', 0, y, 88, false, ready)
+		if !library {
+			rows << button('profile_refresh', '刷新', 0, y, 88, false, ready)
+			y += 42
+		}
 		if !ready || editor.message != '' {
 			rows << ui.label('profile_feedback', ui_text(if ready {
 				editor.message
 			} else {
 				'正在处理凭据…'
-			}), ui.rect(104, y + 4, width - 104, 50), ui.TextStyle{ size: 13, lines: 2, color: workbench_colors.muted })
+			}), ui.rect(0, y, width, 50), ui.TextStyle{ size: 13, lines: 2, color: workbench_colors.muted })
 		}
 	}
 	return rows

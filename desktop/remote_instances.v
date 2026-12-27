@@ -267,7 +267,7 @@ fn remote_instances_view(app &Workshop, width f64) []ui.Element {
 	heading_inset := if can_go_back && has_mcp_target { 258.0 } else if can_go_back { 168.0 } else if has_mcp_target { 90.0 } else { 0.0 }
 	mut rows := [
 		label('remote_heading', if app.environment_id == '' { '远端运行环境' } else { app.environment_name() + ' · 运行环境' }, 0, 28, width - heading_inset, 26, workbench_colors.ink),
-		label('remote_description', 'SSH 管理远端运行环境；停止后可启动，运行后可编辑配置、重启和检查生效。', 0, 68, width, 12, workbench_colors.muted),
+		label('remote_description', '通过 SSH 启动远端环境，或编辑配置、重启并检查生效。', 0, 68, width, 12, workbench_colors.muted),
 	]
 	if can_go_back {
 		rows << back_button('remote_close', if !app.remote_edit_connection { '返回服务器' } else { '返回运行环境' }, width - 156, 25, 156, !app.remote_snapshot.busy)
@@ -289,9 +289,10 @@ fn remote_instances_view(app &Workshop, width f64) []ui.Element {
 	if app.environment_id == '' && app.remote_profiles.len > 0 {
 		mut instances := []ui.ListItem{cap: app.remote_profiles.len}
 		for profile in app.remote_profiles {
-			state := if profile.id == app.remote_snapshot.profile_id && app.remote_snapshot.busy {
+			remote := app.remote_session_for(profile.id)
+			state := if remote.busy {
 				ui_text(' · 正在处理')
-			} else if profile.id == app.remote_snapshot.profile_id && app.remote_snapshot.connected {
+			} else if remote.connected {
 				ui_text(' · 已连接')
 			} else {
 				''

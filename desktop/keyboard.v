@@ -68,7 +68,7 @@ fn collect_focus_targets(element ui.Element, scroll string, x f64, y f64, mut ta
 fn all_focus_targets(root ui.Element) []FocusTarget {
 	mut targets := []FocusTarget{}
 	for child in root.children {
-		if child.id in [profile_modal_id, deployment_connection_modal_id, remote_connection_edit_modal_id, server_metrics_modal_id] {
+		if child.id in [gateway_modal_id, profile_modal_id, deployment_connection_modal_id, remote_connection_edit_modal_id, server_metrics_modal_id] {
 			collect_focus_targets(child, '', 0, 0, mut targets)
 			return targets
 		}
@@ -116,6 +116,11 @@ fn workbench_key(raw_key string) {
 	$if macos { if raw_key == 'escape' && C.vhttpd_workbench_menu_tracking() != 0 { return } }
 	key := if os.user_os() != 'macos' { raw_key.replace('ctrl+', 'cmd+') } else { raw_key }
 	mut app := unsafe { workshop }
+	if app.gateway_draft.open && key == 'escape' {
+		handle_event('route_cancel')
+		ui.consume_key()
+		return
+	}
 	if app.variable_editor.profiles.editing && key == 'escape' {
 		handle_event('profile_cancel')
 		ui.consume_key()
@@ -167,7 +172,7 @@ fn workbench_key(raw_key string) {
 // same guarded event as a click and never activates destructive actions.
 fn focus_selection_group(id string) string {
 	if id.starts_with(sidebar_environments_id + ':') { return sidebar_environments_id }
-	for prefix in ['workspace_tab_', 'workspace_source_tabs', 'runtime_channel_filter', 'runtime_release_', 'runtime_target_', 'server_runtime_choice_', 'history_select_', 'application_variable_pick_', 'shared_detail_tabs', 'server_metrics_tabs', 'new_template_', 'server_auth_choices:', 'remote_auth_choices:', 'shared_protocol_choices:', 'server_template_choices:', 'component_template_choices:', 'workspace_application_', 'project_', 'remote_select_', 'server_select_', 'shared_select_', 'deploy_local_', 'deploy_target_', 'component_deploy_server_', 'component_deploy_target_'] {
+	for prefix in ['workspace_tab_', 'workspace_source_tabs', 'server_transport:', 'runtime_channel_filter', 'runtime_release_', 'runtime_target_', 'server_runtime_choice_', 'history_select_', 'application_variable_pick_', 'shared_detail_tabs', 'server_metrics_tabs', 'new_template_', 'server_auth_choices:', 'remote_auth_choices:', 'shared_protocol_choices:', 'server_template_choices:', 'component_template_choices:', 'workspace_application_', 'project_', 'remote_select_', 'server_select_', 'shared_select_', 'deploy_local_', 'deploy_target_', 'component_deploy_server_', 'component_deploy_target_'] {
 		if id.starts_with(prefix) { return prefix }
 	}
 	return ''
@@ -181,7 +186,7 @@ fn workbench_radio_focus_group(group string) bool {
 fn next_selection_target(targets []FocusTarget, current string, key ui.KeyCode) ?FocusTarget {
 	group := focus_selection_group(current)
 	if group == '' { return none }
-	horizontal := group in ['workspace_tab_', 'workspace_source_tabs', 'runtime_channel_filter', 'shared_detail_tabs']
+	horizontal := group in ['workspace_tab_', 'workspace_source_tabs', 'server_transport:', 'runtime_channel_filter', 'shared_detail_tabs']
 	arrows := if horizontal { [ui.KeyCode.left, .right] } else if workbench_radio_focus_group(group) {
 		[ui.KeyCode.up, .down, .left, .right]
 	} else { [ui.KeyCode.up, .down] }

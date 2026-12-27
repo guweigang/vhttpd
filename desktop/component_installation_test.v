@@ -360,15 +360,20 @@ fn test_profile_modal_creates_and_binds_without_leaving_variables() ! {
 }
 
 fn test_builtin_instance_uses_shared_application_editor_and_environment_inventory() ! {
-	mut app:=Workshop{component_new:true,show_component_install:true,component_target:@FILE,component_name:'gateway-prod',component_template:'gateway',component_gateway:host.Gateway{routes:[host.GatewayRoute{}]}}
+	mut app:=Workshop{component_new:true,show_component_install:true,component_target:@FILE,component_name:'gateway-prod',component_template:'gateway',component_gateway:host.Gateway{routes:[app_bundle.GatewayRoute{}]}}
 	app.snapshot=host.Snapshot{workspace:host.RuntimeWorkspace{applications:[host.RuntimeApplication{id:'site',listeners:[
 		host.ApplicationListener{id:'site',protocol:'http',host:'127.0.0.1',port:9090},
 		host.ApplicationListener{id:'api',protocol:'http',transport:'internal'},
 		host.ApplicationListener{id:'admin',protocol:'http',host:'127.0.0.1',port:9091,control:true}
 	],pipelines:[host.ApplicationPipeline{ingress:'listener:site'},host.ApplicationPipeline{ingress:'listener:api'},host.ApplicationPipeline{ingress:'listener:admin'}]}]}}
 	assert app.gateway_choices() == {'site · site :9090': 'site', 'site · api · internal': 'api'}
+	app.component_gateway.zone = 'example.test'
+	app.component_gateway.routes[0] = app_bundle.GatewayRoute{domain:'example.test',target:host.gateway_welcome_target}
 	assert app.handle_component_event('component_gateway_add')
-	assert app.component_gateway.routes.len==2
+	assert app.gateway_draft.open && app.component_gateway.routes.len == 1
+	app.gateway_draft.route.domain = 'api.example.test'
+	app.route_event('route_save')
+	assert !app.gateway_draft.open && app.component_gateway.routes.len==2
 	for width in [488.0,708.0] {
 		tree:=ui.screen(workbench_colors.paper,component_installation_view(&app,width))
 		ui.validate_element_tree(tree)!
@@ -377,19 +382,24 @@ fn test_builtin_instance_uses_shared_application_editor_and_environment_inventor
 		assert component_action(tree,'component_dns_provider')
 		assert component_action(tree,'component_dns_resolver')
 		assert component_action(tree,'component_dns_propagation')
-		assert component_action(tree,'component_gateway_target_0')
-		assert component_action(tree,'component_gateway_domain_1')
-		assert component_action(tree,'component_gateway_path_1')
-		assert component_action(tree,'component_gateway_remove_0')
+		assert component_action(tree,'component_gateway_edit_0')
+		assert component_action(tree,'component_gateway_append_1')
+		assert !component_action(tree,'route_domain')
 	}
 	app.component_gateway.routes[1].external=true
 	app.component_new=false
-	app.gateway_editor=host.GatewayEditor{source:@FILE,zone:'example.test',port:443}
+	app.gateway_editor=app_bundle.GatewayView{revision:"test",zone:'example.test',port:443}
 	app.component_installation_id='installation'
 	edit_tree:=ui.screen(workbench_colors.paper,component_installation_view(&app,488))
 	ui.validate_element_tree(edit_tree)!
-	assert component_action(edit_tree,'component_gateway_domain_0')
-	assert component_action(edit_tree,'component_gateway_upstream_1')
+	assert component_action(edit_tree,'component_gateway_edit_1')
+	assert app.handle_component_event('component_gateway_edit_1')
+	dialog := gateway_dialog(&app,ui.rect(0,0,954,650))!
+	ui.validate_element_tree(dialog)!
+	for field in ['route_domain','route_path','route_exact','route_target','route_upstream','route_ws','route_remove','route_cancel','route_save'] {
+		assert component_action(dialog,field)
+	}
+	app.route_event('route_cancel')
 	assert !component_action(edit_tree,'component_file')
 	assert !component_action(edit_tree,'component_name')
 	app.show_component_install=false
