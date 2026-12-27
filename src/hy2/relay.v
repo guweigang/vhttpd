@@ -94,12 +94,7 @@ fn (mut c Client) bridge(mut tcp net.TcpConn, stream u64) ! {
 				$if hy2_trace ? {
 					eprintln('local EOF')
 				}
-				// The peer may have already stopped this stream after the response.
-				c.conn.write_stream(stream, [], true) or {
-					if !err.msg().contains('send side already closed') { return err }
-				}
-				c.pump(0)!
-				return
+				return c.finish_stream(stream)
 			}
 			if err.code() != net.err_timed_out_code { return err }
 			0
@@ -167,4 +162,12 @@ fn (r Router) recycle(mut c Client) {
 		}
 	}
 	c.close()
+}
+
+// A remote STOP_SENDING may precede local EOF after the TLS response.
+fn (mut c Client) finish_stream(stream u64) ! {
+	c.conn.write_stream(stream, [], true) or {
+		if !err.msg().contains('send side already closed') { return err }
+	}
+	c.pump(0)!
 }

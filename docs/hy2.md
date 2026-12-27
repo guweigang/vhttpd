@@ -42,3 +42,14 @@ Run `v -cc clang test src/hy2` with loopback binding enabled. A live smoke
 test should use empty POST /token and unauthenticated GET /v1/userinfo.
 Expect HTTP 400 and 401 respectively. Those tests do not establish that a
 user consent flow succeeded.
+
+With the HY2 variables above exported on a trusted Linux test machine, run
+the live test from the repository root.
+
+```sh
+v -cc clang -d use_openssl -path "$PWD/src|@vlib|@vmodules" run tests/hy2/google_probe.v
+```
+
+The QUIC clock is monotonic nanoseconds. Converting to milliseconds before
+calling dial, poll or process_timeouts breaks retransmission under packet loss.
+Only application deadlines and socket wait intervals use milliseconds here.
