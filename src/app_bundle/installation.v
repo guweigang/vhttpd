@@ -61,6 +61,13 @@ pub fn collect_component_update(root string, entry string, operation string, com
 	return Payload{ ...p, target_installation_id: installation_id }
 }
 
+// Expanded deployment payloads include the entire environment and no longer
+// carry component_id. Resolve the target manifest using the verified record.
+pub fn composed_manifest(p Payload, record Installation) !app_meta.Manifest {
+	if record.id == '' {return app_meta.Manifest{}}
+	return component_manifest(Payload{...p,component_id:record.component,component_entry:record.entry})!
+}
+
 pub fn component_manifest(p Payload) !app_meta.Manifest {
 	path := 'apps/' + p.component_id + '/app.json'
 	matches := p.files.filter(it.path == path)
@@ -114,10 +121,14 @@ fn component_update_files(p Payload, root string, installation Installation) ![]
 				return error('application_unowned_file_conflict')
 			}
 		}
+		// A split Gateway has already been assembled from target-owned settings.
+		// Re-encoding its generated route file would discard the version marker.
+		is_gateway := p.configs.contains('apps/' + p.component_id + '/' + gateway_filename)
+			&& p.files.any(it.path == p.component_entry && base64.decode_str(it.data).starts_with(gateway_include))
 		remote := merged_config(os.join_path(root, 'vhttpd.toml'))!
 		mut kept := []string{}
 		for i, file in files {
-			if file.path !in p.configs { continue }
+			if is_gateway || file.path !in p.configs { continue }
 			doc := toml.parse_text(base64.decode_str(file.data))!.to_any()
 			// Preserve the installed listener addresses and other environment-owned
 			// values. New configuration is still validated with every other app.

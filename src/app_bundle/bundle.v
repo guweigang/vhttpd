@@ -1,6 +1,7 @@
 module app_bundle
 
 import config
+import app_meta
 import crypto.sha256
 import encoding.base64
 import json2 as json
@@ -22,6 +23,7 @@ pub:
 pub struct Payload {
 pub:
 	protocol    int = 1
+ gateway GatewayChange @[omitempty]
 	component_id string
 	component_entry string
  target_installation_id string
@@ -291,6 +293,16 @@ pub fn collect(source_root string, config_entry string, id string) !Payload {
 }
 
 pub fn (p Payload) validate() ! {
+	if p.protocol == 2 {
+		if !valid_component_id(p.component_id) || !app_meta.valid_id(p.gateway.app_id)
+			|| !app_meta.valid_id(p.target_installation_id) || p.gateway.revision.len != 64
+			|| p.gateway.routes.len !in 1..513 || p.id.len != 24 || !p.id.bytes().all(it.is_hex_digit())
+			|| p.files.len != 0 || p.configs.len != 0 || p.adopt_engines.len != 0 || p.component_entry != '' {
+			return error('invalid_gateway_change')
+		}
+		return
+	}
+
 	if p.component_id != '' {
 		if p.files.any(it.remove || os.file_name(it.path) == '.vhttpd-installation.json') { return error('invalid_component_bundle') }
 		if !valid_component_id(p.component_id) || p.component_entry !in p.configs || !p.files.all(it.path.starts_with('apps/' + p.component_id + '/')) { return error('invalid_component_bundle') }

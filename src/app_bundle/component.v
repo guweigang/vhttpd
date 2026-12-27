@@ -153,10 +153,12 @@ pub fn append_component_include(text string, entry string) !string {
 
 // Expand a confined component into a validated installation candidate. Existing
 // config sources participate in revision checks but their bytes remain unchanged.
-pub fn compose_component(p Payload, config_entry string) !Payload {
+pub fn compose_component(input Payload, config_entry string) !Payload {
+	input.validate()!
+	if input.component_id == '' { return error('invalid_component_bundle') }
 	config_path := os.norm_path(config_entry)
+	p := gateway_candidate(input, os.dir(config_path))!
 	p.validate()!
-	if p.component_id == '' { return error('invalid_component_bundle') }
 	check_portable(p)!
 	for file in p.files {
 		if file.path in p.configs { validate_component_config(base64.decode_str(file.data))! }
@@ -195,6 +197,7 @@ pub fn compose_component(p Payload, config_entry string) !Payload {
 		overrides[source.path] = after
 	}
 	plan := config.load_runtime_plan_with_overrides(config_path, overrides)!
+	validate_gateway_targets(plan,input)!
 	mut listeners := plan.listeners.values()
 	for i, a in listeners {
 		if a.transport == 'internal' { continue }
