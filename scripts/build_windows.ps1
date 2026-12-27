@@ -13,6 +13,7 @@ python -c "import shutil,sys; shutil.copytree(sys.argv[1],sys.argv[2],ignore=shu
 if ($LASTEXITCODE -ne 0) { throw 'Runtime source staging failed' }
 # Preserve the module manifest for @VMOD_FILE, even outside the repository.
 Copy-Item "$root/v.mod" "$output/v.mod"
+Copy-Item "$root/vjsx-dns" "$output/vjsx-dns" -Recurse
 New-Item -ItemType Directory -Force "$output/admin" | Out-Null
 Copy-Item "$root/admin/ui" "$output/admin/ui" -Recurse
 # Native headers use @VMODROOT/src; stage at the same relative path.
