@@ -27,7 +27,7 @@ fn (mut s ServerSession) discard_deployment() ! {
 
 fn (mut s ServerSession) prepare_application(input ServerCommand) ! {
 	mut command := input
-	if command.resolve_target_installation && command.server.id != s.server.id {
+	if (command.resolve_target_installation || command.local_project.gateway_change.revision != '') && command.server.id != s.server.id {
 		return error('部署目标发生变化，请重新预览。')
 	}
 	s.inspect()!
@@ -50,7 +50,7 @@ fn (mut s ServerSession) prepare_application(input ServerCommand) ! {
 		if version.trim_space() !in ['1','2','3','4'] { return error('独立应用安装协议不兼容。') }
         if command.adopt_engines.len > 0 && version.trim_space() !in ['3','4'] {return error('旧应用身份迁移需要新版运行包，请先升级运行环境。')}
         if (command.target_installation_id != '' || os.exists(os.join_path(command.local_project.workdir,'app.json'))) && version.trim_space() !in ['2','3','4'] { return error('应用身份与更新部署需要新版运行包，请先升级目标运行环境。') }
-		manifest := app_meta.read(command.local_project.workdir) or { app_meta.Manifest{} }
+		manifest := if command.local_project.gateway_change.revision != '' {app_meta.Manifest{}} else {app_meta.read(command.local_project.workdir) or { app_meta.Manifest{} }}
 		if manifest.credentials.len > 0 || manifest.credential_templates.len > 0 {
 			capability := s.shell(shell_quote(runtime.path + '/vhttpd') + ' --workbench-credentials-version', 8000) or {
 				return error('请升级目标运行包以支持凭据组。')
@@ -84,7 +84,18 @@ fn (mut s ServerSession) prepare_application(input ServerCommand) ! {
 		installation_id := target_deployment_installation(inventory.apps, command.component_id, meta.id)!
 		command = ServerCommand{...command, target_installation_id: installation_id}
 	}
-	if command.rollback_from == '' {
+	if command.target_installation_id != '' && command.local_project.gateway_change.revision == '' {
+		response := manager.request(.get, '/admin/apps', '')!
+		if response.status_code != 200 {return error('无法读取目标运行环境的应用列表。')}
+		inventory := json.decode[ApplicationsResponse](response.body)!
+		for item in inventory.apps {
+			if item.identity.installation_id == command.target_installation_id && item.builtin_entry == 'builtin:acme'
+				&& item.pipelines.any(it.id.contains('.route')) && item.gateway.revision == '' {
+				return error('请先升级远端运行包，再重新连接以读取网关路由。')
+			}
+		}
+	}
+	if command.rollback_from == '' && command.local_project.gateway_change.revision == '' {
 		prepare_application_frontend(command.local_project, command.build_frontend, s.job)!
 	}
 	id := new_remote_id()!
@@ -101,7 +112,9 @@ fn (mut s ServerSession) prepare_application(input ServerCommand) ! {
 	}
 	request := runtime_upgrade.DeploymentRequest{ id: id, server_root: s.state.root, config_path: p.config_path, runtime_id: p.runtime_id, admin_port: p.admin_port, token: p.token, expected_boot: instance.boot_id, expected_revision: instance.effective_revision, payload_hash: checksum }
 	script := 'set -eu\numask 077\nprintf %s ' + shell_quote(base64.encode_str(json.encode(request))) + ' | base64 -d > ' + shell_quote(dir + '/request.json') + '\n' + shell_quote(runtime.path + '/vhttpd') + ' --workbench-deploy-prepare ' + shell_quote(dir + '/request.json')
-	response := s.shell_limited(script, 30000, 8 * 1024 * 1024) or { return error('远端安装预检失败：请检查应用标识、监听端口、资源引用和入口文件；独立应用不能声明环境配置。原实例仍在运行。') }
+	response := s.shell_limited(script, 30000, 8 * 1024 * 1024) or {
+		if command.local_project.gateway_change.revision != '' {return error('远端路由预检失败，请重新打开网关并检查目标监听、凭据绑定和运行包版本。')}
+		return error('远端安装预检失败：请检查应用标识、监听端口、资源引用和入口文件；独立应用不能声明环境配置。原实例仍在运行。') }
 	preview := json.decode[ApplicationDeploymentPreview](response.trim_space()) or { return error('部署预览无效，未停止目标实例。') }
 	if preview.id != id || preview.config_path != p.config_path {
 		return error('部署目标发生变化，请重新预览。')
@@ -179,7 +192,7 @@ fn (mut s ServerSession) deploy_application(command ServerCommand) ! {
 		return error(component_variable_hint('application_variables_required'))
 	}
 	installation := s.state.deployment_preview.installation
- if installation.id != '' {
+ if installation.id != '' && s.deployment_local_project.gateway_change.revision == '' {
   profiles := s.state.projects.filter(it.config_path == r.config_path)
   if profiles.len != 1 {return error('application_binding_ambiguous')}
   record_application_binding(ApplicationBinding{app_id:installation.app_id,installation_id:installation.id,source:s.deployment_local_project,server_id:s.server.id,environment_id:profiles[0].id,config_path:r.config_path,component:installation.component,engines:installation.engines,operation_id:r.id,fingerprint:installation.fingerprint,version:installation.version,phase:'pending'})!
@@ -280,6 +293,9 @@ fn deployment_payload(project Project, id string, component string) !app_bundle.
 }
 
 fn deployment_payload_target(project Project, id string, component string, installation_id string) !app_bundle.Payload {
+ if project.gateway_change.revision != '' {
+  return app_bundle.gateway_payload(id,component,installation_id,project.gateway_change)
+ }
  if installation_id != '' {
   return app_bundle.collect_component_update(project.workdir,project.config_path,id,component,installation_id)!
  }

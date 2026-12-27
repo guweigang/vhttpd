@@ -1,7 +1,9 @@
 module host
 
+import app_bundle
 import app_variables
 import app_meta
+import json2 as json
 import os
 
 fn test_builtin_component_deployment_uses_target_binding_and_installation() ! {
@@ -28,13 +30,13 @@ fn test_builtin_component_deployment_uses_target_binding_and_installation() ! {
 		source := create_application_source(name, 'gateway', 0, Gateway{
 			zone:   'example.test'
 			routes: [
-				GatewayRoute{ domain: 'example.test', target: 'site' },
-				GatewayRoute{ domain: 'example.test', path: '/api', target: 'site' },
+				app_bundle.GatewayRoute{ domain: 'example.test', target: 'site' },
+				app_bundle.GatewayRoute{ domain: 'example.test', path: '/api', target: 'site' },
 			]
 		})!
 		editor := read_gateway(source.config_path, name)!
 		assert editor.routes[0].path == '/api'
-		editor.save([GatewayRoute{ domain: 'www.example.test', target: 'site' }])!
+		editor.save([app_bundle.GatewayRoute{ domain: 'www.example.test', target: 'site' }])!
 		assert read_gateway(source.config_path, name)!.routes[0].domain == 'www.example.test'
 		manifest := app_meta.read(source.workdir)!
 		assert manifest.credentials['dns'].kind == 'aliyun'
@@ -70,13 +72,43 @@ fn test_builtin_component_deployment_uses_target_binding_and_installation() ! {
 			assert !instance.engines.any(it.kind == 'proxy')
 			assert instance.pipelines.any(it.egress == 'listener:site')
 			mut current := read_gateway(source.config_path, name)!
-			current.save([GatewayRoute{ domain: 'api.example.test', target: 'site' }])!
+			current.save([app_bundle.GatewayRoute{ domain: 'api.example.test', target: 'site' }])!
+			// The source has a different provider, domain, listener and DNS declaration.
+			different := Gateway{ zone: 'other.test', provider: 'acme-dns', public_access: true, redirect_port: 19999 }
+			new_source, req := different.component(name, 19443)!
+			os.write_file(source.config_path, new_source)!
+			os.write_file(os.join_path(source.workdir, 'app.json'), json.encode(app_meta.Manifest{ ...manifest, version: '0.2.0', credentials: {
+				'dns': req
+			} }))!
 			manager.preview_component_target(source, name, instance.identity.installation_id)!
 			assert manager.component_preview.missing_variables.len == 0
 			manager.install_component(manager.component_preview.id, '')!
 			installed := os.read_file(os.join_path(project.workdir, 'apps', name, 'component.toml'))!
-			assert installed.contains('api.example.test')
-			assert !installed.contains('www.example.test')
+			assert installed.contains('include = ["gateway.routes.toml"]')
+			assert !installed.contains('other.test')
+			assert installed.contains('dns_provider = "aliyun"')
+			assert installed.contains('host = "127.0.0.1"')
+			assert !installed.contains('19999')
+			updated := app_meta.read(os.join_path(project.workdir, 'apps', name))!
+			assert updated.version == '0.2.0'
+			assert updated.credentials['dns'].kind == 'aliyun'
+			view := app_bundle.gateway_snapshot(project.config_path, instance.identity)!
+			assert view.routes[0].domain == 'www.example.test'
+			change := Project{
+				gateway_change: app_bundle.GatewayChange{
+					app_id:   manifest.id
+					revision: view.revision
+					routes:   [app_bundle.GatewayRoute{ domain: 'new.example.test', target: 'site' }]
+				}
+			}
+			manager.preview_component_target(change, name, instance.identity.installation_id)!
+			assert app_bundle.gateway_snapshot(project.config_path, instance.identity)!.routes == view.routes
+			manager.install_component(manager.component_preview.id, '')!
+			assert app_bundle.gateway_snapshot(project.config_path, instance.identity)!.routes[0].domain == 'new.example.test'
+			assert binding_for_application('', project.config_path, instance)!.source.config_path == source.config_path
+			mut stale := false
+			manager.preview_component_target(change, name, instance.identity.installation_id) or { stale = err.msg() == 'gateway_preview_stale' }
+			assert stale
 		}
 	}
 	for name in ['certone', 'certtwo'] {
@@ -93,9 +125,9 @@ fn test_gateway_template_matches_runtime_fixture_and_rejects_unsafe_routes() ! {
 		provider:      'acme-dns'
 		redirect_port: 18080
 		routes:        [
-			GatewayRoute{ domain: 'example.test', target: 'site' },
-			GatewayRoute{ domain: 'example.test', path: '/api', target: 'api' },
-			GatewayRoute{ domain: 'one.example.test', target: 'api' },
+			app_bundle.GatewayRoute{ domain: 'example.test', target: 'site' },
+			app_bundle.GatewayRoute{ domain: 'example.test', path: '/api', target: 'api' },
+			app_bundle.GatewayRoute{ domain: 'one.example.test', target: 'api' },
 		]
 	}
 	text, _ := g.component('acme', 18443)!
@@ -103,7 +135,7 @@ fn test_gateway_template_matches_runtime_fixture_and_rejects_unsafe_routes() ! {
 	assert !text.contains('kind = "proxy"')
 	assert text.contains('egress = "listener:api"')
 	mut mixed := g.routes.clone()
-	mixed << GatewayRoute{ domain: 'other.example.test', external: true, target: 'https://remote.example.org' }
+	mixed << app_bundle.GatewayRoute{ domain: 'other.example.test', external: true, target: 'https://remote.example.org' }
 	rendered := gateway_rules('acme', g.zone, 18443, 18080, mixed)!
 	assert rendered.contains('upstream = "https://remote.example.org"')
 	assert rendered.contains('egress = "listener:site"')
@@ -119,11 +151,11 @@ fn test_gateway_template_matches_runtime_fixture_and_rejects_unsafe_routes() ! {
 	mixed_editor := read_gateway(tmp, 'acme')!
 	assert mixed_editor.routes.any(it.external && it.target == 'https://remote.example.org')
 	for route in [
-		GatewayRoute{ domain: 'two.one.example.test', target: 'site' },
-		GatewayRoute{ domain: 'other.test', target: 'site' },
-		GatewayRoute{ domain: 'example.test', target: 'acme' },
-		GatewayRoute{ domain: 'example.test', path: '/api/*', target: 'site' },
-		GatewayRoute{ domain: 'EXAMPLE.TEST', path: '/api/', target: 'site' },
+		app_bundle.GatewayRoute{ domain: 'two.one.example.test', target: 'site' },
+		app_bundle.GatewayRoute{ domain: 'other.test', target: 'site' },
+		app_bundle.GatewayRoute{ domain: 'example.test', target: 'acme' },
+		app_bundle.GatewayRoute{ domain: 'example.test', path: '/api/*', target: 'site' },
+		app_bundle.GatewayRoute{ domain: 'EXAMPLE.TEST', path: '/api/', target: 'site' },
 	] {
 		mut routes := g.routes.clone()
 		routes << route

@@ -129,6 +129,12 @@ pub fn associate_application_source(server_id string, environment_id string, con
 
 pub fn application_identity_hint(reason string) string {
 	return match reason {
+		'gateway_preview_stale' { '网关配置已变化，请重新打开路由编辑器。' }
+		'gateway_target_unavailable' { '目标监听器不可用，请重新选择目标应用。' }
+		'gateway_custom_routes', 'gateway_untracked_routes', 'gateway_identity_changed',
+		'gateway_certificate_scope', 'invalid_gateway' {
+			'无法安全读取网关路由，请检查目标安装清单和手动修改的配置。'
+		}
 		'application_binding_missing' {
 			'此应用没有可用的安装身份，请先升级运行包并完成应用关联。'
 		}

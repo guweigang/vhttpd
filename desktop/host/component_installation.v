@@ -46,9 +46,9 @@ fn (mut m Manager) preview_component_with_build(source Project, component string
 	m.pending_component = none
 	if !os.is_file(m.project.config_path) { return error(component_target_missing) }
 	if m.phase in [.starting, .stopping] { return error('请等待运行环境操作完成。') }
-	prepare_application_frontend(source, build_frontend, RuntimeJob{})!
+	if source.gateway_change.revision == '' {prepare_application_frontend(source, build_frontend, RuntimeJob{})!}
 	id := new_remote_id()!
-	p := if adopt_engines.len > 0 {app_bundle.collect_component_adoption(source.workdir,source.config_path,id,component,adopt_engines)!} else if installation_id == '' { app_bundle.collect_component(source.workdir, source.config_path, id, component)! } else { app_bundle.collect_component_update(source.workdir, source.config_path, id, component,installation_id)! }
+	p := if source.gateway_change.revision != '' {deployment_payload_target(source,id,component,installation_id)!} else if adopt_engines.len > 0 {app_bundle.collect_component_adoption(source.workdir,source.config_path,id,component,adopt_engines)!} else if installation_id == '' { app_bundle.collect_component(source.workdir, source.config_path, id, component)! } else { app_bundle.collect_component_update(source.workdir, source.config_path, id, component,installation_id)! }
 	composed := app_bundle.compose_component(p, m.project.config_path)!
 	mut before := []ComponentBefore{}
 	mut views := []app_bundle.FileView{}
@@ -89,8 +89,9 @@ fn (mut m Manager) preview_component_with_build(source Project, component string
 	if installation.app_id != '' {
 		missing_variables,credential_catalog = app_variables.deployment_requirements(m.project.config_path, app_bundle.ApplicationIdentity{
 			app_id: installation.app_id, installation_id: installation.id
-		}, app_bundle.component_manifest(p)!)!
+		}, app_bundle.composed_manifest(composed,installation)!)!
 	}
+	if p.protocol == 2 && missing_variables.len > 0 {return error('请先在目标环境的变量管理中补齐网关变量和凭据。')}
 	m.pending_component = PendingComponent{ adopt_engines:adopt_engines.clone(), installation_id:installation_id, source: source, component: component, fingerprint: p.fingerprint, payload: composed, before: before }
 	m.component_preview = ApplicationDeploymentPreview{
 		id:          id
@@ -193,7 +194,7 @@ fn (mut m Manager) apply_component(preview string, binary string, values map[str
 	if preview != m.component_preview.id || m.component_preview.config_path != m.project.config_path {
 		return error('安装目标已变化，请重新预览。')
 	}
-	current := if p.adopt_engines.len > 0 {app_bundle.collect_component_adoption(p.source.workdir,p.source.config_path,preview,p.component,p.adopt_engines)!} else if p.installation_id == '' { app_bundle.collect_component(p.source.workdir, p.source.config_path, preview, p.component)! } else { app_bundle.collect_component_update(p.source.workdir,p.source.config_path,preview,p.component,p.installation_id)! }
+	current := if p.source.gateway_change.revision != '' {deployment_payload_target(p.source,preview,p.component,p.installation_id)!} else if p.adopt_engines.len > 0 {app_bundle.collect_component_adoption(p.source.workdir,p.source.config_path,preview,p.component,p.adopt_engines)!} else if p.installation_id == '' { app_bundle.collect_component(p.source.workdir, p.source.config_path, preview, p.component)! } else { app_bundle.collect_component_update(p.source.workdir,p.source.config_path,preview,p.component,p.installation_id)! }
 	if current.fingerprint != p.fingerprint {
 		return error('应用源码已变化，请重新预览。')
 	}
@@ -207,7 +208,7 @@ fn (mut m Manager) apply_component(preview string, binary string, values map[str
 	defer { os.rmdir(lock_dir) or {} }
 	component_verify_before(p.before)!
 	provision := app_variables.prepare_deployment(m.project.config_path, app_bundle.payload_installation(composed)!,
-		app_bundle.component_manifest(current)!, preview, m.component_preview.missing_variables, values) or {
+		app_bundle.composed_manifest(composed,app_bundle.payload_installation(composed)!)!, preview, m.component_preview.missing_variables, values) or {
 		return error(component_variable_hint(err.msg()))
 	}
 	was_running := !isnil(m.process)
@@ -294,7 +295,7 @@ fn (mut m Manager) apply_component(preview string, binary string, values map[str
 		return error('安装失败，原配置与应用已恢复：' + failure)
 	}
 	record := app_bundle.read_installation(os.dir(project.config_path),p.component) or { app_bundle.Installation{} }
-    if record.id != '' {
+    if record.id != '' && p.source.gateway_change.revision == '' {
         record_application_binding(ApplicationBinding{app_id:record.app_id,installation_id:record.id,source:p.source,config_path:project.config_path,component:p.component,engines:record.engines,operation_id:record.deployment_id,fingerprint:record.fingerprint,version:record.version,phase:'installed'}) or {
             m.message = '应用已安装，但部署关系保存失败：' + err.msg()
             m.log(m.message)

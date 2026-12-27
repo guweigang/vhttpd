@@ -1,5 +1,6 @@
 module host
 
+import app_bundle
 import config
 import json2
 import os
@@ -8,6 +9,7 @@ import os
 // Business applications are RuntimeApplication entries owned by this environment.
 pub struct Project {
 pub:
+	gateway_change app_bundle.GatewayChange @[skip]
 	source_workspace bool @[omitempty]
 	name        string
 	config_path string
