@@ -13,7 +13,7 @@ if compiler is None:
 source = pathlib.Path(compiler).resolve().parent / "vlib"
 if not source.is_dir():
     raise SystemExit(f"V library not found: {source}")
-patches = [root / "scripts" / "patches" / name for name in ("v-upload.patch", "v-http-workers.patch")]
+patches = [root / "scripts" / "patches" / name for name in ("v-upload.patch", "v-http-workers.patch", "v-http-background-dispatch.patch")]
 files = sorted(
     p for module in ("net/http", "fasthttp", "veb")
     for p in (source / module).glob("*")
