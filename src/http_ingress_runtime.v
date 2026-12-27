@@ -58,6 +58,7 @@ fn HttpIngressRuntime.route(mut app App, mut ctx Context, method string, path st
 	}
 	defer { if observe { app.complete_http_observation(ctx, started, observation_id) } }
 	view := app.http_dispatch_view()
+	if rejected := app.managed_guard(mut ctx, view) {return rejected}
 	if !observe {
 		return HttpIngressRuntime.handle_on_view(mut app, mut ctx, method, req.target, '', view)
 	}
