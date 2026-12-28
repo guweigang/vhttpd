@@ -33,7 +33,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential ca-certificates \
-            pkg-config libssl-dev libgc-dev default-libmysqlclient-dev libpq-dev libsqlite3-dev \
+            pkg-config libssl-dev libsodium-dev libgc-dev default-libmysqlclient-dev libpq-dev libsqlite3-dev \
             libx11-dev libxi-dev libxcursor-dev libxrandr-dev libgl1-mesa-dev \
             fonts-noto-cjk python3-fonttools python3-venv php-cli composer nodejs patchelf bubblewrap xvfb xauth \
             openssh-client libwrap0 curl xdg-utils zenity xclip
@@ -53,7 +53,7 @@ jobs:
           make prod BUILD_STAGE_ROOT="$RUNNER_TEMP/service/src" \
             BUILD_STAGE_DIR="$RUNNER_TEMP/service/src" VHTTPD_BIN="$RUNNER_TEMP/service/vhttpd" \
             V_CC=gcc VPHP_V_GC=boehm \
-            V_FLAGS="-w -d use_openssl -d use_bundled_libgc -enable-globals"
+            V_FLAGS="-w -d use_openssl -d managed_vault -d vhttpd_hy2 -d use_bundled_libgc -enable-globals"
           service="$RUNNER_TEMP/service/vhttpd-linux-${{ matrix.arch }}"
           mkdir -p "$service/admin"
           cp "$RUNNER_TEMP/service/vhttpd" "$service/vhttpd"
@@ -65,18 +65,18 @@ jobs:
         run: |
           bash desktop/prepare-ui.sh "$RUNNER_TEMP/ui-test-modules/ui"
           path="$PWD/desktop|$PWD/src|$RUNNER_TEMP/ui-test-modules|$(dirname "$VJSX_DIR")|$PWD/.deps|@vlib|@vmodules"
-          v -prod -cc gcc -gc boehm -w -nocache -enable-globals -d use_bundled_libgc -d build_quickjs \
+          v -prod -cc gcc -gc boehm -w -nocache -enable-globals -d managed_vault -d vhttpd_hy2 -d use_bundled_libgc -d build_quickjs \
             -path "$path" -o "$RUNNER_TEMP/ui-state-test" desktop/ui_state_test.v
           "$RUNNER_TEMP/ui-state-test"
           cp desktop/ci/ui_linux_input_test.v "$RUNNER_TEMP/ui-test-modules/ui/core/workbench_input_test.v"
-          v -cc gcc -gc boehm -w -enable-globals -d use_bundled_libgc \
+          v -cc gcc -gc boehm -w -enable-globals -d managed_vault -d vhttpd_hy2 -d use_bundled_libgc \
             -path "$path" -o "$RUNNER_TEMP/input-test" \
             "$RUNNER_TEMP/ui-test-modules/ui/core/workbench_input_test.v"
           xvfb-run -a "$RUNNER_TEMP/input-test"
-          v -cc gcc -gc boehm -w -enable-globals -d use_bundled_libgc -d build_quickjs \
+          v -cc gcc -gc boehm -w -enable-globals -d managed_vault -d vhttpd_hy2 -d use_bundled_libgc -d build_quickjs \
             -path "$path" -o "$RUNNER_TEMP/opener-test" desktop/host/open_local_test.v
           "$RUNNER_TEMP/opener-test"
-          v -cc gcc -gc boehm -w -enable-globals -d use_bundled_libgc -d build_quickjs \
+          v -cc gcc -gc boehm -w -enable-globals -d managed_vault -d vhttpd_hy2 -d use_bundled_libgc -d build_quickjs \
             -path "$path" -o "$RUNNER_TEMP/remote-host-test" desktop/host/remote_instances_test.v
           runtime="$RUNNER_TEMP/service/vhttpd-linux-${{ matrix.arch }}/vhttpd"
           python3 -m venv "$RUNNER_TEMP/ssh-fixture-env"

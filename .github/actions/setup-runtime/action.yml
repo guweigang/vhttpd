@@ -21,7 +21,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        packages=(build-essential ca-certificates default-libmysqlclient-dev libpq-dev libsqlite3-dev libgc-dev patchelf pkg-config libssl-dev zlib1g-dev ripgrep)
+        packages=(build-essential ca-certificates default-libmysqlclient-dev libpq-dev libsqlite3-dev libgc-dev patchelf pkg-config libssl-dev libsodium-dev zlib1g-dev ripgrep)
         apt_options=(-o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10)
         if sudo apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update &&
            sudo apt-get "${apt_options[@]}" install -y --no-install-recommends "${packages[@]}"; then
@@ -50,7 +50,7 @@ runs:
         if [[ "$(uname -m)" == x86_64 ]]; then
           bash scripts/ci/install-macos-intel-libraries.sh
         else
-          brew install bdw-gc libpq mysql-client openssl@3 pkg-config sqlite ripgrep
+          brew install libsodium bdw-gc libpq mysql-client openssl@3 pkg-config sqlite ripgrep
         fi
         mysql_prefix="$(brew --prefix mysql-client)"
         libpq_prefix="$(brew --prefix libpq)"

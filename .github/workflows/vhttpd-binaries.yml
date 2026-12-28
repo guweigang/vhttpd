@@ -127,7 +127,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          make prod V_CC=cc VPHP_V_GC=boehm WITH_DB=1 2>&1 | tee ci-results/prod.log
+          make prod V_CC=cc VPHP_V_GC=boehm WITH_DB=1 WITH_VAULT=1 WITH_HY2=1 2>&1 | tee ci-results/prod.log
 
       - name: Verify Linux application deployment and rollback
         if: runner.os == 'Linux'

@@ -23,7 +23,7 @@ package="$stage/$name"
 mkdir -p "$package/resources" "$package/runtime/admin" "$package/runtime/runtime"
 python3 "$root/desktop/package_linux_fonts.py" "$package/fonts"
 python3 "$root/desktop/build_font_decoder.py" "$package/vhttpd-fontdecode"
-"$compiler" -prod -nocache -gc boehm -cc gcc -d build_quickjs -d "vhttpd_desktop_version=$version" -d "vhttpd_desktop_release_date=$release_date" -d use_bundled_libgc -w -enable-globals \
+"$compiler" -prod -nocache -gc boehm -cc gcc -d build_quickjs -d "vhttpd_desktop_version=$version" -d "vhttpd_desktop_release_date=$release_date" -d managed_vault -d vhttpd_hy2 -d use_bundled_libgc -w -enable-globals \
  -path "$root/desktop|$root/src|$stage/modules|$(dirname "$VJSX_DIR")|$root/.deps|@vlib|@vmodules" -o "$package/vhttpd-workbench" "$root/desktop"
 cp "$root/desktop/assets/vhttpd-mark.png" "$package/resources/vhttpd-mark.png"
 cp "$root/desktop/assets/vhttpd-logo.png" "$package/resources/vhttpd-logo.png"

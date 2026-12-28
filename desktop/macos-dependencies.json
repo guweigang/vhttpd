@@ -3,6 +3,12 @@
   "deployment_target": "15.0",
   "packages": [
     {
+      "name": "libsodium",
+      "version": "1.0.23",
+      "url": "https://ghcr.io/v2/homebrew/core/libsodium/blobs/sha256:ce52f643febb24f169cbeccaaa66bee6020e1133a342bd15ef33b8064a6a4777",
+      "sha256": "ce52f643febb24f169cbeccaaa66bee6020e1133a342bd15ef33b8064a6a4777"
+    },
+    {
       "name": "mysql-client",
       "version": "26.7.0",
       "url": "https://ghcr.io/v2/homebrew/core/mysql-client/blobs/sha256:372dadbd91890643dd4cba1fbb3f93197d55ac2e403ca5d0a59fb2540bee1026",

@@ -42,7 +42,7 @@ else
   make -C "$root" prod BUILD_STAGE_ROOT="$build_dir/src" \
     BUILD_STAGE_DIR="$build_dir/src" VHTTPD_BIN="$build_dir/vhttpd" \
     V_CC="$build_dir/clang-compatible" VPHP_V_GC=boehm \
-    V_FLAGS="-w -d use_openssl -d use_bundled_libgc -enable-globals"
+    V_FLAGS="-w -d use_openssl -d managed_vault -d vhttpd_hy2 -d use_bundled_libgc -enable-globals"
   export VHTTPD_PACKAGE_RUNTIME="$build_dir/vhttpd"
 fi
 python3 "$root/scripts/ci/verify_gc_runtime.py" "$VHTTPD_PACKAGE_RUNTIME"
@@ -59,7 +59,7 @@ if [[ -z "${VJS_QUICKJS_PATH:-}" ]]; then
   vjsx_source="${VJSX_DIR:-$HOME/.vmodules/vjsx}"
   export VJS_QUICKJS_PATH="$(VJS_QUICKJS_WORK_ROOT="$root" "$vjsx_source/scripts/ensure-quickjs.sh")"
 fi
-v -prod -nocache -gc boehm -cc "$build_dir/clang-compatible" -d build_quickjs -d "vhttpd_desktop_version=$version" -d "vhttpd_desktop_release_date=$release_date" -d use_bundled_libgc -w -enable-globals -path "$root/desktop|$root/src|$build_dir/modules|$(dirname "$VJSX_DIR")|$root/.deps|@vlib|@vmodules" \
+v -prod -nocache -gc boehm -cc "$build_dir/clang-compatible" -d build_quickjs -d "vhttpd_desktop_version=$version" -d "vhttpd_desktop_release_date=$release_date" -d managed_vault -d vhttpd_hy2 -d use_bundled_libgc -w -enable-globals -path "$root/desktop|$root/src|$build_dir/modules|$(dirname "$VJSX_DIR")|$root/.deps|@vlib|@vmodules" \
   -o "$build_dir/vhttpd-workbench" "$root/desktop"
 # Replace the directory entry atomically; never truncate the executable that
 # a running workbench has mapped into memory.
