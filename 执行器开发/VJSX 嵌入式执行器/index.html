@@ -3033,6 +3033,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#mcp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MCP 资源订阅与只读等待
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -8532,6 +8543,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#mcp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MCP 资源订阅与只读等待
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -9141,6 +9163,15 @@ Codec["inproc_vjsx_websocket_response_codec.v"] --&gt; HostAPI</code></pre>
 - <a href="file://src/executor/inproc_vjsx_websocket_response_codec.v#L23-L50">inproc_vjsx_websocket_response_codec.v:23-50</a></p>
 <h2 id="_18">结论</h2>
 <p>VJSX 嵌入式执行器以“Lane + Host + Worker”的清晰分层，提供了高性能、低耦合的 TS/JS 执行环境。通过严格的宿主 API 与能力开关，兼顾了易用性与安全性；配合进程内会话存储与结构化事件/快照，形成完整的开发与运维闭环。建议在网关/中间件/协议适配等“薄逻辑层”场景优先采用 vjsx，复杂业务则与 PHP 协同工作。</p>
+<h2 id="mcp">MCP 资源订阅与只读等待</h2>
+<p>在 <code>mcp(ctx)</code> 返回值中提供 <code>resources</code>，即可声明 MCP 资源订阅能力。三个回调均可异步执行。</p>
+<ul>
+<li><code>list()</code> 只列出当前调用者可见的资源描述。</li>
+<li><code>read(uri)</code> 校验访问权限并返回可序列化为 JSON 的数据。</li>
+<li><code>key(uri)</code> 校验访问权限后生成内部事件键。键应包含租户、主体和资源范围，最长 512 字节。不要使用令牌作为键。</li>
+</ul>
+<p>应用在数据事务提交成功后调用 <code>globalThis.vhttpdHost.mcpEvent("publish", key)</code>。同一执行器的定时任务和请求可共享信号。每个 MCP 会话最多订阅 32 个 URI。客户端通过同一会话的 GET 流接收 <code>notifications/resources/updated</code>，再调用 <code>resources/read</code>。通知可能合并，执行器重启后需要重订阅并从持久化数据补读。</p>
+<p>只读工具可额外实现 <code>wait(args, ctx)</code>，返回 <code>{key, ms}</code>，并提供 <code>empty(value)</code> 判断结果是否为空。VJSX 在第一次读取前记录版本。首次结果为空时 vhttpd 释放 VJSX 执行通道，等待信号变化或超时后重新鉴权，再执行一次读取。等待上限为 60000 毫秒，每个执行器最多同时等待 64 个请求。工具应单独校验参数，且 <code>call</code> 必须允许重复读取。发信、扣款和确认消费等操作不能使用此机制。</p>
 
 
 
