@@ -33,6 +33,7 @@ pub mut:
 	rewrite                         string
 	rewrite_strip_prefix            string
 	root                            string
+	static_index                    string
 	cache_control                   string
 	response_cache_ttl_ms           int
 	cache_bypass_cookie_patterns    []string

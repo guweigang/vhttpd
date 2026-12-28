@@ -5,6 +5,7 @@ import dispatch
 import log
 import os
 import runtime_plan
+import upstream.transport
 import veb
 
 struct MatchedHttpPipelineRequest {
@@ -40,15 +41,29 @@ fn static_real_path(path string) ?string {
 	}
 }
 
-fn static_file_path(root string, target string) ?string {
+fn static_file_path(root string, target string, index_name string) ?string {
 	if '..' in target.replace('\\', '/').split('/') {
 		return none
 	}
-	path := os.join_path(root, target.trim_left('/'))
+	real_root := static_real_path(root)?
+	if target == '/' && os.is_file(real_root) {
+		if app_variables.private_path(root) || app_variables.private_path(real_root) {
+			return none
+		}
+		return real_root
+	}
+	mut relative := target.trim_left('/')
+	if target.ends_with('/') {
+		// Only a single filename can be used as a directory index.
+		if index_name in ['', '.', '..'] || index_name.contains_any('/\\:') {
+			return none
+		}
+		relative += index_name
+	}
+	path := os.join_path(root, relative)
 	if app_variables.private_path(path) {
 		return none
 	}
-	real_root := static_real_path(root)?
 	file := static_real_path(path)?
 	prefix := real_root.trim_right(os.path_separator) + os.path_separator
 	if !file.starts_with(prefix) || app_variables.private_path(file) || !os.is_file(file) {
@@ -57,7 +72,8 @@ fn static_file_path(root string, target string) ?string {
 	return file
 }
 
-fn (view HttpDispatchView) try_handle_matched_http(mut app App, mut ctx Context, rule RuntimeRouteRule, req MatchedHttpPipelineRequest, headers map[string]string) ?veb.Result {
+fn (view HttpDispatchView) try_handle_http_dispatch_plan(mut app App, mut ctx Context, plan HttpPipelineDispatchPlan, req MatchedHttpPipelineRequest, headers map[string]string) ?veb.Result {
+	rule := plan.rule or { return none }
 	header_name := route_required_headers_failure(rule, headers)
 	if header_name != '' {
 		ctx.observed_rejection = 'required_header'
@@ -125,7 +141,8 @@ fn (view HttpDispatchView) try_handle_matched_http(mut app App, mut ctx Context,
 				req.trace_id, req.start_ms, rule, mut terminal_adapter)
 		}
 		root_dir := view.pipelines.http_static_root(rule)
-		if file_path := static_file_path(root_dir, req.normalized_target) {
+		target, _ := transport.normalize_request_target(plan.target)
+		if file_path := static_file_path(root_dir, target, rule.static_index) {
 			mut file_headers := map[string]string{}
 			if rule.cache_control.trim_space() != '' {
 				file_headers['cache-control'] = rule.cache_control
@@ -205,9 +222,4 @@ fn (rt PipelineRuntime) dispatch_http_provider_action(mut app App, adapter_plan 
 			'method':      req.method
 			'path':        req.normalized_target
 		})
-}
-
-fn (view HttpDispatchView) try_handle_http_dispatch_plan(mut app App, mut ctx Context, plan HttpPipelineDispatchPlan, req MatchedHttpPipelineRequest, headers map[string]string) ?veb.Result {
-	rule := plan.rule or { return none }
-	return view.try_handle_matched_http(mut app, mut ctx, rule, req, headers)
 }

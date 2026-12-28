@@ -213,6 +213,7 @@ fn runtime_route_from_pipeline(plan runtime_plan.RuntimePlan, pipeline runtime_p
 		'static' {
 			route.executor = 'static'
 			route.root = adapter.options.strings['root']
+			route.static_index = adapter.options.strings['index']
 			route.upload_dir = adapter.options.strings['legacy_upload_dir']
 			if plan.source.compatibility {
 				route.on_completed = legacy_completion_handler_from_plan(plan,
