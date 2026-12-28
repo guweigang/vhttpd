@@ -119,26 +119,16 @@ fn gateway_file(path string, data string) File {
 	return File{ path: path, data: base64.encode_str(data), hash: sha256.hexhash(data), mode: 0o600 }
 }
 
-// Older Workbench builds omit read_timeout_ms when serializing the whole
-// table. Preserve the installed override by route identity, never by index or
-// upstream (several paths can share one origin). A capable client can reset it.
-fn (change GatewayChange) effective_routes(installed []GatewayRoute) []GatewayRoute {
-	if change.timeout_options { return change.routes }
-	mut timeouts := map[string]int{}
-	for r in installed {
-		if r.external && r.read_timeout_ms > 0 {
-			timeouts[r.domain + r.path] = r.read_timeout_ms
-		}
+pub const gateway_match_upgrade = '请升级 Workbench 以保留精确路径和 WebSocket 设置。'
+pub const gateway_timeout_upgrade = '请升级 Workbench 以保留代理读取超时设置。'
+
+fn (change GatewayChange) check_options(installed []GatewayRoute) ! {
+	if !change.match_options && installed.any(it.exact || it.http_only) {
+		return error(gateway_match_upgrade)
 	}
-	mut routes := change.routes.clone()
-	for mut r in routes {
-		if r.external && r.read_timeout_ms == 0 {
-			domain := r.domain.trim_space().to_lower()
-			path := r.path.trim_space().trim_right('/')
-			r.read_timeout_ms = timeouts[domain + if path == '' { '/' } else { path }]
-		}
+	if !change.timeout_options && installed.any(it.read_timeout_ms > 0) {
+		return error(gateway_timeout_upgrade)
 	}
-	return routes
 }
 
 fn gateway_candidate(input Payload, root string) !Payload {
@@ -165,9 +155,7 @@ fn gateway_candidate(input Payload, root string) !Payload {
 			|| input.gateway.revision != current.view.revision {
 			return error('gateway_preview_stale')
 		}
-		if !input.gateway.match_options && current.view.routes.any(it.exact || it.http_only) {
-			return error('请升级 Workbench 以保留精确路径和 WebSocket 设置。')
-		}
+		input.gateway.check_options(current.view.routes)!
 		entry = record.entry
 		mut total := i64(0)
 		for owned in record.files {
@@ -191,7 +179,7 @@ fn gateway_candidate(input Payload, root string) !Payload {
 				}
 			}
 		}
-		routes := input.gateway.effective_routes(current.view.routes)
+		routes := input.gateway.routes
 		if routes != current.view.routes {
 			current = GatewayFiles{ ...current, rules: gateway_rules(current.view.name, current.view.zone, current.view.port, current.view.redirect, routes)! }
 		}

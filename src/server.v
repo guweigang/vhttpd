@@ -464,7 +464,7 @@ fn main() {
 	if os.args.len == 2 && os.args[1] == '--workbench-component-version' { println('4'); return }
 	if os.args.len == 2 && os.args[1] == '--workbench-deploy-version' { println('1'); return }
 	if os.args.len == 3 && os.args[1] == '--workbench-deploy-prepare' {
-		result := runtime_upgrade.prepare_deployment(os.args[2]) or { eprintln(runtime_upgrade.deployment_safe_error(err.msg())); exit(2) }
+		result := runtime_upgrade.prepare_deployment(os.args[2]) or { eprintln(runtime_upgrade.deployment_prepare_error(err.msg())); exit(2) }
 		println(json.encode(result)); return
 	}
 	if os.args.len in [3, 4] && os.args[1] == '--workbench-deploy-helper' && (os.args.len == 3 || os.args[3] == '--variables-stdin') {

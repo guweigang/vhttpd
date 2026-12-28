@@ -1,4 +1,6 @@
 {
+  "请升级 Workbench 以保留代理读取超时设置。": "Upgrade Workbench to preserve proxy read timeouts.",
+  "请升级 Workbench 以保留精确路径和 WebSocket 设置。": "Upgrade Workbench to preserve exact path and WebSocket settings.",
   "读取超时（秒）": "Read timeout (seconds)",
   "读取超时": "Read timeout",
   "默认": "Default",

@@ -1,5 +1,6 @@
 module runtime_upgrade
 
+import app_bundle
 import os
 import crypto.sha256
 import time
@@ -37,4 +38,11 @@ fn test_deployment_status_does_not_echo_sensitive_errors() {
 	assert deployment_safe_error('token=do-not-print') == 'application_deployment_failed'
 	assert DeploymentStatus{ phase: 'rolled_back' }.finished()
 	assert !DeploymentStatus{ phase: 'switching' }.finished()
+}
+
+fn test_gateway_preflight_only_forwards_known_upgrade_prompts() {
+	for prompt in [app_bundle.gateway_match_upgrade, app_bundle.gateway_timeout_upgrade] {
+		assert deployment_prepare_error(prompt) == 'VHTTPD_ERROR:' + prompt
+		assert deployment_prepare_error(prompt + ' secret') == 'application_deployment_failed'
+	}
 }

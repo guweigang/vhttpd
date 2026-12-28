@@ -463,6 +463,14 @@ fn deployment_perform(dir string, r DeploymentRequest, plan DeploymentPlan, valu
 	deployment_status(dir, r, 'completed', '', effective, '')!
 }
 
+// SSH clients recognize VHTTPD_ERROR lines. Only expose fixed upgrade prompts.
+pub fn deployment_prepare_error(reason string) string {
+	if reason in [app_bundle.gateway_match_upgrade, app_bundle.gateway_timeout_upgrade] {
+		return 'VHTTPD_ERROR:' + reason
+	}
+	return deployment_safe_error(reason)
+}
+
 pub fn deployment_safe_error(reason string) string {
 	if reason == '' { return '' }
 	if reason in ['bundle_checksum_mismatch', 'invalid_application_bundle', 'listener_mapping_required',

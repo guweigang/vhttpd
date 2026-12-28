@@ -59,14 +59,16 @@ port = 80
 	assert redirects == 1
 }
 
-fn test_gateway_legacy_editor_keeps_timeout_only_on_matching_proxy_route() {
+fn test_gateway_write_requires_capabilities_for_installed_options() ! {
 	plain := GatewayRoute{ domain: 'example.test', path: '/', external: true, target: 'http://127.0.0.1:8060' }
-	mcp := GatewayRoute{ ...plain, path: '/mcp', read_timeout_ms: 90000 }
-	installed := [plain, mcp]
-	legacy := GatewayChange{ routes: [GatewayRoute{ ...mcp, read_timeout_ms: 0 }, plain] }
-	assert legacy.effective_routes(installed) == [mcp, plain]
-	current := GatewayChange{ ...legacy, timeout_options: true }
-	assert current.effective_routes(installed) == current.routes
-	forward := GatewayChange{ routes: [GatewayRoute{ domain: 'example.test', path: '/mcp', target: 'local' }] }
-	assert forward.effective_routes(installed) == forward.routes
+	timed := GatewayRoute{ ...plain, path: '/mcp', read_timeout_ms: 90000 }
+	legacy := GatewayChange{ routes: [plain] }
+	legacy.check_options([plain])!
+	mut reason := ''
+	legacy.check_options([plain, timed]) or { reason = err.msg() }
+	assert reason == gateway_timeout_upgrade
+	modern := GatewayChange{ ...legacy, timeout_options: true }
+	modern.check_options([plain, timed])!
+	modern.check_options([GatewayRoute{ ...timed, exact: true }]) or { reason = err.msg() }
+	assert reason == gateway_match_upgrade
 }

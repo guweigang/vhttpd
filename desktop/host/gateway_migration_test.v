@@ -68,6 +68,27 @@ fn test_migrate_deployed_gateway_without_source_via_remote_wire_payload() ! {
 		assert os.read_file(dir + '/.runtime/tls.pem')! == 'untouched'
 		assert os.read_file(dir + '/app.json')! == app_text
 		assert configured_workspace(config).applications.any(it.gateway.routes == view.routes)
+		// A client that can read but cannot represent the timeout must not erase it.
+		timed := app_bundle.GatewayRoute{ ...after.routes[0], read_timeout_ms: 90000 }
+		set_timeout := app_bundle.gateway_payload('c'.repeat(24), 'gateway', record.id, app_bundle.GatewayChange{
+			app_id: meta.id
+			revision: after.revision
+			timeout_options: true
+			routes: [timed]
+		})!
+		app_bundle.materialize(app_bundle.compose_component(set_timeout, config)!, root)!
+		with_timeout := app_bundle.gateway_snapshot(config, identity)!
+		assert with_timeout.routes == [timed]
+		legacy := app_bundle.GatewayChange{ app_id: meta.id, revision: with_timeout.revision, routes: after.routes }
+		old_request := app_bundle.gateway_payload('d'.repeat(24), 'gateway', record.id, legacy)!
+		mut reason := ''
+		app_bundle.compose_component(old_request, config) or { reason = err.msg() }
+		assert reason == app_bundle.gateway_timeout_upgrade
+		assert app_bundle.gateway_snapshot(config, identity)!.revision == with_timeout.revision
+		clear := app_bundle.gateway_payload('e'.repeat(24), 'gateway', record.id,
+			app_bundle.GatewayChange{ ...legacy, timeout_options: true })!
+		app_bundle.materialize(app_bundle.compose_component(clear, config)!, root)!
+		assert app_bundle.gateway_snapshot(config, identity)!.routes == after.routes
 		// A tracked extension is inspectable but may not be dropped by a client
 		// that ignores the read_only flag. Untracked edits still fail the hash check.
 		route_file := dir + '/gateway.routes.toml'

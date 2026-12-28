@@ -113,7 +113,12 @@ fn (mut s ServerSession) prepare_application(input ServerCommand) ! {
 	request := runtime_upgrade.DeploymentRequest{ id: id, server_root: s.state.root, config_path: p.config_path, runtime_id: p.runtime_id, admin_port: p.admin_port, token: p.token, expected_boot: instance.boot_id, expected_revision: instance.effective_revision, payload_hash: checksum }
 	script := 'set -eu\numask 077\nprintf %s ' + shell_quote(base64.encode_str(json.encode(request))) + ' | base64 -d > ' + shell_quote(dir + '/request.json') + '\n' + shell_quote(runtime.path + '/vhttpd') + ' --workbench-deploy-prepare ' + shell_quote(dir + '/request.json')
 	response := s.shell_limited(script, 30000, 8 * 1024 * 1024) or {
-		if command.local_project.gateway_change.revision != '' {return error('远端路由预检失败，请重新打开网关并检查目标监听、凭据绑定和运行包版本。')}
+		if command.local_project.gateway_change.revision != '' {
+			if err.msg() in [app_bundle.gateway_match_upgrade, app_bundle.gateway_timeout_upgrade] {
+				return err
+			}
+			return error('远端路由预检失败，请重新打开网关并检查目标监听、凭据绑定和运行包版本。')
+		}
 		return error('远端安装预检失败：请检查应用标识、监听端口、资源引用和入口文件；独立应用不能声明环境配置。原实例仍在运行。') }
 	preview := json.decode[ApplicationDeploymentPreview](response.trim_space()) or { return error('部署预览无效，未停止目标实例。') }
 	if preview.id != id || preview.config_path != p.config_path {
