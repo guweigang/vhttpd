@@ -82,6 +82,10 @@ form.vm-panel .vm-consent,.vm-panel form .vm-consent{margin-bottom:0}
 #actions .vm-divider{margin:3px 0}
 .credential{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:#606e87}
 .vm-panel button.remove{width:auto;color:#b42243}
+
+#firstUse{margin:18px 0 0;font-size:13px;line-height:1.6}
+#agreement{margin:10px 0 0}
+#agreement:not([hidden])~.vm-legal a:not(:first-child){display:none}
 </style>
 <body class="vm-page"><main class="vm-gate">
 <div class="vm-art">
@@ -96,8 +100,9 @@ form.vm-panel .vm-consent,.vm-panel form .vm-consent{margin-bottom:0}
 <h1 id="title">登录 VMan</h1>
 <p class="vm-note" id="hint">正在检查登录状态…</p>
 <div id="account" class="vm-account" hidden></div>
-<div class="vm-consent" id="agreement" hidden><input type="checkbox" id="agree" autocomplete="off" aria-labelledby="agreementText"><span id="agreementText"><label for="agree">我已阅读并同意</label><a href="https://vman.pub/privacy" target="_blank" rel="noopener noreferrer">《隐私政策》</a>和<a href="https://vman.pub/terms" target="_blank" rel="noopener noreferrer">《服务条款》</a></span></div>
 <section id="actions" class="vm-stack"></section>
+<p id="firstUse" class="vm-note" hidden>首次使用 Google 或 GitHub 登录时，将自动创建 VMan 账号。</p>
+<div class="vm-consent" id="agreement" hidden><input type="checkbox" id="agree" autocomplete="off" aria-labelledby="agreementText"><span id="agreementText"><label for="agree">我已阅读并同意</label><a href="https://vman.pub/privacy" target="_blank" rel="noopener noreferrer">《隐私政策》</a>和<a href="https://vman.pub/terms" target="_blank" rel="noopener noreferrer">《服务条款》</a></span></div>
 <div id="error" class="vm-message" role="status" aria-live="polite"></div>
 <footer id="links"><a href="https://mail.vman.pub/dashboard">AgentMail · 智能体邮件</a><a href="https://cloud.vman.pub/console">WeChat Cloud · 微信云</a></footer>
 <div class="vm-legal"><a href="https://vman.pub/" target="_blank" rel="noopener noreferrer">微客部落官网</a><a href="https://vman.pub/privacy" target="_blank" rel="noopener noreferrer">隐私政策</a><a href="https://vman.pub/terms" target="_blank" rel="noopener noreferrer">服务条款</a></div>
@@ -127,7 +132,7 @@ function passkeyError(e){
 }
 async function ceremony(register){
  const gen=epoch
- const options=await manage(register?'passkey_enroll':'passkey_begin',{accepted:registering&&$('agree').checked})
+ const options=await manage(register?'passkey_enroll':'passkey_begin',{accepted:$('agree').checked})
  const base={challenge:decode64(options.challenge),timeout:90000}
  const cred=register?await navigator.credentials.create({publicKey:{
    ...base,rp:{id:options.rp,name:'VMan 微客部落'},
@@ -184,21 +189,21 @@ function vmIcon(name){
 }
 const requested=app&&/^[a-f0-9]{64}$/.test(challenge)&&['login','bind'].includes(mode)
 const available=!!(window.PublicKeyCredential&&navigator.credentials&&window.isSecureContext)
-let busy=false,registering=location.hash==='#register'||(requested&&query.get('signup')==='1')
+let busy=false
 function message(text='',ok=false){
  $('error').classList.toggle('ok',ok)
  $('error').textContent=text
 }
-function action(label,fn,style='',icon=''){
+function action(label,fn,style='',icon='',needsConsent=false){
  const b=document.createElement('button')
  b.type='button'
  if(icon)b.innerHTML=vmIcon(icon)
  b.append(document.createTextNode(label))
  b.className=style
- if(registering&&['key','google','github'].includes(icon)){b.dataset.signup="";b.disabled=true}
+ if(needsConsent)b.dataset.consent=''
  b.onclick=async()=>{
   if(busy)return
-  if(registering&&['key','google','github'].includes(icon)&&!$('agree').checked){
+  if(needsConsent&&!$('agree').checked){
    message('请先阅读并同意隐私政策和服务条款。');$('agree').focus();return
   }
   $('agree').disabled=true
@@ -222,74 +227,73 @@ function cancel(){
  else location.replace('/')
 }
 async function providerLogin(name){
- const {url}=await manage('start',{provider:name,accepted:registering&&$('agree').checked})
+ const {url}=await manage('start',{provider:name,accepted:$('agree').checked})
  const state=new URL(url).searchParams.get('state')
  if(!/^[a-f0-9]{64}$/.test(state))throw Error('授权请求无效，请重试。')
- const hash=requested?'#'+new URLSearchParams({client,challenge,mode,...(registering?{signup:'1'}:{})}):registering?'#register':'#login'
+ const hash=requested?'#'+new URLSearchParams({client,challenge,mode}):'#login'
  sessionStorage.setItem(returnKey,JSON.stringify({provider:name,state,hash,expires:Date.now()+600000}))
  location.replace(url)
 }
-$('agree').onchange=()=>{
- for(const b of $('actions').querySelectorAll('[data-signup]'))b.disabled=busy||!$('agree').checked
-}
+$('agree').onchange=()=>{if($('agree').checked)message()}
 async function render(){
  const {sub,providers}=await manage('status')
- if(sub)registering=false
- $('agreement').hidden=!registering
+ $('agreement').hidden=!!sub||(!available&&!providers.length)
+ $('firstUse').hidden=!!sub||!providers.length
  $('agree').checked=false
- $('agree').required=registering
+ $('agree').required=!$('agreement').hidden
  message()
  $('actions').replaceChildren()
  $('account').hidden=!sub
  $('links').hidden=!!requested
- $('title').textContent=sub?'登录与绑定':registering?'创建 VMan 账号':'登录 VMan'
- $('hint').textContent=sub?'添加登录方式，方便在其他设备上使用。':registering?'创建账号后，可分别使用邀请码开通各产品。':'使用通行密钥或第三方账号登录。'
+ $('title').textContent=sub?'登录与绑定':'登录 VMan'
+ $('hint').textContent=sub?'添加登录方式，方便在其他设备上使用。':'使用通行密钥或第三方账号登录。'
  if(sub){
   $('account').innerHTML=vmIcon('person')
   $('account').append(document.createTextNode('VMan 账号 · '+sub.slice(0,8)))
  }
  async function exit(){
-  await manage('logout');registering=false;await render()
+  await manage('logout');await render()
  }
- if(requested&&(!registering||sub)){
+ if(requested){
   const product=app[0]
   $('title').textContent=(linking?'绑定 ':'登录 ')+product
-  $('hint').textContent=sub?(linking?'确认将下方 VMan 账号与当前'+(client==='mail'?'工作区':'开发者账号')+'绑定。':'确认使用下方账号继续登录。'):'先登录 VMan，再确认'+(linking?'绑定。':'进入 '+product+'。')
+  $('hint').textContent=sub?(linking?'确认将下方 VMan 账号与当前'+(client==='mail'?'工作区':'开发者账号')+'绑定。':'确认使用下方账号继续登录。'):linking?'登录 VMan 后，请确认绑定。':'登录后将自动返回'+product+'。'
   if(sub){
    if(window.opener&&!window.opener.closed){
-    action(linking?'确认绑定':'继续登录',async()=>{
+    const complete=async()=>{
      const {code}=await manage('grant',{client,challenge,mode})
      window.opener.postMessage({code,challenge},app[1])
      window.close()
-    },'primary','v')
+    }
+    if(!linking){
+     $('hint').textContent='正在进入 '+product+'…'
+     try{await complete();return}catch{message('登录未完成，请重试。')}
+    }
+    action(linking?'确认绑定':'继续登录',complete,'primary','v')
    }else message('原窗口已关闭，请从产品登录页重试。')
    action('取消',cancel)
    action('切换 VMan 账号',exit,'text')
    return
   }
  }
- const passkey=async()=>{
-  await ceremony(!!sub||registering)
+ const passkey=async(register)=>{
+  await ceremony(register)
   await render()
   if(sub)message('通行密钥已添加。',true)
  }
- if(!sub&&available)action(registering?'用通行密钥创建账号':'使用通行密钥登录',passkey,'primary','key')
+ if(!sub&&available)action('使用通行密钥登录',()=>passkey(false),'primary','key')
  if(!sub&&providers.length&&available)divider('或')
  for(const p of providers){
   const label=p==='google'?'Google':'GitHub'
-  action(sub?'绑定 '+label:'使用 '+label+(registering?' 注册':' 登录'),()=>providerLogin(p),'',p)
+  action(sub?'绑定 '+label:'使用 '+label+' 登录',()=>providerLogin(p),'',p,!sub)
  }
  if(!sub){
   if(!available&&!providers.length)message('请使用支持通行密钥的浏览器。')
-  if(available||providers.length)action(registering?'已有账号？返回登录':'创建 VMan 账号',async()=>{
-   registering=!registering
-   if(!requested)history.replaceState(null,'',registering?'#register':'#login')
-   await render()
-  },'text')
+  if(available)action('用通行密钥创建账号',()=>passkey(true),'text','',true)
   if(requested)action('取消',cancel,'text')
   return
  }
- if(available)action('添加通行密钥',passkey,'','key')
+ if(available)action('添加通行密钥',()=>passkey(true),'','key')
  const list=await manage('passkey_list')
  if(list.length){
   divider('已添加的通行密钥')
@@ -313,10 +317,8 @@ async function init(){
   try{
    if(!resumed)throw Error('授权已过期或登录窗口已更换，请重新登录。')
    if(callbackQuery.has('error'))throw Error('已取消授权。')
-   const result=await manage('finish',{provider:callbackProvider,state:callbackQuery.get('state'),code:callbackQuery.get('code')})
-   registering=!!result.registrationRequired
-   if(registering)notice='首次使用此账号，请先阅读并同意协议，再选择注册方式。'
-   if(!requested)history.replaceState(null,'',registering?'#register':'#login')
+   await manage('finish',{provider:callbackProvider,state:callbackQuery.get('state'),code:callbackQuery.get('code')})
+   if(!requested)history.replaceState(null,'','#login')
   }catch(e){notice=e instanceof TypeError?'连接失败，请稍后重试。':e.message}
  }
  await render()

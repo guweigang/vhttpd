@@ -49,18 +49,14 @@ async function call(input,cookie=''){
 async function run(){
  check((await call({op:'passkey_enroll'})).status===400&&counter===0,'passkey consent')
  for(const provider of ['github','google']){
-  for(let pass=-1;pass<2;pass++){
-   const start=await call({op:'start',provider,accepted:pass===0})
+  check((await call({op:'start',provider})).status===400,'consent before OAuth')
+  for(let pass=0;pass<2;pass++){
+   const start=await call({op:'start',provider,accepted:true})
    const u=new URL(start.body.url)
    check(u.searchParams.get('code_challenge_method')==='S256','PKCE')
    check(u.searchParams.get('redirect_uri')==='https://auth.vman.pub/api/auth/callback/'+provider,'wrong redirect')
    const input={op:'finish',provider,state:u.searchParams.get('state'),code:'fixture'}
-   const before=counter
-   const done=await call({...input,accepted:true},start.cookie)
-   if(pass<0){
-    check(done.body.registrationRequired&&!done.cookie&&counter===before,'no implicit signup')
-    continue
-   }
+   const done=await call(input,start.cookie)
    check(done.status===200&&done.cookie.startsWith('__Host-vman=dummy-'),'callback '+provider+' '+requests.length)
    check((await call(input,start.cookie)).status===400,'state reuse')
   }

@@ -45,11 +45,11 @@ function issue(payload,ttl) {
   fs.writeFileSync(env.VMAN_PENDING+'/'+digest(code),JSON.stringify({...payload,expires:Date.now()+ttl}),{flag:'wx',mode:0o600})
   return code
 }
-function redeem(code,kind) {
+function redeem(code,kind,consume=true) {
   guard(hex(code))
   const path=env.VMAN_PENDING+'/'+digest(code)
   const record=JSON.parse(fs.readFileSync(path,'utf8'))
-  fs.rmSync(path)
+  if(consume)fs.rmSync(path)
   guard(record.expires>Date.now() && record.kind===kind)
   return record
 }
@@ -59,6 +59,7 @@ async function social(ctx,d,token,sub) {
   guard(provider)
   const redirectURI=origin+'/api/auth/callback/'+d.provider
   if (d.op==='start') {
+    guard(sub || d.accepted===true)
     const codeVerifier=random(), browser=random()
     const state=issue({kind:d.provider,hash:digest(browser),codeVerifier,sub,accepted:d.accepted===true},600000)
     const url=await provider.createAuthorizationURL({redirectURI,state,codeVerifier})
@@ -86,7 +87,7 @@ async function social(ctx,d,token,sub) {
   try { session=access('identity_login','',args) }
   catch(e) {
     if(!String(e.message).includes('identity_unlinked'))throw e
-    if(rec.accepted!==true)return {registrationRequired:true}
+    guard(rec.accepted===true)
     session=access('identity_create','')
     access('identity_bind',session.token,args)
   }
@@ -96,9 +97,14 @@ async function social(ctx,d,token,sub) {
 async function handle(ctx,d) {
   if(ctx.path==='/internal/exchange') {
     guard(ctx.header('authorization')==='Bearer '+clientKey(d.client))
-    const item=redeem(d.code,'grant')
+    // Activation can be retried after a mistyped invitation. It cannot
+    // authorize login or binding, and is tied to the original PKCE verifier.
+    const activating=d.mode==='activate'
+    const item=activating?redeem(d.code,'activation',false):redeem(d.code,'grant')
     guard(hex(d.verifier)&&digest(d.verifier)===item.challenge&&item.client===d.client&&item.mode===d.mode)
-    return {credential:proof(d.client,item.sub),...(d.client==='mail'?{account:item.sub}:{})}
+    const activation=d.mode==='login'&&d.onboard===true
+      ?issue({kind:'activation',mode:'activate',client:d.client,sub:item.sub,challenge:item.challenge},600000):undefined
+    return {activation,credential:proof(d.client,item.sub),account:item.sub}
   }
   guard(ctx.path==='/api'&&ctx.header('origin')===origin&&ctx.header('x-vman')==='1')
   const token=cookie(ctx,'vman'),sub=view(token)
@@ -109,9 +115,22 @@ async function handle(ctx,d) {
     put(ctx,'vman','',0)
     return {ok:true}
   }
+  if(d.op==='pause'||d.op==='silent'){
+    clientKey(d.client)
+    if(!sub)return {code:null}
+    const name='pause_'+d.client, marker=digest('pause:'+d.client+':'+token)
+    if(d.op==='pause'){
+      put(ctx,name,marker,28800)
+      return {code:null}
+    }
+    guard(hex(d.challenge))
+    if(cookie(ctx,name)===marker)return {code:null}
+    return {code:issue({kind:'grant',sub,client:d.client,challenge:d.challenge,mode:'login'},60000)}
+  }
   if(d.op==='grant'){
     guard(sub&&hex(d.challenge)&&['login','bind'].includes(d.mode))
     clientKey(d.client)
+    if(d.mode==='login')put(ctx,'pause_'+d.client,'',0)
     return {code:issue({kind:'grant',sub,client:d.client,challenge:d.challenge,mode:d.mode},60000)}
   }
   const input={origin}
@@ -143,10 +162,31 @@ async function handle(ctx,d) {
   if(sub&&d.op==='passkey_remove'&&access('passkey_list',token,input).length>1)return access(d.op,token,input)
   throw Error('invalid_request')
 }
+// Only this empty relay may be framed. The parent origin selects the product.
+const relay = `<!doctype html><meta charset="utf-8"><script>
+addEventListener('message',async event=>{
+  const client=event.origin==='https://mail.vman.pub'?'mail':event.origin==='https://cloud.vman.pub'?'cloud':''
+  if(!client||event.source!==parent||parent===window)return
+  const {op,challenge}=event.data||{}
+  if(op!=='silent'&&op!=='pause')return
+  let code=null
+  try{
+    const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-VMan':'1'},
+      credentials:'same-origin',redirect:'error',body:JSON.stringify({op,challenge,client})})
+    if(r.ok)code=(await r.json()).code
+  }catch{}
+  parent.postMessage({op,challenge,code},event.origin)
+},{once:true})
+</script>`
+
 export async function http(ctx){
   ctx.setHeader('cache-control','no-store')
   ctx.setHeader('referrer-policy','no-referrer')
   ctx.setHeader('content-security-policy',"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+  if(ctx.method==='GET'&&ctx.path==='/api'){
+    ctx.setHeader('content-security-policy',"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors https://mail.vman.pub https://cloud.vman.pub; base-uri 'none'; form-action 'none'")
+    return ctx.html(relay,200)
+  }
   if(ctx.method==='GET'&&['/','/api/auth/callback/google','/api/auth/callback/github'].includes(ctx.path))
     return ctx.html(ctx.runtime.readTextFile(ctx.runtime.moduleRoot+'/index.html'),200)
   try{

@@ -33,10 +33,10 @@ async function main(){
  await cmd('Fetch.enable',{patterns:[{urlPattern:'*'}]})
  await cmd('Page.navigate',{url:'https://auth.vman.pub/#client=mail&challenge='+'a'.repeat(64)+'&mode=bind'})
  await until("document.querySelector('#actions button') && document.body.innerText.includes('Google')")
- await run("[...$('actions').children].find(b=>b.textContent.includes('Google')).click()")
+ await run("$('agree').click();[...$('actions').children].find(b=>b.textContent.includes('Google')).click()")
  await until("document.querySelector('#error')?.textContent.includes('超时')")
  await until("document.querySelector('#title').textContent==='绑定 AgentMail' && !location.search")
- await run("[...$('actions').children].find(b=>b.textContent.includes('GitHub')).click()")
+ await run("$('agree').click();[...$('actions').children].find(b=>b.textContent.includes('GitHub')).click()")
  await until("document.querySelector('#account')?.textContent.includes('12345678')")
  if(opened||completed!==2||!await run("linking && requested && client==='mail' && !location.search"))throw Error('lost product context')
  console.log('PASS Google timeout, GitHub retry, original binding context, no new windows')
@@ -58,6 +58,7 @@ async function route({requestId,request}){
  }else if(u.pathname==='/api'){
   type='application/json'
   const d=JSON.parse(request.postData)
+  if(d.op==='start'&&d.accepted!==true)throw Error('missing consent')
   if(d.op==='start')body=JSON.stringify({url:'https://provider.invalid/'+d.provider+'?state='+'b'.repeat(64)})
   if(d.op==='finish'){
    completed++
