@@ -65,7 +65,7 @@ pub fn (e InProcVjsxExecutor) ensure_lane_host(idx int) ! {
 	temp_root := directory.output_path()
 	mut owned_by_lane := false
 	defer { if !owned_by_lane { directory.release() } }
-	mut session := InProcVjsxRuntimeSessionFactory.new(config)!
+	mut session := InProcVjsxRuntimeSessionFactory.new_with_routes(config, state.egress_cache)!
 	wake_owner := state.new_lane_wakeup_owner(lane_id) or {
 		if !session.is_closed() { session.close() }
 		return err

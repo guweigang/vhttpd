@@ -10,6 +10,7 @@ fn InProcVjsxSignatureRefresh.loop(e InProcVjsxExecutor) {
 	config := state.facade.config
 	state.mu.unlock()
 	mut scanner := VjsxSourceScanner.new(config)
+	mut routes := state.egress_cache
 	mut last_probe := ''
 	mut pending_since := i64(0)
 	for {
@@ -43,9 +44,10 @@ fn InProcVjsxSignatureRefresh.loop(e InProcVjsxExecutor) {
 		if needs_full_refresh {
 			// Full refresh also discovers topology changes. This preserves the
 			// one-second content check, including same-size/same-mtime edits.
+			routes.refresh(config.variables)
 			scanner.refresh_files()
 			next_signature = if config.app_entry.trim_space() != '' {
-				scanner.signature()
+				routes.signature(scanner.signature())
 			} else {
 				''
 			}
@@ -79,6 +81,7 @@ fn InProcVjsxSignatureRefresh.loop(e InProcVjsxExecutor) {
 		// Allocator maintenance can take libc locks. Keep it outside state.mu
 		// and off dispatch threads; the native helper rate-limits all engines.
 		if needs_full_refresh { maintain_inproc_vjsx_allocator(allocator_busy) }
+		routes.check_health(config.variables)
 		e.tick_scheduled_jobs()
 		time.sleep(time.millisecond * inproc_vjsx_signature_probe_poll_ms)
 	}
@@ -96,7 +99,7 @@ fn (e InProcVjsxExecutor) current_source_signature() string {
 	if config.app_entry.trim_space() == '' {
 		return ''
 	}
-	cached = config.source_signature()
+	cached = state.egress_cache.signature(config.source_signature())
 	state.mu.@lock()
 	if state.cached_source_signature == '' {
 		state.cached_source_signature = cached

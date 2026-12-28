@@ -25,9 +25,15 @@ fn InProcVjsxRuntimeSessionFactory.new_compiler(config VjsxRuntimeFacadeConfig) 
 }
 
 fn InProcVjsxRuntimeSessionFactory.new(config VjsxRuntimeFacadeConfig) !&vjsx.RuntimeSession {
+	mut routes := &LiveEgress{}
+	routes.refresh(config.variables)
+	return InProcVjsxRuntimeSessionFactory.new_with_routes(config, routes)
+}
+
+fn InProcVjsxRuntimeSessionFactory.new_with_routes(config VjsxRuntimeFacadeConfig, routes &LiveEgress) !&vjsx.RuntimeSession {
 	app_config.validate_vjsx_limits(config.execution_timeout_ms, config.promise_timeout_ms, config.memory_limit_mb)!
 	asset_root := VjsxHostLoader.asset_root()
-	transport := fetch_transport()!
+	transport := routes.transport()
 	session_value := match config.runtime_profile {
 		'', 'script' {
 			runtimejs.new_script_runtime_session(vjsx.ContextConfig{}, vjsx.ScriptRuntimeConfig{
@@ -52,6 +58,13 @@ fn InProcVjsxRuntimeSessionFactory.new(config VjsxRuntimeFacadeConfig) !&vjsx.Ru
 
 	// Keep the RuntimeSession on the heap; lane hosts outlive ensure_lane_host().
 	mut session := session_value
+	// The native fetch deadline is scheduled via setTimeout in both profiles.
+	if config.runtime_profile in ['', 'script'] && config.enable_network {
+		session.context().try_install_timer_globals() or {
+			session.close()
+			return err
+		}
+	}
 	memory_mb := if config.memory_limit_mb > 0 { config.memory_limit_mb } else { 128 }
 	session.configure_engine_limits(
 		gc_threshold_bytes: 4 * 1024 * 1024

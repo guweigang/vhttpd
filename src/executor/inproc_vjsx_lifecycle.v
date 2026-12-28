@@ -41,14 +41,17 @@ pub fn new_inproc_vjsx_executor(input VjsxRuntimeFacadeConfig) InProcVjsxExecuto
 	} else {
 		''
 	}
+	mut routes := &LiveEgress{}
+	routes.refresh(config.variables)
 	initial_signature := if config.app_entry.trim_space() != '' {
-		config.source_signature()
+		routes.signature(config.source_signature())
 	} else {
 		''
 	}
 	now_ms := time.now().unix_milli()
 	mut runner := InProcVjsxExecutor{
 		state: &VjsxExecutorState{
+			egress_cache: routes
 			facade:                                  VjsxRuntimeFacade{
 				config: config
 			}

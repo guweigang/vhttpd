@@ -67,6 +67,7 @@ pub mut:
 	mcp_signals &McpSignals = &McpSignals{}
 	mu sync.Mutex
 mut:
+	egress_cache &LiveEgress = &LiveEgress{}
 	application_log_scope application_logs.Scope
 	http_waiting                            int
 	http_queue_waits                        i64
