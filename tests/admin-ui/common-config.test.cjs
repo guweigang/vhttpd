@@ -161,3 +161,19 @@ test('engine impact follows transform bindings to pipelines without automatic ca
  const impact=C.deletionImpact(w,m,ei,{[ai]:{engine:'engine:other'}});
  assert.equal(impact.bindings[0].id,'hello');assert(impact.blockers.some(r=>r.component==='transforms.shared'));assert.equal(impact.cascadeIndices.length,0);
 });
+
+test('static index is optional and can be set, reloaded and cleared',()=>{
+ const w=fixture(), m=C.inspect(w), file=w.files[2];
+ const a=C.create(w,m,'adapter',file.source.path);
+ C.setAdapterKind(a,'static');
+ const i=m.items.push(a)-1;
+ assert.doesNotMatch(C.edit(w,m,{})[0].value,/^index\s*=/m);
+ file.value=C.edit(w,m,{[i]:{index:'home.html'}})[0].value;
+ const loaded=C.inspect(w), j=loaded.items.findIndex(item=>item.kind==='static');
+ assert.deepEqual(loaded.items[j].values,{root:'.',index:'home.html'});
+ for(const index of ['.','..','docs/index.html','docs\\index.html','C:index.html'])
+  assert.throws(()=>C.edit(w,loaded,{[j]:{index}}),/单个文件名/);
+ const cleared=C.edit(w,loaded,{[j]:{index:''}})[0].value;
+ assert.doesNotMatch(cleared,/^index\s*=/m);
+ assert.match(cleared,/root = "\."/);
+});

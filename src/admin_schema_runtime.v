@@ -245,7 +245,7 @@ fn admin_schema_adapters() AdminSchemaDomain {
 		description: 'Ingress and egress protocol adapters.'
 		kinds:       [
 			adapter_kind('http-handler', 'HTTP Handler', ['engine', 'document_root', 'index']),
-			adapter_kind('static', 'Static Files', ['storage', 'root']),
+			adapter_kind('static', 'Static Files', ['storage', 'root', 'index']),
 			adapter_kind('upload', 'Upload', ['storage', 'max_body_bytes', 'completed_pipeline']),
 			adapter_kind('http-upstream', 'HTTP Upstream', ['base_url', 'timeout_ms']),
 			adapter_kind('fixed-response', 'Fixed Response', ['status', 'body', 'location', 'content_type', 'preset']),

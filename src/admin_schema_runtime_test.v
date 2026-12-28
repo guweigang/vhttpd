@@ -47,3 +47,12 @@ fn test_admin_schema_fixed_response_exposes_content_type_and_preset() {
 	preset := fixed.fields.filter(it.name == 'options.preset')[0]
 	assert preset.options == ['welcome']
 }
+
+fn test_static_adapter_schema_exposes_optional_index() {
+	files := admin_schema_kind('adapters', 'static') or { panic('missing static adapter schema') }
+	index := files.fields.filter(it.name == 'index')
+	assert index.len == 1
+	assert index[0].type_ == 'string'
+	assert !index[0].required
+	assert index[0].default == ''
+}

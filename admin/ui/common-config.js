@@ -30,7 +30,7 @@
   const domains={listener:'listeners',route:'pipelines',engine:'engines',adapter:'adapters'};
   const adapterFields={
     'http-handler':{engine:''},
-    'static':{root:''},
+    'static':{root:'',index:''},
     'fixed-response':{'options.status':'','options.body':''},
     'relay-delivery':{'options.target':'','options.route':''}
   };
@@ -113,9 +113,10 @@
       if (typeof value!==typeof item.values[key] || Array.isArray(value)!==Array.isArray(item.values[key])) throw Error('字段类型不正确。');
       if (Array.isArray(value) && value.some(v=>typeof v!=='string' || !v.trim())) throw Error('路由条件不能包含空值。');
       if (key==='match.methods' && value.some(v=>!/^[A-Z!#$%&'*+.^_`|~0-9-]+$/.test(v))) throw Error('HTTP 方法应使用大写名称，如 GET、POST。');
-      if (typeof value==='string' && (/[\u0000-\u001f]/.test(value) || (!value.trim() && !['module_root','host','options.body','options.route'].includes(key)))) throw Error('请填写有效的配置值。');
+      if (typeof value==='string' && (/[\u0000-\u001f]/.test(value) || (!value.trim() && !['module_root','host','options.body','options.route','index'].includes(key)))) throw Error('请填写有效的配置值。');
+      if(key==='index' && (['.','..'].includes(value) || /[\\/:]/.test(value))) throw Error('默认索引请填写单个文件名。');
       if(key==='options.status' && !/^[1-5][0-9]{2}$/.test(value)) throw Error('HTTP 状态码应为 100–599。');
-      values[key]=(['module_root','host','options.route'].includes(key) && !value.trim()) || (key==='match.methods' && !value.length)?undefined:value;
+      values[key]=(['module_root','host','options.route','index'].includes(key) && !value.trim()) || (key==='match.methods' && !value.length)?undefined:value;
     }
     return values;
   }

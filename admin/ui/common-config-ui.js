@@ -49,7 +49,7 @@
             if(!engines.some(([v])=>v===value.engine)) engines.push([value.engine,value.engine || '请选择执行器']);
             fields=select('engine','绑定执行器',engines);
           }
-          if(item.kind==='static') fields=input('root','静态文件根目录');
+          if(item.kind==='static') fields=input('root','静态根目录或单个文件')+input('index','默认索引文件名（可选，如 index.html）');
           if(item.kind==='fixed-response') fields=input('options.status','HTTP 状态码')+input('options.body','响应内容');
           if(item.kind==='relay-delivery') fields=input('options.target','Relay 目标节点')+input('options.route','Relay 路由（可选）');
           if(!fields) fields='<p>此类型的参数保留高级 TOML 编辑；删除前会检查整个项目的引用。</p>';
