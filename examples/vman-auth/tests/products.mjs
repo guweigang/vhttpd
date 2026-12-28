@@ -1,0 +1,139 @@
+// Real product and broker handlers, with in-memory database and vault fixtures.
+import {http as auth} from '../server.mjs'
+import {vmanSession} from '../../vxcloud/lib/auth.mjs'
+import {sha256Hex,pbkdf2Sha256Hex} from '../../vxcloud/lib/crypto.mjs'
+import {http as mail} from 'agentmail-hosted'
+const check=(condition,info)=>{if(!condition)throw Error(info)}
+let owner='',claims=0,uses=0,link='',user,metadata
+globalThis.fixtureAccess=(op,bearer,raw)=>{
+ const {proof,invite}=JSON.parse(raw)
+ if(op==='view')return JSON.stringify({workspace_id:'f'.repeat(24),owner:true})
+ if(op==='status')return '{"hosted":true}'
+ if(op==='identity_login'){
+  if(!owner||owner!==proof)throw Error('identity_unlinked')
+  return '{"token":"returning"}'
+ }
+ if(op==='claim'){
+  if(invite!=='valid')throw Error('invalid_invite')
+  claims++
+  return '{}'
+ }
+ if(op==='login')return '{"token":"session"}'
+ if(op==='identity_bind'){
+  check(bearer==='Bearer session','owner session')
+  owner=proof
+  return '{}'
+ }
+ throw Error(op)
+}
+const ctx=(path,headers,input)=>({path,method:'POST',setHeader(){},header:k=>headers[k],
+ jsonBody:()=>input,json:(body,status)=>({body,status})})
+const verifier='a'.repeat(64)
+async function grant(client,mode='login'){
+ const res=await auth(ctx('/api',{'x-vman':'1','content-type':'application/json',origin:'https://auth.vman.pub',cookie:'__Host-vman=fixture'},
+ {op:'grant',mode,client,challenge:sha256Hex(verifier)}))
+ check(res.status===200,'issue grant')
+ return {mode,code:res.body.code,verifier}
+}
+globalThis.fetch=async(url,opts)=>{
+ check(url==='http://127.0.0.1:19887/internal/exchange','exchange route')
+ const res=await auth(ctx('/internal/exchange',{'content-type':'application/json',authorization:opts.headers.Authorization},JSON.parse(opts.body)))
+ return {ok:res.status===200,json:()=>res.body}
+}
+const call=(op,data)=>mail(ctx('/manage',{origin:'https://mail.vman.pub',host:'mail.vman.pub','content-type':'application/json','x-agentmail-dashboard':'1'}, {op,data}))
+const db={
+ transaction:async fn=>fn(db),
+ async query(sql,p){
+  let rows=[]
+  if(sql.includes('FROM wcp_vman_links')&&link===p[0])rows=[{user_id:user.user_id}]
+  if(sql.includes('FROM wcp_vman_accounts')&&metadata)rows=[metadata]
+  if(sql.startsWith('SELECT subject_hash FROM wcp_vman_links')&&link&&p[0]===user.user_id)rows=[{subject_hash:link}]
+  if(sql.includes('FROM wcp_console_sessions s'))rows=[user]
+  if(sql.includes('FROM wcp_invite_codes')&&p[0]==='valid')rows=[{used_count:uses,max_uses:1}]
+  if(sql.includes('FROM wcp_users WHERE user_id'))rows=[user]
+  return {rows}
+ },
+ async execute(sql,p){
+  if(sql.startsWith('UPDATE wcp_invite_codes'))uses++
+  if(sql.startsWith('INSERT INTO wcp_users'))user={user_id:p[0],email:p[1],display_name:p[2],role:p[5],status:p[7]}
+  if(sql.startsWith('INSERT INTO wcp_vman_accounts'))metadata={account_label:p[1],binding_id:p[2]}
+  if(sql.startsWith('DELETE FROM wcp_vman_accounts'))metadata=null
+  if(sql.startsWith('DELETE FROM wcp_vman_links'))link=''
+  if(sql.startsWith('INSERT INTO wcp_vman_links'))link=p[0]
+ }
+}
+const cloud=data=>vmanSession({header:()=> 'https://cloud.vman.pub'},db,{consoleSessionSeconds:300,passwordIterations:2},data)
+async function rejects(p,code){try{await p}catch(e){check(e.code===code,'wrong error '+e.code);return}throw Error('expected '+code)}
+async function probe(client,op='silent',cookie='__Host-vman=fixture'){
+ const headers={}
+ const req=ctx('/api',{origin:'https://auth.vman.pub','x-vman':'1',cookie,'content-type':'application/json'},
+   {op,client,challenge:sha256Hex(verifier)})
+ req.setHeader=(k,v)=>headers[k]=v
+ const res=await auth(req)
+ return {...res,headers}
+}
+async function silent(client){
+ const {body}=await probe(client)
+ check(body.code&&!body.sub,'opaque grant')
+ return {mode:'login',code:body.code,verifier}
+}
+async function testSSO(){
+ check((await probe('other')).status===400,'unknown product')
+ const foreign=ctx('/api',{origin:'https://cloud.vman.pub','content-type':'application/json','x-vman':'1'},{op:'silent',client:'cloud',challenge:sha256Hex(verifier)})
+ check((await auth(foreign)).status===400,'direct cross-origin post blocked')
+ check(!(await probe('mail','silent','')).body.code,'no central session')
+ check((await probe('cloud','grant')).status===400,'no interactive ops')
+ const pause=(await probe('cloud','pause')).headers['set-cookie']
+ check(pause.includes('HttpOnly')&&pause.includes('Secure'),'secure pause')
+ const extra='; '+pause.split(';')[0]
+ check(!(await probe('cloud','silent','__Host-vman=fixture'+extra)).body.code,'explicit logout')
+ check((await probe('mail','silent','__Host-vman=fixture'+extra)).body.code,'other product available')
+ check((await probe('cloud','silent','__Host-vman=next'+extra)).body.code,'new central session')
+ await rejects(cloud(await silent('mail')),'INVALID_LOGIN')
+ await rejects(cloud({...await silent('cloud'),verifier:'c'.repeat(64)}),'INVALID_LOGIN')
+}
+async function run(){
+ await testSSO()
+ const login=await grant('mail')
+ const {activation}= (await call('vman',login)).body
+ check(activation&&!claims,'mail invite required')
+ check((await call('vman',login)).status!==200,'grant replay')
+ const input={activation,verifier,invite:'valid',accepted:true}
+ await rejects(cloud({mode:'activate',code:activation,verifier,accepted:true,inviteCode:'valid'}),'INVALID_LOGIN')
+ check((await call('claim',{...input,verifier:'b'.repeat(64)})).status!==200,'PKCE mismatch')
+ check((await call('claim',{...input,invite:'wrong'})).status!==200&&!claims,'wrong invitation')
+ check((await call('claim',input)).body.token==='session'&&claims===1,'mail activate')
+ check((await call('claim',input)).status!==200&&claims===1,'no second workspace')
+ check((await call('vman',await silent('mail'))).body.token==='returning','mail login')
+ const start=await cloud(await silent('cloud'))
+ check(start.activation&&!uses,'cloud invite required')
+ const open={mode:'activate',code:start.activation,verifier,inviteCode:'valid',accepted:true}
+ await rejects(cloud({...open,accepted:false}),'CONSENT_REQUIRED')
+ await rejects(cloud({...open,inviteCode:'bad'}),'INVALID_INVITE_CODE')
+ check((await cloud(open)).token&&uses===1,'cloud activate')
+ await rejects(cloud(open),'IDENTITY_CONFLICT')
+ check((await cloud(await silent('cloud'))).token&&uses===1,'cloud login')
+ const authed=data=>vmanSession({header:()=> 'https://cloud.vman.pub'},db,{passwordIterations:2},data,{token:'fixture'})
+ const info=()=>authed({mode:'info'})
+ const current=await info()
+ check(current.linked&&current.account==='ffffffff'&&!current.canUnlink,'sole login protected')
+ await rejects(authed({mode:'unlink',bindingId:current.bindingId,password:'password123'}),'LAST_LOGIN')
+ user.email='developer@example.org'
+ user.password_salt='12345678'
+ user.password_hash=pbkdf2Sha256Hex('password123',user.password_salt,2)
+ metadata=null
+ check((await info()).linked&&!(await info()).account,'preexisting binding')
+ const known=await authed({...await silent('cloud'),mode:'identify'})
+ check(known.account==='ffffffff'&&known.canUnlink,'verified backfill')
+ const unlink={mode:'unlink',bindingId:known.bindingId,password:'password123'}
+ await rejects(authed({...unlink,password:'incorrect'}),'INVALID_CREDENTIALS')
+ check((await info()).linked,'failed password preserves link')
+ check(!(await authed(unlink)).linked&&!link,'unlink')
+ await rejects(authed({...await silent('cloud'),mode:'identify'}),'BINDING_CHANGED')
+ check((await cloud(await silent('cloud'))).activation&&!link,'unlinked cannot sign in')
+ check((await authed(await grant('cloud','bind'))).linked,'rebind')
+ await rejects(authed(unlink),'BINDING_CHANGED')
+ check((await info()).linked,'stale removal rejected')
+ console.log('PASS product activation, retries, isolation and direct login')
+}
+run().catch(e=>console.error('FAIL',e.message))

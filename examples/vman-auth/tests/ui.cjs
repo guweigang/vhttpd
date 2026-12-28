@@ -55,7 +55,8 @@ async function main(){
    if(linkExisting||$('quickLogin').hidden)throw Error('exit binding')
    document.querySelector('.vm-eye').click()
    if($('token').type!=='text')throw Error('reveal')
-   $('toggleSignup').click()
+   if(!$('toggleSignup').hidden)throw Error('signup before VMan')
+   activation={};showSignup()
    if(!first||$('token').type!=='password')throw Error('mask')
    $('invite').value='a'.repeat(64);$('invite').oninput()
    if($('saveKey').hidden||!$('enter').disabled)throw Error('signup')
@@ -73,7 +74,9 @@ async function main(){
  if(page==='cloud'){
   await run(`(async()=>{switchAuthMode('login');$('loginForm').querySelector('.vm-eye').click()
    if($('loginPassword').type!=='text')throw Error('reveal')
-   $('loginForm').querySelector('.text').click()
+   if(!$('registerLink').hidden)throw Error('signup before VMan')
+   activation={};switchAuthMode('register')
+   if(!$('regEmail').disabled||!$('localRegistration').hidden)throw Error('extra signup fields')
    if($('loginPassword').type!=='password'||$('registerForm').classList.contains('hidden'))throw Error('mask')
    if(!$('registerBtn').disabled||$('agree').checked)throw Error('consent required')
    $('agree').click()
@@ -82,27 +85,30 @@ async function main(){
    if($('vmanLogin').disabled||!$('authFlash').textContent.includes('弹出'))throw Error('popup')})()`)
  }
  if(page==='auth'){
-  await run(`(async()=>{await $('actions').querySelector('.text').onclick()
-   if(!registering||!$('title').textContent.includes('创建'))throw Error('register')
-   const buttons=[...document.querySelectorAll('[data-signup]')]
-   if(buttons.length<2||buttons.some(b=>!b.disabled))throw Error('consent required')
+  await run(`(async()=>{const buttons=[...document.querySelectorAll('[data-consent]')]
+   if(buttons.length<2||$('agree').checked)throw Error('consent required')
+   await buttons[0].onclick()
+   if(document.activeElement!==$('agree')||!$('error').textContent.includes('同意'))throw Error('consent focus')
    $('agree').click()
-   if(buttons.some(b=>b.disabled))throw Error('consent')
-   await $('actions').querySelector('.text').onclick()
-   if(registering)throw Error('return login')})()`)
+   if($('error').textContent||$('agreement').getBoundingClientRect().top<$('actions').getBoundingClientRect().bottom)throw Error('consent layout')})()`)
  }
- const states={auth:[['login','registering=false;fixture="";await render()'],['signup','registering=true;await render()'],['account','fixture="123456789";await render()']],cloud:[['login','setAuthState("guest");switchAuthMode("login",false)'],['signup','switchAuthMode("register",false)'],['error','authFlash(cloudMessage({code:"INVALID_EMAIL"}))'],['bound','state.user={displayName:"测试开发者",email:"test@example.com"};setAuthState("authed");renderConsole()']],mail:[['login','showLogin()'],['link','showLinkExisting()'],['signup','showSignup();$("invite").value="a".repeat(64);$("invite").oninput()']],bind:[['confirm','await render()']]}
+ const states={auth:[
+   ['login','fixture="";await render()'],
+   ['consent',`fixture="";await render();await document.querySelector('[data-consent]').onclick()
+     if(!document.getElementById('error').textContent.includes('同意'))throw Error('consent message')`],
+   ['account','fixture="123456789";await render()']
+ ],cloud:[['login','setAuthState("guest");switchAuthMode("login",false)'],['signup','activation={};switchAuthMode("register",false)'],['error','authFlash(cloudMessage({code:"INVALID_EMAIL"}))'],['bound','state.user={displayName:"测试开发者",email:"test@example.com"};setAuthState("authed");renderConsole()']],mail:[['login','showLogin()'],['link','showLinkExisting()'],['signup','activation={};showSignup();$("invite").value="a".repeat(64);$("invite").oninput()']],bind:[['confirm','await render()']]}
  for(const width of [320,360,390,440,490,680,768,800,801,980,1100,1280,1440]){
  await cmd('Emulation.setDeviceMetricsOverride',{width,height:width<700?850:840,deviceScaleFactor:1,mobile:false})
  for(const [name,script] of states[page]){
  const trouble=await run(`(async()=>{${script};window.scrollTo(0,0)
  const bad=[]
- if(['login','signup'].includes('${name}')){
+ if(['login','signup','consent'].includes('${name}')){
    for(const url of ['https://vman.pub/','https://vman.pub/privacy','https://vman.pub/terms']){
-     const a=[...document.querySelectorAll('.vm-legal a')].find(a=>a.href===url)
+     const a=[...document.querySelectorAll('.vm-legal a, #agreement a')].find(a=>a.href===url&&a.offsetWidth)
      if(!a||!a.offsetWidth||a.target!=='_blank'||!a.relList.contains('noopener'))bad.push(url)
    }
-   if(!!$('agree').offsetWidth!==('${name}'==='signup'))bad.push('visibility')
+   if(!!$('agree').offsetWidth!==('${name}'==='signup'||'${page}'==='auth'))bad.push('visibility')
  }
  const rect=x=>x.getBoundingClientRect()
  for(const mark of document.querySelectorAll('.cloud-logo')){
