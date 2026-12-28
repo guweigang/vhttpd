@@ -3,6 +3,7 @@ module app_variables
 import admin_state_store
 import app_bundle
 import app_meta
+import egress
 import crypto.sha256
 import json2 as json
 import os
@@ -53,6 +54,7 @@ pub:
 
 pub struct Change {
 pub:
+	health egress.HealthCheck
 	action string
 	name   string
 	value  string
@@ -101,6 +103,9 @@ pub fn apply_for_engine(config_path string, engine_id string, request Request) !
 		return env.environment_profiles(config_path, request.change)
 	}
 	store := request_store(config_path, engine_id, request)!
+	if request.change.action.starts_with('profile_network_') {
+		return store.edit_network(request.change)
+	}
 	if request.change.action == 'profile_delete' {
 		return store.environment_profiles(config_path, request.change)
 	}
@@ -215,7 +220,7 @@ fn (s Store) import_credentials(state StoredState) !StoredState {
 pub fn private_path(path string) bool {
 	normalized := path.replace('\\', '/').to_lower().split('/')
 	return app_bundle.private_variables_dir in normalized || ('.runtime' in normalized
-		&& (normalized.last() == 'credentials.json' || 'credentials' in normalized))
+		&& (normalized.last() == 'credentials.json' || 'credentials' in normalized || 'network' in normalized))
 }
 
 pub fn (s Store) declares(name string) bool {

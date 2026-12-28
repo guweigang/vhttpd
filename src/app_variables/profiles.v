@@ -2,6 +2,7 @@ module app_variables
 
 import admin_state_store
 import app_meta
+import egress
 import app_bundle
 import json2 as json
 import os
@@ -22,6 +23,11 @@ pub:
 
 pub struct Catalog {
 pub:
+	health egress.HealthCheck
+	health_report egress.HealthReport
+	health_supported bool
+	network_rules string
+	network_revision string
 	usage map[string][]string
 	templates    map[string]app_meta.CredentialTemplate
 	requirements map[string]app_meta.CredentialRequirement

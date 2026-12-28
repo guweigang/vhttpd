@@ -16,8 +16,15 @@ fn C.crypto_aead_xchacha20poly1305_ietf_decrypt(&u8, &u64, voidptr, &u8, u64, &u
 
 fn vault_seal(raw string, scope string) !string {
 	$if managed_vault ? {
+		return vault_seal_key(raw, scope, master_key()!)
+	}
+	return error('vault_disabled')
+}
+
+fn vault_seal_key(raw string, scope string, key []u8) !string {
+	if key.len != 32 { return error('vault_unavailable') }
+	$if managed_vault ? {
 		if C.sodium_init() < 0 { return error('vault_unavailable') }
-		key := master_key()!
 		mut buf := rand.bytes(24)!
 		buf << []u8{len: raw.len + 16}
 		mut n := u64(0)
@@ -31,10 +38,17 @@ fn vault_seal(raw string, scope string) !string {
 
 fn vault_open(raw string, scope string) !string {
 	$if managed_vault ? {
+		return vault_open_key(raw, scope, master_key()!)
+	}
+	return error('vault_disabled')
+}
+
+fn vault_open_key(raw string, scope string, key []u8) !string {
+	if key.len != 32 { return error('vault_unavailable') }
+	$if managed_vault ? {
 		if !raw.starts_with('v1.') || raw.len < 85 || C.sodium_init() < 0 {
 			return error('vault_unavailable')
 		}
-		key := master_key()!
 		buf := hex.decode(raw[3..])!
 		mut plain := []u8{len: buf.len - 40}
 		mut n := u64(0)
