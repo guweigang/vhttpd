@@ -3,10 +3,15 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VHTTPD_BIN="${VHTTPD_BIN:-${SCRIPT_DIR}/../../vhttpd}"
 
 echo "=== vhttpd E2E Test Suite ==="
 echo ""
 
+bash "${SCRIPT_DIR}/static_root_test.sh"
+python3 -B "${SCRIPT_DIR}/credential_profiles_test.py" "$VHTTPD_BIN"
+python3 -B "${SCRIPT_DIR}/tls_sni_test.py" "$VHTTPD_BIN"
+python3 -B "${SCRIPT_DIR}/tls_reload_test.py" "$VHTTPD_BIN"
 node --test --test-concurrency=1 "${SCRIPT_DIR}/../../examples/wechat-cloud-functions/tests/unit.test.mjs" "${SCRIPT_DIR}/../../examples/wechat-cloud-functions/tests/miniprogram.test.mjs"
 node --test "${SCRIPT_DIR}/logging_contract_test.mjs"
 node --test "${SCRIPT_DIR}/../protocol/feishu-stream-generation.test.mjs"
