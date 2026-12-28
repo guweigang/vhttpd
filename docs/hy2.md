@@ -1,28 +1,17 @@
 # HY2 for VJSX fetch
 
-Build with `make build WITH_HY2=1`. The optional build stages the pinned
-VJSX tree with the fetch selector patch. The default build needs no selector.
+For application-specific routing and encrypted profiles, see [Workbench network egress](workbench-egress.md).
+
+Build with `make build WITH_HY2=1 WITH_VAULT=1` for Workbench-managed HY2.
+The pinned VJSX tree provides the fetch selector. The default CA bundle is
+`/etc/ssl/cert.pem` on macOS and `/etc/ssl/certs/ca-certificates.crt` on Linux.
 Use an isolated, trusted Workbench runtime per policy. The selector affects
 the Node and script profiles of that process, not shell commands, direct
 sockets or every vhttpd HTTP client.
 
-Set these variables on the runtime service. Keep the password out of the
-app directory, command line, logs and JavaScript environment.
+Use [ordered egress rules](egress-router.md). Configure the server, SNI and password in Workbench. Live policy changes and credential rotation take effect on new requests after the next refresh. HY2 requires HTTPS on port 443. VHTTPD_HY2_CA_FILE can override the CA bundle.
 
-```ini
-VHTTPD_HY2_SERVER=relay.example.org:443
-VHTTPD_HY2_SNI=relay.example.org
-VHTTPD_HY2_PASSWORD_FILE=/run/secrets/hy2-password
-VHTTPD_HY2_HOSTS=oauth2.googleapis.com,openidconnect.googleapis.com
-VHTTPD_HY2_CA_FILE=/etc/ssl/certs/ca-certificates.crt
-```
-
-Use a regular password file readable only by the service account (0600).
-Restart the runtime after rotating credentials. Omit the server to disable
-routing. Hosts are exact matches. Selected hosts require HTTPS port 443.
-Other hosts use normal fetch routing. Automatic native redirects are
-disabled when a selector is installed. The VJSX host policy must allow
-the destination and the temporary loopback proxy.
+The VJSX host policy must allow the destination and the temporary loopback proxy. Native automatic redirects are disabled when a selector is installed.
 
 The V client uses net.quic and HTTP/3 authentication. Each HTTP CONNECT
 listener is single-use, loopback-only, capability protected and bound to a
@@ -43,8 +32,7 @@ test should use empty POST /token and unauthenticated GET /v1/userinfo.
 Expect HTTP 400 and 401 respectively. Those tests do not establish that a
 user consent flow succeeded.
 
-With the HY2 variables above exported on a trusted Linux test machine, run
-the live test from the repository root.
+Only the standalone diagnostic below uses VHTTPD_HY2_SERVER, VHTTPD_HY2_SNI and VHTTPD_HY2_PASSWORD_FILE. Use a private regular file (0600) on a trusted test machine.
 
 ```sh
 v -cc clang -d use_openssl -path "$PWD/src|@vlib|@vmodules" run tests/hy2/google_probe.v

@@ -202,6 +202,8 @@ fn (mut app Workshop) apply_application_variable_view(view app_variables.View, a
 		}
 		app.variable_editor.message = if action == 'profile_list' {
 			''
+		} else if p.network {
+			'网络配置已保存，支持热更新的运行包会自动应用。'
 		} else if action == 'profile_bind' && app.variable_editor.application.builtin_entry != '' && app.variable_editor.application.identity.app_id == '' {
 			'已保存引用，重启运行环境后生效。'
 		} else {

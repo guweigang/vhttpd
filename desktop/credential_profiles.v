@@ -1,12 +1,16 @@
 module main
 
 import app_meta
+import egress
 import app_variables
 import ui
 
 struct ProfileEditor {
 mut:
 	active      bool
+	network     bool
+	routes      RouteEditor
+	health egress.HealthCheck
 	environment bool
 	deployment  string
 	target      string
@@ -26,10 +30,20 @@ fn (p ProfileEditor) change(action string) app_variables.Change {
 	if action in ['profile_bind', 'profile_unbind'] {
 		return app_variables.Change{ action: action, name: p.alias, value: p.selected, expected: p.catalog.bindings[p.alias] }
 	}
-	if action == 'profile_list' { return app_variables.Change{ action: action } }
+	if action == 'profile_list' && !p.network { return app_variables.Change{ action: action } }
 	mut values := map[string]string{}
 	if action != 'profile_delete' {
 		for k, v in p.fields { if v != '' { values[k] = v } }
+	}
+	if p.network {
+		return app_variables.Change{
+			action: 'profile_network_' + action.all_after('profile_')
+			name: p.id
+			value: if action == 'profile_save' { p.routes.encode() } else { '' }
+			expected: p.catalog.network_revision
+			health: p.health
+			profile: app_variables.Profile{ kind: p.kind, name: p.title, values: values }
+		}
 	}
 	mut change_template := app_meta.CredentialTemplate{}
 	if p.deployment != '' {
@@ -58,6 +72,7 @@ fn (mut p ProfileEditor) receive(catalog app_variables.Catalog, action string) {
 	previous := p.alias
 	selected := p.id
 	p.catalog = catalog
+	if p.network && action in ['profile_list', 'profile_save'] { p.routes = route_editor(catalog.network_rules);p.health=catalog.health }
 	p.editing = false
 	p.rotating = false
 	p.id = ''
@@ -80,6 +95,12 @@ fn (mut p ProfileEditor) receive(catalog app_variables.Catalog, action string) {
 
 fn profile_error(reason string) string {
 	return match reason {
+		'network_invalid_rules' { '请检查规则内容及顺序，MATCH 只能出现在最后。' }
+		'network_invalid_server' { '请检查服务器地址、端口和 SNI。' }
+		'network_invalid_login' { '用户名和密码需要一起填写或同时留空。' }
+		'network_unknown_exit' { '请先创建规则中指定的网络出口。' }
+		'network_changed' { '出口已被修改，请刷新后重试。' }
+		'network_unsupported' { '请使用支持加密凭据和网络出口的运行包。' }
 		'credential_already_exists' { '该凭据 ID 已存在。' }
 		'credential_in_use' { '凭据正在使用，请先更换绑定。' }
 		'credential_directory_not_private' { '请将凭据目录权限设为 0700。' }
@@ -103,17 +124,31 @@ fn (mut app Workshop) handle_profile_event(event string) bool {
 	}
 	mut p := &app.variable_editor.profiles
 	if event == 'profile_variables' && !app.variable_editor.inline_builtin() {
+		p.network = false
 		p.active = false
 		app.variable_editor.message = ''
 		return true
 	}
-	if event == 'profile_open' {
-		p.active = true
+	if event in ['profile_open','profile_network'] {
+		app.variable_editor.profiles = ProfileEditor{ active:true, network:event == 'profile_network' }
 		app.apply_application_variable('profile_list')
 		return true
 	}
 	if !p.active { return true }
 	app.variable_editor.message = ''
+	if p.network && event=='profile_health_refresh' {app.apply_application_variable('profile_list');return true}
+	if p.network && event.starts_with('profile_health_') {p.health_event(event);return true}
+	if p.network && event.starts_with('profile_route_') {
+		p.routes.event(event)
+		return true
+	}
+	if p.network && event == 'profile_apply_routes' {
+		if p.routes.invalid {return true}
+		rules:=p.routes.validate() or {p.routes.result=err.msg();return true}
+		p.health.validate(rules) or {p.routes.result='请检查探测地址、主备出口和对应规则。';return true}
+		app.apply_application_variable('profile_save')
+		return true
+	}
 	if event.starts_with('profile_field_') {
 		p.fields[event.all_after('profile_field_')] = ui.text(event)
 		return true
@@ -155,7 +190,7 @@ fn (mut app Workshop) handle_profile_event(event string) bool {
 				''
 			}
 			p.title = ''
-			if p.alias == '' { p.kind = 'aliyun' }
+			if p.alias == '' { p.kind = if p.network { if 'hy2' in p.catalog.templates { 'hy2' } else { 'http' } } else { 'aliyun' } }
 		}
 		'profile_edit', 'profile_remove' {
 			for info in p.catalog.profiles {
@@ -224,14 +259,17 @@ fn variable_header(editor ApplicationVariableEditor, width f64) []ui.Element {
 	items := [
 		ui.TabBarItem{ id: 'list', label: ui_text('应用变量'), action_id: 'profile_variables' },
 		ui.TabBarItem{ id: 'binding', label: ui_text('凭据绑定'), action_id: 'profile_open' },
+		ui.TabBarItem{ id: 'network', label: ui_text('网络出口'), action_id: 'profile_network' },
 	]
 	binding := p.active
-	if tabs := workbench_tab_bar('variable_sections', title, items, if binding {
+	if tabs := workbench_tab_bar('variable_sections', title, items, if p.network {
+		'network'
+	} else if binding {
 		'binding'
 	} else {
 		'list'
 	},
-		ui.rect(0, 208, if width < 344 { width } else { 344.0 }, ui.tab_bar_height(.segmented, .medium)), .segmented) {
+		ui.rect(0, 208, if width < 480 { width } else { 480.0 }, ui.tab_bar_height(.segmented, .medium)), .segmented) {
 		rows << tabs
 	}
 	return rows
@@ -244,7 +282,10 @@ fn profile_view(editor ApplicationVariableEditor, width f64) []ui.Element {
 	mut y := if p.environment { 216.0 } else { 260.0 }
 	mut aliases := p.catalog.requirements.keys()
 	aliases.sort()
-	library := p.environment
+	library := p.environment || p.network
+	if p.network {
+		y = p.route_view(mut rows, width, y, ready)
+	}
 	if !library && aliases.len > 1 {
 		rows << label('profile_target_label', '选择应用需要的凭据', 0, y, width, 13, workbench_colors.muted)
 		rows << form_select('profile_alias', p.alias, aliases, ui.rect(0, y + 26, width, 36), ready)
@@ -285,7 +326,7 @@ fn profile_view(editor ApplicationVariableEditor, width f64) []ui.Element {
 	if library {
 		mut actions := []ui.Element{}
 		if ready && p.catalog.templates.len > 0 {
-			actions << scoped_action('profile_new', '新建凭据组', true, true)
+			actions << scoped_action('profile_new', if p.network { '新建网络出口' } else { '新建凭据组' }, true, true)
 		}
 		if !p.editing {
 			actions << scoped_action('profile_refresh', '刷新', false, ready)
@@ -382,7 +423,7 @@ fn profile_dialog(editor ApplicationVariableEditor, bounds ui.Rect) !ui.Element 
 	ready := editor.sequence == 0
 	width := connection_dialog_width(bounds) - 48
 	binding := p.alias != '' && p.deployment == '' && !p.rotating
-	title := if p.rotating {
+	title := if p.network { if p.rotating { '轮换网络出口' } else { '新建网络出口' } } else if p.rotating {
 		'轮换凭据组'
 	} else if binding {
 		'新建并绑定凭据'
