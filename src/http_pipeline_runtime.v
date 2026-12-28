@@ -19,6 +19,44 @@ struct MatchedHttpPipelineRequest {
 	start_ms          i64
 }
 
+// os.real_path returns the input on POSIX errors, which could pass a prefix check.
+fn static_real_path(path string) ?string {
+	if path == '' || path.contains('\x00') {
+		return none
+	}
+	$if windows {
+		resolved := os.real_path(path)
+		if !os.is_abs_path(resolved) {
+			return none
+		}
+		return resolved
+	} $else {
+		resolved := C.realpath(&char(path.str), unsafe { nil })
+		if resolved == unsafe { nil } {
+			return none
+		}
+		defer { C.free(resolved) }
+		return unsafe { cstring_to_vstring(resolved) }
+	}
+}
+
+fn static_file_path(root string, target string) ?string {
+	if '..' in target.replace('\\', '/').split('/') {
+		return none
+	}
+	path := os.join_path(root, target.trim_left('/'))
+	if app_variables.private_path(path) {
+		return none
+	}
+	real_root := static_real_path(root)?
+	file := static_real_path(path)?
+	prefix := real_root.trim_right(os.path_separator) + os.path_separator
+	if !file.starts_with(prefix) || app_variables.private_path(file) || !os.is_file(file) {
+		return none
+	}
+	return file
+}
+
 fn (view HttpDispatchView) try_handle_matched_http(mut app App, mut ctx Context, rule RuntimeRouteRule, req MatchedHttpPipelineRequest, headers map[string]string) ?veb.Result {
 	header_name := route_required_headers_failure(rule, headers)
 	if header_name != '' {
@@ -87,9 +125,7 @@ fn (view HttpDispatchView) try_handle_matched_http(mut app App, mut ctx Context,
 				req.trace_id, req.start_ms, rule, mut terminal_adapter)
 		}
 		root_dir := view.pipelines.http_static_root(rule)
-		file_path := os.join_path(root_dir, req.normalized_target.trim_left('/'))
-		if os.is_file(file_path) && !app_variables.private_path(file_path)
-			&& !app_variables.private_path(os.real_path(file_path)) {
+		if file_path := static_file_path(root_dir, req.normalized_target) {
 			mut file_headers := map[string]string{}
 			if rule.cache_control.trim_space() != '' {
 				file_headers['cache-control'] = rule.cache_control
@@ -100,7 +136,7 @@ fn (view HttpDispatchView) try_handle_matched_http(mut app App, mut ctx Context,
 				req.path, req.path, req.body_on_head, req.remote_addr, req.req_id, req.trace_id,
 				req.start_ms, rule), outcome, rule)
 		}
-		log.warn('[http] ⇠ pipeline static file not found path=${file_path} trace_id=${req.trace_id} pipeline=${rule.pipeline_id}')
+		log.warn('[http] ⇠ pipeline static file not found path=${req.normalized_target} trace_id=${req.trace_id} pipeline=${rule.pipeline_id}')
 		mut terminal_adapter := dispatch.EgressAdapter(dispatch.fixed_response_adapter('route/static_not_found',
 			404, map[string]string{}, 'Not Found'))
 		return render_http_terminal_adapter(mut app, mut ctx, req.method, req.path,
