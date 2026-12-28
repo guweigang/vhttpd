@@ -1156,9 +1156,32 @@ async function vhttpdMcpDispatch(ctx, entry) {
     const requested = rpc.params?.protocolVersion;
     const protocolVersion = versions.includes(requested) ? requested : versions[0];
     ctx.setHeader("mcp-protocol-version", protocolVersion);
-    return result({protocolVersion, serverInfo: app.serverInfo, capabilities: {tools: {}}});
+    return result({protocolVersion, serverInfo: app.serverInfo, capabilities: {tools: {}, ...(app.resources ? {resources:{subscribe:true}} : {})}});
   }
   if (rpc.method === "ping") return result({});
+  if (app.resources && rpc.method.startsWith("resources/")) {
+    try {
+      if (rpc.method === "resources/list") return result({resources:await app.resources.list()});
+      const uri = rpc.params?.uri;
+      if (typeof uri !== "string" || !uri || uri.length > 512 || /[^!-~]/.test(uri))
+        return fail(-32602, "Invalid resource URI");
+      if (rpc.method === "resources/read") {
+        const text = JSON.stringify(await app.resources.read(uri));
+        return result({contents:[{uri,mimeType:"application/json",text}]});
+      }
+      if (["resources/subscribe","resources/unsubscribe"].includes(rpc.method)) {
+        if (!ctx.header("mcp-session-id")) return fail(-32602, "Session required");
+        const watch = {uri};
+        if (rpc.method === "resources/subscribe") {
+          watch.key = await app.resources.key(uri);
+          if (!watch.key) throw Error();
+          watch.version = globalThis.vhttpdHost.mcpEvent("version",watch.key);
+        }
+        ctx.setHeader("x-vhttpd-mcp-watch",JSON.stringify(watch));
+        return result({});
+      }
+    } catch (_) { return fail(-32002,"Resource unavailable"); }
+  }
   const tools = app.tools || {};
   if (rpc.method === "tools/list") {
     return result({tools: Object.entries(tools).map(([name, tool]) =>
@@ -1170,7 +1193,12 @@ async function vhttpdMcpDispatch(ctx, entry) {
   if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(tools, name) ||
       typeof args !== "object" || Array.isArray(args)) return fail(-32602, "Invalid params");
   try {
+    // Only opt-in read-only tools can be dispatched again after a signal.
+    const wait = tools[name].wait && await tools[name].wait(args,ctx);
+    if (wait) wait.version = globalThis.vhttpdHost.mcpEvent("version",wait.key);
     const value = await tools[name].call(args, ctx);
+    if (wait && wait.ms && tools[name].empty(value))
+      ctx.setHeader("x-vhttpd-mcp-wait",JSON.stringify(wait));
     return result({content: [{type: "text", text: JSON.stringify(value ?? null)}]});
   } catch (err) {
     return result({isError: true, content: [{type: "text",

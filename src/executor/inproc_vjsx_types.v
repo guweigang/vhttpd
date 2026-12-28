@@ -64,6 +64,7 @@ pub mut:
 
 pub struct VjsxExecutorState {
 pub mut:
+	mcp_signals &McpSignals = &McpSignals{}
 	mu sync.Mutex
 mut:
 	application_log_scope application_logs.Scope

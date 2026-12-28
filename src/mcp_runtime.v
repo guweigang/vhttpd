@@ -2,6 +2,7 @@ module main
 
 import api.mcp.protocol as mcp_protocol
 import dispatch
+import json2 as json
 import time
 import upstream.transport
 import veb
@@ -95,6 +96,14 @@ fn mcp_handle_post_http(mut app App, mut ctx Context) veb.Result {
 			'{"error":"Not Implemented"}', '', map[string]string{})
 	}
 	mut resp_headers := response.headers.clone()
+	resp_headers.delete('x-vhttpd-mcp-wait')
+	if raw := resp_headers['x-vhttpd-mcp-watch'] {
+		resp_headers.delete('x-vhttpd-mcp-watch')
+		watch := json.decode[mcp_protocol.ResourceWatch](raw) or { mcp_protocol.ResourceWatch{} }
+		if !app.protocols.mcp.watch(session_id,watch) {
+			return mcp_json_response(mut app,mut ctx,method,path,req_id,trace_id,start_ms,409,'{"error":"Subscription unavailable"}','subscription_unavailable',{})
+		}
+	}
 	resp_headers['x-vhttpd-trace-id'] = trace_id
 	if command_error != '' {
 		resp_headers['x-vhttpd-command-error'] = command_error

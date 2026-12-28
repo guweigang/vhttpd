@@ -179,10 +179,14 @@ pub fn (mut s McpState) flush_stream(session_id string, mut stream SessionStream
 }
 
 pub fn (mut s McpState) run_stream(session_id string, mut stream SessionStream) {
+	s.run_checked_stream(session_id,mut stream,fn() bool {return true})
+}
+
+pub fn (mut s McpState) run_checked_stream(session_id string,mut stream SessionStream,check fn() bool) {
 	defer { s.finish_stream(session_id, mut stream) }
 	mut last_keepalive_ms := time.now().unix_milli()
 	for stream.wait(200 * time.millisecond) {
-		if !s.flush_stream(session_id, mut stream) { return }
+		if !check() || !s.flush_stream(session_id, mut stream) { return }
 		now_ms := time.now().unix_milli()
 		if now_ms - last_keepalive_ms >= 15_000 {
 			if !stream.keepalive() { return }

@@ -1,6 +1,7 @@
 module executor
 
 import net.http
+import json2 as json
 import crypto.hmac
 import crypto.sha256
 import net.urllib
@@ -275,6 +276,30 @@ pub fn (e InProcVjsxExecutor) dispatch_mcp_with_host(mut app EmbeddedHost, req t
 	if !e.mcp_authorized(req.headers) {
 		return transport.WorkerMcpDispatchResponse{handled: true, status: 401, body: '{"error":"Unauthorized"}'}
 	}
+	mut signals := e.state.mcp_signals
+	first := e.mcp_once(mut app, req)!
+	raw := first.headers['x-vhttpd-mcp-wait'] or { return first }
+	wait := json.decode[McpWait](raw)!
+	if wait.ms <= 0 || wait.ms > 60000 || wait.key == '' || !signals.reserve() {
+		return transport.WorkerMcpDispatchResponse{handled:true,status:429,body:'{"error":"Wait unavailable"}'}
+	}
+	defer { signals.release_slot() }
+	// The initial read has released the VJSX lane. Jobs can now commit and publish.
+	start := time.sys_mono_now()
+	for time.sys_mono_now() - start < i64(wait.ms)*1000000 && signals.version(wait.key,false) == wait.version {
+		time.sleep(100*time.millisecond)
+		e.state.mu.@lock()
+		stopped := e.state.stopping || e.state.closed
+		e.state.mu.unlock()
+		if stopped { return error('mcp_session_unavailable') }
+	}
+	if !e.mcp_authorized(req.headers) {
+		return transport.WorkerMcpDispatchResponse{handled:true,status:401,body:'{"error":"Unauthorized"}'}
+	}
+	return e.mcp_once(mut app,req)!
+}
+
+fn (e InProcVjsxExecutor) mcp_once(mut app EmbeddedHost, req transport.WorkerMcpDispatchRequest) !transport.WorkerMcpDispatchResponse {
 	e.remember_app(mut app)
 	// Reuse the lane lifecycle and promise pump, but never retry a tool call.
 	out := e.dispatch_http_once(mut app, HttpLogicDispatchRequest{

@@ -5,8 +5,16 @@ import crypto.rand
 
 // ── MCP Session ──
 
+pub struct ResourceWatch {
+pub:
+	uri string
+	key string
+	version string
+}
+
 pub struct Session {
 pub mut:
+	watches map[string]ResourceWatch
 	id                       string
 	protocol_version         string
 	request_id               string

@@ -17,13 +17,7 @@ fn (port McpProtocolIngressPort) try_route_http(mut app App, mut ctx Context, re
 				req.trace_id, req.start_ms, 401, '{"error":"Unauthorized"}', 'unauthorized', {})
 		}
 		if engine.facade_snapshot().config.variables.managed_access() {
-			// Managed tools use POST only. Do not retain long-lived authenticated
-			// streams beyond token revocation.
-			if req.method == 'GET' {
-				return mcp_json_response(mut app, mut ctx, req.method, req.target, req.request_id,
-					req.trace_id, req.start_ms, 405, '{"error":"Streaming disabled"}', '', {})
-			}
-			if req.method == 'DELETE' {
+			if req.method in ['GET','DELETE'] {
 				id := req.headers['mcp-session-id'] or { '' }
 				lookup := app.protocols.mcp.lookup_dispatch(id) or {
 					return mcp_json_response(mut app, mut ctx, req.method, req.target, req.request_id,
@@ -31,6 +25,7 @@ fn (port McpProtocolIngressPort) try_route_http(mut app App, mut ctx Context, re
 				}
 				if route := lookup.route {
 					if route.credential_hash == sha256.hexhash(req.headers['authorization']) {
+						if req.method == 'GET' { return mcp_handle_get_http(mut app,mut ctx) }
 						return mcp_handle_delete_http(mut app, mut ctx)
 					}
 				}
