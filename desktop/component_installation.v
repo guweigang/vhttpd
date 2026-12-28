@@ -275,6 +275,7 @@ fn (mut app Workshop) handle_component_event(event string) bool {
                 available:=app.gateway_choices().values()
                 if app.component_gateway.routes.any(!it.external && it.target != host.gateway_welcome_target && it.target !in available) {app.component_error='请为每条路由选择可用的目标应用。';return true}
             }
+            if app.gateway_editor.read_only { return true }
             if app.gateway_editor.revision != '' && app.gateway_diff().len == 0 {
                 app.component_error='路由没有变化。'
                 return true
@@ -434,7 +435,8 @@ fn component_installation_view(app &Workshop, width f64) []ui.Element {
         name_top=gateway_options(app,width,name_top,!busy,mut rows)
 	}
     if !app.component_deploy && ((app.component_new && app.component_template=='gateway') || app.gateway_editor.revision!='') {
-        name_top=gateway_routes_view(app,width,name_top,!busy,mut rows)
+        name_top=gateway_routes_view(app,width,name_top,!busy && !app.gateway_editor.read_only,mut rows)
+        if editing_routes && app.gateway_editor.read_only { return rows }
     }
 	if !editing_routes {
 	rows << label('component_name_label', '安装目录名（1–64 位字母、数字、短横线、下划线）', 0, name_top, width, 13, workbench_colors.ink)

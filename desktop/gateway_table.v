@@ -12,9 +12,34 @@ mut:
 	index   int = -1
 	route   app_bundle.GatewayRoute
 	message string
+	timeout string
+}
+
+// Preserve millisecond precision without rounding through floating point.
+fn timeout_seconds(ms int) string {
+	if ms == 0 { return '' }
+	whole := (ms / 1000).str()
+	if ms % 1000 == 0 { return whole }
+	return whole + '.' + (1000 + ms % 1000).str()[1..].trim_right('0')
+}
+
+fn parse_timeout_seconds(raw string) !int {
+	value := raw.trim_space()
+	if value == '' { return 0 }
+	parts := value.split('.')
+	whole := parts[0]
+	fraction := if parts.len == 2 { parts[1] } else { '' }
+	if parts.len > 2 || whole.len !in 1 .. 5 || !whole.bytes().all(it.is_digit())
+		|| (parts.len == 2 && (fraction.len !in 1 .. 4 || !fraction.bytes().all(it.is_digit()))) {
+		return error('请输入 0 至 3600 秒，最多保留三位小数。')
+	}
+	ms := whole.int() * 1000 + (fraction + '000')[..3].int()
+	if ms > 3600000 { return error('请输入 0 至 3600 秒，最多保留三位小数。') }
+	return ms
 }
 
 fn (mut app Workshop) gateway_event(event string) {
+	if app.gateway_editor.read_only { return }
 	action := event.all_after('component_gateway_')
 	mut g := &app.component_gateway
 	match action {
@@ -30,9 +55,9 @@ fn (mut app Workshop) gateway_event(event string) {
 			if i < 0 || i >= g.routes.len { return }
 			route := g.routes[i]
 			if action.starts_with('edit_') {
-				app.gateway_draft = GatewayDraft{ open: true, index: i, route: route }
+				app.gateway_draft = GatewayDraft{ open: true, index: i, route: route, timeout: timeout_seconds(route.read_timeout_ms) }
 			} else if action.starts_with('append_') {
-				app.gateway_draft = GatewayDraft{ open: true, route: app_bundle.GatewayRoute{ ...route, path: '' } }
+				app.gateway_draft = GatewayDraft{ open: true, route: app_bundle.GatewayRoute{ ...route, path: '', read_timeout_ms: 0 } }
 			}
 			return
 		}
@@ -50,6 +75,7 @@ fn (mut app Workshop) apply_route() ! {
 		route.path = route.path.trim_right('/')
 	}
 	if !route.external || route.target.starts_with('https://') { route.http_only = false }
+	route.read_timeout_ms = if route.external { parse_timeout_seconds(draft.timeout)! } else { 0 }
 	zone := app.component_gateway.zone.trim_space().to_lower()
 	if zone == '' { return error('请先填写根域名。') }
 	if route.domain == '' { return error('请填写域名。') }
@@ -96,6 +122,7 @@ fn (mut app Workshop) route_event(event string) {
 				d.route.http_only = false
 			}
 		}
+		'route_timeout' { d.timeout = ui.text(event) }
 		'route_upstream' {
 			if d.route.external { d.route.target = ui.text(event) }
 		}
@@ -138,7 +165,9 @@ fn gateway_routes_view(app &Workshop, width f64, top f64, ready bool, mut rows [
 	choices := app.gateway_choices()
 	rows << label('component_gateway_title', ui_text('域名路由') + '  ·  ' + domains.len.str() + ' ' + ui_text('个域名') + ' · ' + routes.len.str() + ' ' + ui_text('条路由'), 0, top + 5, width - 145, 16, workbench_colors.ink)
 	rows << button('component_gateway_add', '+ 添加路由', width - 132, top, 132, false, ready && zone != '')
-	hint := if app.gateway_editor.migrate {
+	hint := if app.gateway_editor.read_only {
+		'只读 · 当前版本无法保留全部配置，仅显示已识别的路由。'
+	} else if app.gateway_editor.migrate {
 		'旧版网关将在确认发布时迁移，保留当前监听、证书和凭据。'
 	} else if zone == '' {
 		'请先填写根域名。'
@@ -227,6 +256,10 @@ fn gateway_dialog(app &Workshop, bounds ui.Rect) !ui.Element {
 	if route.external {
 		form << label('route_upstream_caption', '上游地址', 0, y, width, 13, workbench_colors.muted)
 		form << input('route_upstream', route.target, 'http://127.0.0.1:8080', 0, y + 26, width, true)
+		y += 70
+		form << label('route_timeout_caption', '读取超时（秒）', 0, y, width, 13, workbench_colors.muted)
+		form << input('route_timeout', d.timeout, '默认', 0, y + 26, 128, true)
+		form << label('route_timeout_help', '留空或填 0 使用默认值，最长 3600 秒。', 142, y + 31, width - 142, 12, workbench_colors.muted)
 		y += 70
 		if !route.target.trim_space().starts_with('https://') {
 			form << ui.checkbox('route_ws', ui_text('允许 WebSocket 升级'), !route.http_only, ui.rect(0, y, width, 28), ui.TextStyle{ size: 13, color: workbench_colors.ink })

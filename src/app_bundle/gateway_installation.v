@@ -96,6 +96,7 @@ pub fn gateway_snapshot(config_path string, identity ApplicationIdentity) !Gatew
 pub struct GatewayChange {
 pub:
 	match_options bool
+	timeout_options bool
 	app_id   string
 	revision string
 	routes   []GatewayRoute
@@ -118,6 +119,28 @@ fn gateway_file(path string, data string) File {
 	return File{ path: path, data: base64.encode_str(data), hash: sha256.hexhash(data), mode: 0o600 }
 }
 
+// Older Workbench builds omit read_timeout_ms when serializing the whole
+// table. Preserve the installed override by route identity, never by index or
+// upstream (several paths can share one origin). A capable client can reset it.
+fn (change GatewayChange) effective_routes(installed []GatewayRoute) []GatewayRoute {
+	if change.timeout_options { return change.routes }
+	mut timeouts := map[string]int{}
+	for r in installed {
+		if r.external && r.read_timeout_ms > 0 {
+			timeouts[r.domain + r.path] = r.read_timeout_ms
+		}
+	}
+	mut routes := change.routes.clone()
+	for mut r in routes {
+		if r.external && r.read_timeout_ms == 0 {
+			domain := r.domain.trim_space().to_lower()
+			path := r.path.trim_space().trim_right('/')
+			r.read_timeout_ms = timeouts[domain + if path == '' { '/' } else { path }]
+		}
+	}
+	return routes
+}
+
 fn gateway_candidate(input Payload, root string) !Payload {
 	patch := input.protocol == 2
 	if !patch && input.target_installation_id == '' && input.adopt_engines.len > 0 { return input }
@@ -135,6 +158,9 @@ fn gateway_candidate(input Payload, root string) !Payload {
 	mut entry := input.component_entry
 	mut files := input.files.clone()
 	if patch {
+		// A projected list is useful for inspection even when regenerating it
+		// would drop unrecognized settings. Enforce this for older clients too.
+		if current.view.read_only { return error('gateway_custom_routes') }
 		if current.view.name == '' || input.gateway.app_id != record.app_id
 			|| input.gateway.revision != current.view.revision {
 			return error('gateway_preview_stale')
@@ -165,8 +191,9 @@ fn gateway_candidate(input Payload, root string) !Payload {
 				}
 			}
 		}
-		if input.gateway.routes != current.view.routes {
-			current = GatewayFiles{ ...current, rules: gateway_rules(current.view.name, current.view.zone, current.view.port, current.view.redirect, input.gateway.routes)! }
+		routes := input.gateway.effective_routes(current.view.routes)
+		if routes != current.view.routes {
+			current = GatewayFiles{ ...current, rules: gateway_rules(current.view.name, current.view.zone, current.view.port, current.view.redirect, routes)! }
 		}
 	} else {
 		match_entry := files.filter(it.path == entry)
@@ -191,6 +218,7 @@ fn gateway_candidate(input Payload, root string) !Payload {
 			} else {
 				''
 			}, name)!
+			if current.view.read_only { return error('gateway_custom_routes') }
 		} else {
 			// DNS credential declarations follow the target provider.
 			meta := component_manifest(input)!

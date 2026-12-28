@@ -31,6 +31,7 @@ pub fn read_gateway(source string, name string) !GatewayEditor {
 	text := os.read_file(source)!
 	if !text.contains(gateway_marker) { return error('未找到网关路由配置。') }
 	view := app_bundle.parse_gateway(text, name)!
+	if view.read_only { return error('路由已手动修改，请直接编辑组件源码。') }
 	return GatewayEditor{ source: source, name: name, zone: view.zone, port: view.port, redirect: view.redirect, original: text, routes: view.routes }
 }
 

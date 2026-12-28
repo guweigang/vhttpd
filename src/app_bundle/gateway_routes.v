@@ -13,6 +13,7 @@ pub mut:
 	external  bool
 	exact     bool
 	http_only bool
+	read_timeout_ms int // External proxy only. Zero preserves the HTTP client default.
 	site      string
 }
 
@@ -33,6 +34,10 @@ pub fn render_gateway_rules(name string, zone string, port int, redirect int, in
 	mut routes := []GatewayRoute{}
 	mut seen := map[string]bool{}
 	for item in effective_input {
+		if item.read_timeout_ms < 0 || item.read_timeout_ms > 3600000
+			|| (!item.external && item.read_timeout_ms != 0) {
+			return error('读取超时仅适用于外部代理，范围为 0 到 3600000 毫秒。')
+		}
 		if item.site != '' && !valid_component_id(item.site) {
 			return error('invalid_gateway_site')
 		}
@@ -69,6 +74,7 @@ pub fn render_gateway_rules(name string, zone string, port int, redirect int, in
 			site:      item.site
 			exact:     item.exact
 			http_only: item.external && item.http_only
+			read_timeout_ms: item.read_timeout_ms
 			external:  item.external
 			domain:    domain
 			path:      if path == '' {
@@ -108,7 +114,8 @@ options.preset = "welcome"
 '
 		}
 		upstream := if route.external { route.target } else { 'listener:' + route.target }
-		target_key := if route.http_only { 'http-only:' + upstream } else { upstream }
+		// Timeout is an engine property. Routes sharing an origin can have different budgets.
+		target_key := '${route.read_timeout_ms}:${route.http_only}:${upstream}'
 		if !welcome_route && (legacy || route.external) && target_key !in targets {
 			id := 'builtin:${name}/target' + targets.len.str()
 			targets[target_key] = id
@@ -117,11 +124,12 @@ options.preset = "welcome"
 			} else {
 				'upgrade = ["websocket"]\n'
 			}
+			timeout := if route.read_timeout_ms > 0 { 'read_timeout_ms = ${route.read_timeout_ms}\n' } else { '' }
 			text += '[engines."${id}"]
 kind = "proxy"
 upstream = ${json.encode(upstream)}
 preserve_host = true
-${upgrade}
+${timeout}${upgrade}
 [adapters."${id}"]
 kind = "http-handler"
 engine = "engine:${id}"
@@ -195,6 +203,7 @@ pub:
 	routes   []GatewayRoute
 	revision string
 	migrate  bool
+	read_only bool
 }
 
 pub fn parse_gateway(text string, name string) !GatewayView {
@@ -210,11 +219,15 @@ pub fn parse_gateway(text string, name string) !GatewayView {
 		egress := p.value('egress').string()
 		mut upstream := egress
 		mut http_only := false
+		mut read_timeout_ms := 0
 		if egress == 'adapter:' + name + '/welcome' {
 			upstream = 'listener:' + gateway_welcome_target
 		} else if egress.starts_with('adapter:') {
 			engine := engines[egress.all_after('adapter:')] or { return error('网关目标不存在。') }
 			upstream = engine.value('upstream').string()
+			if 'read_timeout_ms' in engine.as_map() {
+				read_timeout_ms = engine.value('read_timeout_ms').int()
+			}
 			if upstream.starts_with('listener:') { legacy = true }
 			http_only = upstream.starts_with('http://') && 'upgrade' !in engine.as_map()
 		}
@@ -232,6 +245,7 @@ pub fn parse_gateway(text string, name string) !GatewayView {
 			}
 			exact:     paths.len == 1 && path != '*'
 			http_only: http_only
+			read_timeout_ms: read_timeout_ms
 			path:      if path == '*' {
 				'/'
 			} else {
@@ -255,8 +269,15 @@ pub fn parse_gateway(text string, name string) !GatewayView {
 	}
 	if zone !in hosts || '*.' + zone !in hosts { return error('gateway_certificate_scope') }
 	rules := render_gateway_rules(name, zone, port, redirect, routes, legacy)!
-	if text.contains(gateway_marker) && text != text.all_before(gateway_marker) + rules {
-		return error('路由已手动修改，请直接编辑组件源码。')
+	// Compare parsed values only on a byte mismatch. TOML table order and
+	// comments are insignificant, but array (especially pipeline) order is not.
+	mut read_only := false
+	if text.contains(gateway_marker) {
+		expected := text.all_before(gateway_marker) + rules
+		if text != expected {
+			canonical := toml.parse_text(expected)!
+			read_only = encode_value(doc.to_any()) != encode_value(canonical.to_any())
+		}
 	}
-	return GatewayView{ name: name, zone: zone, port: port, redirect: redirect, routes: routes, revision: sha256.hexhash(text) }
+	return GatewayView{ read_only: read_only, name: name, zone: zone, port: port, redirect: redirect, routes: routes, revision: sha256.hexhash(text) }
 }

@@ -68,6 +68,30 @@ fn test_migrate_deployed_gateway_without_source_via_remote_wire_payload() ! {
 		assert os.read_file(dir + '/.runtime/tls.pem')! == 'untouched'
 		assert os.read_file(dir + '/app.json')! == app_text
 		assert configured_workspace(config).applications.any(it.gateway.routes == view.routes)
+		// A tracked extension is inspectable but may not be dropped by a client
+		// that ignores the read_only flag. Untracked edits still fail the hash check.
+		route_file := dir + '/gateway.routes.toml'
+		custom := os.read_file(route_file)!.replace('preserve_host = true', 'preserve_host = true\nfuture_setting = 42')
+		os.write_file(route_file, custom)!
+		installed := app_bundle.read_installation(root, 'gateway')!
+		mut tracked := installed.files.clone()
+		for i, owned in tracked {
+			if owned.path.ends_with('/gateway.routes.toml') {
+				tracked[i] = app_bundle.OwnedFile{ ...owned, hash: sha256.hexhash(custom) }
+			}
+		}
+		os.write_file(dir + '/.vhttpd-installation.json', json.encode(app_bundle.Installation{ ...installed, files: tracked }))!
+		snapshot := app_bundle.gateway_snapshot(config, identity)!
+		assert snapshot.read_only && snapshot.routes == view.routes
+		update := app_bundle.gateway_payload('b'.repeat(24), 'gateway', record.id, app_bundle.GatewayChange{
+			app_id: meta.id
+			revision: snapshot.revision
+			routes: [app_bundle.GatewayRoute{domain:'example.test',target:gateway_welcome_target}]
+		})!
+		mut blocked := false
+		app_bundle.compose_component(update, config) or { blocked = err.msg() == 'gateway_custom_routes' }
+		assert blocked
+		assert os.read_file(route_file)! == custom
 		os.write_file(dir + '/gateway.routes.toml', 'manual edit')!
 		mut rejected := false
 		app_bundle.gateway_snapshot(config, identity) or { rejected = err.msg() == 'application_source_modified' }

@@ -13,7 +13,10 @@ fn test_remote_gateway_edits_installed_routes_without_a_source_binding() ! {
 		port:     443
 		revision: 'a'.repeat(64)
 		migrate:  true
-		routes:   [app_bundle.GatewayRoute{ domain: 'example.test', target: 'site' }]
+		routes:   [
+			app_bundle.GatewayRoute{ domain: 'example.test', target: 'site' },
+			app_bundle.GatewayRoute{ domain: 'mail.example.test', path: '/mcp', external: true, target: 'http://127.0.0.1:8080', read_timeout_ms: 90000 },
+		]
 	}
 	application := host.RuntimeApplication{
 		id:            'builtin:gateway'
@@ -42,6 +45,8 @@ fn test_remote_gateway_edits_installed_routes_without_a_source_binding() ! {
 	assert change.workdir == '' && change.gateway_change.revision == view.revision
 	assert change.gateway_change.app_id == identity.app_id
 	assert change.gateway_change.routes[0].domain == 'new.example.test'
+	assert change.gateway_change.timeout_options
+	assert change.gateway_change.routes[1].read_timeout_ms == 90000
 	assert app.component_sequence == 0
 }
 
@@ -90,4 +95,45 @@ fn test_grouped_gateway_draft_preserves_indices_and_invalidates_only_on_change()
 	app.gateway_event('component_gateway_edit_3')
 	app.route_event('route_remove')
 	assert app.component_gateway.routes.len == 3
+}
+
+fn test_gateway_timeout_precision_validation_and_preview() ! {
+	for ms in [0, 1, 9, 90, 999, 1000, 1001, 12345, 90000, 3600000] {
+		assert parse_timeout_seconds(timeout_seconds(ms))! == ms
+	}
+	for invalid in ['-1', '3600.001', '0.0001', '1.2.3', '1e3', '90s', '12345678901234567890'] {
+		if _ := parse_timeout_seconds(invalid) { assert false }
+	}
+	route := app_bundle.GatewayRoute{
+		domain: 'mail.example.test'
+		path: '/mcp'
+		external: true
+		target: 'http://127.0.0.1:8080'
+		read_timeout_ms: 90000
+	}
+	mut app := Workshop{
+		component_gateway: host.Gateway{ zone: 'example.test', routes: [route] }
+		gateway_editor: app_bundle.GatewayView{ routes: [route] }
+	}
+	app.gateway_event('component_gateway_edit_0')
+	assert app.gateway_draft.timeout == '90'
+	app.gateway_draft.timeout = '3601'
+	app.route_event('route_save')
+	assert app.gateway_draft.open && app.gateway_draft.message != ''
+	assert app.gateway_diff().len == 0
+	app.gateway_draft.timeout = '0.125'
+	app.route_event('route_save')
+	assert app.component_gateway.routes[0].read_timeout_ms == 125
+	assert app.gateway_diff()[0].contains('90 s')
+	assert app.gateway_diff()[1].contains('0.125 s')
+	app.gateway_event('component_gateway_append_0')
+	assert app.gateway_draft.timeout == '' && app.gateway_draft.route.read_timeout_ms == 0
+	app.route_event('route_cancel')
+	app.gateway_event('component_gateway_edit_0')
+	app.gateway_draft.timeout = ''
+	app.route_event('route_save')
+	assert app.component_gateway.routes[0].read_timeout_ms == 0
+	app.gateway_editor = app_bundle.GatewayView{ ...app.gateway_editor, read_only: true }
+	app.gateway_event('component_gateway_edit_0')
+	assert !app.gateway_draft.open
 }

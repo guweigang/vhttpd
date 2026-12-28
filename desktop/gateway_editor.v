@@ -20,7 +20,7 @@ fn (mut app Workshop) open_gateway_editor(id string) ! {
 			application.gateway
 		}
 		if view.revision == '' || view.routes.len == 0 {
-			return error('无法安全读取网关路由，请检查目标安装清单和手动修改的配置。')
+			return error('远端未返回可用的路由快照。请检查运行包是否支持当前配置，以及安装清单是否与配置一致。')
 		}
 		app.handle_component_event('component_open')
 		app.component_installation_id = identity.installation_id
@@ -38,6 +38,7 @@ fn (app &Workshop) gateway_change_project() host.Project {
 	return host.Project{
 		gateway_change: app_bundle.GatewayChange{
 			match_options: true
+			timeout_options: true
 			app_id:   app.gateway_app_id
 			revision: app.gateway_editor.revision
 			routes:   app.component_gateway.routes.clone()
@@ -47,7 +48,7 @@ fn (app &Workshop) gateway_change_project() host.Project {
 
 fn gateway_route_label(route app_bundle.GatewayRoute) string {
 	target := if route.external {
-		'Proxy → ' + route.target
+		'Proxy → ' + route.target + if route.read_timeout_ms > 0 { ' · ' + ui_text('读取超时') + ' ' + timeout_seconds(route.read_timeout_ms) + ' s' } else { '' }
 	} else if route.target == host.gateway_welcome_target {
 		ui_text('默认欢迎页（Welcome）')
 	} else {

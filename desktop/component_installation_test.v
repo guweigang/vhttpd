@@ -396,7 +396,7 @@ fn test_builtin_instance_uses_shared_application_editor_and_environment_inventor
 	assert app.handle_component_event('component_gateway_edit_1')
 	dialog := gateway_dialog(&app,ui.rect(0,0,954,650))!
 	ui.validate_element_tree(dialog)!
-	for field in ['route_domain','route_path','route_exact','route_target','route_upstream','route_ws','route_remove','route_cancel','route_save'] {
+	for field in ['route_domain','route_path','route_exact','route_target','route_upstream','route_timeout','route_ws','route_remove','route_cancel','route_save'] {
 		assert component_action(dialog,field)
 	}
 	app.route_event('route_cancel')

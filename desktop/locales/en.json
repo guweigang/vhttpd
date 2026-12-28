@@ -1,4 +1,11 @@
 {
+  "读取超时（秒）": "Read timeout (seconds)",
+  "读取超时": "Read timeout",
+  "默认": "Default",
+  "留空或填 0 使用默认值，最长 3600 秒。": "Blank or 0 uses the default. Maximum 3600 seconds.",
+  "请输入 0 至 3600 秒，最多保留三位小数。": "Enter 0 to 3600 seconds with up to three decimal places.",
+  "只读 · 当前版本无法保留全部配置，仅显示已识别的路由。": "Read only \u00b7 Only recognized routes are shown. This version cannot preserve all settings.",
+  "远端未返回可用的路由快照。请检查运行包是否支持当前配置，以及安装清单是否与配置一致。": "No usable route snapshot. Check runtime support for the configuration and verify the installation manifest.",
   "个域名": "domains",
   "条路由": "routes",
   "+ 添加路径": "+ Add path",
