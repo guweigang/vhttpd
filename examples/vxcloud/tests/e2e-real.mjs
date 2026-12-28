@@ -197,6 +197,32 @@ async function main() {
   assert.equal(alice.status, 201);
   const bob = await httpJson('/api/console/register', {method: 'POST', body: {email: 'bob@vman.pub', password: 'password123', accepted: true, inviteCode: 'E2E-REAL'}});
   assert.equal(bob.status, 201);
+  // Browser sessions and non-browser Bearer sessions are independent.
+  const dashboard = async (op, tag='new', cookie='', method='POST', body={}, origin=BASE) => {
+    const res=await fetch(BASE+'/api/console/'+op,{
+      method, headers:{origin,cookie,'x-vxcloud-session':tag,'content-type':'application/json'},
+      body:method==='POST'?JSON.stringify(body):undefined,
+    });
+    const data=await res.json();
+    return {status:res.status,data,cookie:res.headers.get('set-cookie')||''};
+  };
+  const login=await dashboard('login','new','','POST',{email:'alice@vman.pub',password:'password123'});
+  assert.equal(login.status,200,login.data?.error?.code);
+  assert.ok(!login.data.token && login.data.session);
+  assert.ok(login.cookie.includes('HttpOnly') && login.cookie.includes('SameSite=Strict'));
+  assert.ok(login.cookie.includes('Max-Age=28800') && login.cookie.includes('Path=/api/console/'));
+  const tag=login.data.session, cookie=login.cookie.split(';')[0];
+  assert.ok((await dashboard('session','new',cookie)).data.session===tag);
+  assert.equal((await dashboard('me',tag,cookie,'GET')).data.user.email,'alice@vman.pub');
+  assert.equal((await dashboard('me','stale',cookie,'GET')).status,401);
+  assert.equal((await dashboard('me','new',cookie,'GET')).status,401);
+  assert.equal((await dashboard('logout',tag,cookie,'POST',{},'https://other.invalid')).status,403);
+  const logout=await dashboard('logout',tag,cookie);
+  assert.equal(logout.status,200);
+  assert.ok(logout.cookie.includes('Max-Age=0'));
+  assert.equal((await dashboard('session','new',cookie)).data.session,null);
+  assert.equal((await dashboard('me',tag,cookie,'GET')).status,401);
+  console.log('PASS console cookie, restore, tab isolation, logout and replay');
 
   const alicePrj = await httpJson('/api/console/projects', {method: 'POST', token: alice.body.token, body: {name: 'AliceShop'}});
   const aliceEnv = await httpJson('/api/console/envs', {method: 'POST', token: alice.body.token, body: {projectId: alicePrj.body.project.projectId, name: 'prod', wxAppId: 'wx_alice_real', wxAppSecret: 'sec_alice_real'}});

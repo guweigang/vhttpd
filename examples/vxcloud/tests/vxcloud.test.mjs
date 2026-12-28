@@ -262,7 +262,8 @@ function makeCtx(db, method, reqPath, {body, headers = {}, moduleRoot = '.'} = {
     headers,
     query: {},
     bodyText: () => (body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body)),
-    header: (k, v) => { resHeaders[k.toLowerCase()] = v; },
+    header: (k, v) => { if (v === undefined) return headers[k.toLowerCase()] || ''; resHeaders[k.toLowerCase()] = v; },
+    setHeader: (k, v) => { resHeaders[k.toLowerCase()] = v; },
     json: (obj, status = 200) => ({status, headers: resHeaders, body: obj}),
     text: (txt, status = 200) => ({status, headers: resHeaders, body: txt}),
     runtime: {db, requestId: 'req-test', laneId: 'lane-0', moduleRoot},
@@ -309,6 +310,24 @@ async function runTests() {
       body: {email: 'bob@example.com', password: 'password123', accepted: true, inviteCode: 'BETA-2026'},
     }));
     assert.equal(bobReg.status, 201);
+
+    // The browser gets a per-tab guard. The HTTPS cookie is the only bearer.
+    const headers = {origin:config.publicBaseURL, 'x-vxcloud-session':'new'};
+    const browserLogin = await app(makeCtx(db,'POST','/api/console/login',{
+      headers, body:{email:'alice@example.com', password:'password123'},
+    }));
+    assert.equal(browserLogin.status,200);
+    assert.ok(!browserLogin.body.token && browserLogin.body.session);
+    assert.match(browserLogin.headers['set-cookie'], /^__Secure-vxcloud_console=vxcs_[a-f0-9]{56}; Path=\/api\/console\/; HttpOnly; SameSite=Strict; Max-Age=28800; Secure$/);
+    const cookie = browserLogin.headers['set-cookie'].split(';')[0];
+    const restore=()=>app(makeCtx(db,'POST','/api/console/session',{headers:{...headers,cookie}}));
+    assert.equal((await restore()).body.session,browserLogin.body.session);
+    assert.equal((await app(makeCtx(db,'GET','/api/console/me',{headers:{cookie}}))).status,401);
+    const savedNow = Date.now;
+    try {
+      Date.now=()=>savedNow()+28801*1000;
+      assert.equal((await restore()).body.session,null);
+    } finally { Date.now=savedNow; }
 
     // 3rd registration must fail (invite exhausted)
     const carolReg = await app(makeCtx(db, 'POST', '/api/console/register', {

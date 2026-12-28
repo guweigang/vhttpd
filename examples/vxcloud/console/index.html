@@ -8,17 +8,6 @@
   <link rel="icon" href="/favicon.ico?v=product" sizes="any" />
   <link rel="icon" type="image/png" href="/favicon.png?v=product" sizes="192x192" />
   <link rel="apple-touch-icon" href="/favicon.png?v=product" />
-  <script>
-    // Decide initial view synchronously before first paint to prevent login flash on refresh.
-    (function () {
-      try {
-        var hasToken = Boolean(localStorage.getItem('vxcloud_session'));
-        document.documentElement.dataset.auth = hasToken ? 'checking' : 'guest';
-      } catch (_) {
-        document.documentElement.dataset.auth = 'guest';
-      }
-    })();
-  </script>
   <style>
     :root {
       --bg: #f6f9fc;
@@ -624,6 +613,26 @@ html[data-auth="guest"] #authShell{display:grid}
  .brand-lockup .cloud-logo{width:clamp(116px,39vw,154px)}
  .vm-brand .cloud-logo{width:176px}
 }
+#tabAccount{max-width:820px;margin:auto;display:grid;gap:18px}
+#tabAccount [hidden]{display:none!important}
+#tabAccount>h1{font-size:23px}
+#tabAccount .section-desc{line-height:1.7;margin-top:5px}
+#tabAccount .btn{min-height:42px}
+#developerInfo{overflow-wrap:anywhere;margin:12px 0 4px}
+.account-row,.account-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.account-status{flex:1;min-width:min(220px,100%)}
+#accountLogo img{display:block;width:38px;height:38px;border-radius:10px}
+#unlinkForm{border-top:1px solid var(--line);margin-top:18px;padding-top:6px;line-height:1.7}
+#unlinkForm input{margin:6px 0 14px;width:100%;min-height:44px}
+.account-actions{justify-content:flex-end}
+#bindingError{color:#be123c;margin:12px 0 0}
+#bindingError:empty{display:none}
+@media(max-width:560px){
+ #tabAccount .card{padding:18px}
+ .account-status{min-width:calc(100% - 54px)}
+ .account-row .btn{width:100%}
+ .account-actions .btn{flex:1}
+}
 </style>
 </head>
 <body>
@@ -656,9 +665,18 @@ html[data-auth="guest"] #authShell{display:grid}
 <path d="M141 178a39 39 0 0 1-3-78 55 55 0 0 1 107 7 36 36 0 0 1-2 71Z" fill="#bbb6ff"/><path d="M141 169a39 39 0 0 1-3-78 55 55 0 0 1 107 7 36 36 0 0 1-2 71Z" fill="white"/><path d="m166 107-17 15 17 15m47-30 17 15-17 15m-16-39-14 48" stroke="#5144d9" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>
 <div><h2>微信小程序云托管</h2><p>管理项目、部署云函数，查看各环境的运行状态。</p></div></div>
       <div class="vm-panel">
+        <div id="accountChoice" hidden>
+          <h1>关联微信云</h1>
+          <p class="vm-note">已登录 VMan，尚未关联微信云。已有开发者账号可用原邮箱和密码验证，无需邀请码。</p>
+          <div class="vm-stack">
+  <button type="button" class="primary" id="chooseBind">绑定已有账号</button>
+  <button type="button" class="secondary" id="chooseInvite">用邀请码开通新账号</button>
+</div>
+<button type="button" class="text vm-link" id="chooseCancel">返回登录</button>
+        </div>
         <form id="loginForm" onsubmit="doLogin(event)">
           <h1>登录控制台</h1>
-          <p class="vm-note">已绑定 VMan 的开发者可以直接登录。</p>
+          <p class="vm-note">使用 VMan 登录，首次开通微信云需要邀请码。</p>
           <div id="cloudQuick" hidden>
             <button type="button" class="primary" onclick="vmanCloud('login')" id="vmanLogin">使用 VMan 登录</button>
             <div class="vm-divider">或使用邮箱登录</div>
@@ -668,19 +686,21 @@ html[data-auth="guest"] #authShell{display:grid}
           <label for="loginPassword">密码</label>
           <div class="vm-field"><input id="loginPassword" type="password" autocomplete="current-password" placeholder="输入密码" required></div>
           <button id="loginBtn" class="vm-submit" type="submit">使用邮箱登录</button>
-          <button type="button" class="text vm-link" onclick="switchAuthMode('register')">使用邀请码注册</button>
+          <button type="button" class="text vm-link" id="registerLink" hidden onclick="switchAuthMode('register')">使用邀请码注册</button>
         </form>
         <form id="registerForm" class="hidden" onsubmit="doRegister(event)">
           <h1>创建开发者账号</h1>
-          <p class="vm-note">使用微信云邀请码注册，登录后可绑定 VMan。</p>
+          <p class="vm-note">使用微信云邀请码创建开发者账号。</p>
           <label for="regInvite">邀请码</label>
           <input id="regInvite" autocomplete="off" placeholder="粘贴邀请码" required>
+          <div id="localRegistration">
           <label for="regEmail">邮箱</label>
           <input id="regEmail" type="email" autocomplete="email" placeholder="dev@example.com" required>
           <label for="regName">开发者昵称（选填）</label>
           <input id="regName" autocomplete="nickname" placeholder="默认使用邮箱前缀">
           <label for="regPassword">密码</label>
           <div class="vm-field"><input id="regPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="设置 8 至 128 位密码" required></div>
+          </div>
           <div class="vm-consent" id="agreement"><input type="checkbox" id="agree" required autocomplete="off" aria-labelledby="agreementText"><span id="agreementText"><label for="agree">我已阅读并同意</label><a href="https://vman.pub/privacy" target="_blank" rel="noopener noreferrer">《隐私政策》</a>和<a href="https://vman.pub/terms" target="_blank" rel="noopener noreferrer">《服务条款》</a></span></div>
           <button disabled id="registerBtn" class="primary vm-submit" type="submit">注册并进入控制台</button>
           <button type="button" class="text vm-link" onclick="switchAuthMode('login')">已有账号？返回登录</button>
@@ -710,6 +730,36 @@ html[data-auth="guest"] #authShell{display:grid}
     </header>
 
     <main class="workspace">
+      <section id="tabAccount" class="hidden" aria-labelledby="accountTitle">
+        <h1 class="section-title" id="accountTitle">账号设置</h1>
+        <article class="card">
+          <h2 class="section-title">开发者账号</h2>
+          <p id="developerInfo"></p>
+          <p class="section-desc">绑定或解绑不会更改项目、云环境和 Workbench 令牌。</p>
+        </article>
+        <article class="card">
+          <div class="account-row">
+            <div id="accountLogo"></div>
+            <div class="account-status" aria-live="polite">
+              <h2 class="section-title" id="accountName">VMan 账号</h2>
+              <p class="section-desc" id="accountNote"></p>
+            </div>
+            <button class="btn" id="cloudBind" hidden onclick="vmanCloud('bind')">绑定 VMan 账号</button>
+            <button class="btn danger" id="unlink" hidden>解除绑定</button>
+            <button class="btn ghost" id="retryBinding" hidden onclick="loadBinding()">重新加载</button>
+          </div>
+          <form id="unlinkForm" hidden>
+            <p>解绑后请使用原邮箱和密码登录。其他微信云控制台会话将退出，当前页面保留登录，可重新绑定。</p>
+            <label for="unlinkPassword">微信云开发者密码</label>
+            <input type="password" id="unlinkPassword" autocomplete="current-password" maxlength="128" required placeholder="输入原账号密码">
+            <div class="account-actions">
+              <button type="button" class="btn ghost" id="cancelUnlink">取消</button>
+              <button type="submit" class="btn danger" id="confirmUnlink">确认解绑</button>
+            </div>
+          </form>
+          <p id="bindingError" role="alert"></p>
+        </article>
+      </section>
       <!-- Overview Stats -->
       <section class="stats-row">
         <div class="stat-card">
@@ -819,7 +869,10 @@ html[data-auth="guest"] #authShell{display:grid}
 
 <script>
 const $ = id => document.getElementById(id);
-let token = localStorage.getItem('vxcloud_session') || '';
+// Clear the obsolete, script-readable bearer left by older consoles.
+try { localStorage.removeItem('vxcloud_session'); } catch {}
+let session = '';
+let epoch = 0;
 let toastTimer = null;
 const state = {
   user: null,
@@ -926,8 +979,23 @@ for(const field of document.querySelectorAll('.vm-field')){
  field.addEventListener('mask',()=>set(false))
 }
 
+let activation=null
 const hasVman=location.hostname==='cloud.vman.pub'
 $('cloudQuick').hidden=!hasVman
+$('registerLink').hidden=hasVman
+if(hasVman){
+ $('registerForm').querySelector('h1').textContent='开通微信云'
+ $('registerForm').querySelector('p').textContent='已登录 VMan。输入微信云邀请码即可开通，开发者账号将自动绑定。'
+ $('localRegistration').hidden=true
+ for(const input of $('localRegistration').querySelectorAll('input'))input.disabled=true
+ $('registerBtn').textContent='开通并进入控制台'
+ $('registerForm').querySelector('.text').textContent='返回选择'
+ $('registerForm').querySelector('.text').onclick=()=>switchAuthMode('choice')
+ $('chooseBind').onclick=()=>switchAuthMode('bind')
+ $('chooseInvite').onclick=()=>switchAuthMode('register')
+ $('chooseCancel').onclick=()=>switchAuthMode('login')
+ $('registerLink').onclick=()=>switchAuthMode('choice')
+}
 $('vmanLogin').innerHTML=vmIcon('v')+'使用 VMan 登录'
 $('loginBtn').classList.toggle('primary',!hasVman)
 if(!hasVman)$('loginForm').querySelector('p').textContent='使用开发者邮箱和密码登录。'
@@ -938,25 +1006,57 @@ function lockCloud(busy){
  $('registerBtn').disabled=busy||!$('agree').checked
 }
 function cloudMessage(e){
- return ({INVALID_EMAIL:'请输入有效的邮箱地址。',INVALID_CREDENTIALS:'邮箱或密码不正确，请重试。',ACCOUNT_DISABLED:'该账号已停用，请联系管理员。',INVALID_PASSWORD:'请设置 8 至 128 位密码。',EMAIL_EXISTS:'邮箱已注册，请返回登录。',INVITE_REQUIRED:'请输入邀请码。',INVALID_INVITE_CODE:'邀请码无效，请检查后重试。',INVITE_EXPIRED:'邀请码已过期，请申请新的邀请码。',INVITE_EXHAUSTED:'邀请码已用完，请申请新的邀请码。'})[e.code]||'操作未完成，请检查网络后重试。'
+ return ({INVALID_LOGIN:'登录已过期，请返回并重新使用 VMan 登录。',IDENTITY_CONFLICT:'账号已开通，请返回登录。',INVALID_EMAIL:'请输入有效的邮箱地址。',INVALID_CREDENTIALS:'邮箱或密码不正确，请重试。',ACCOUNT_DISABLED:'该账号已停用，请联系管理员。',INVALID_PASSWORD:'请设置 8 至 128 位密码。',EMAIL_EXISTS:'邮箱已注册，请返回登录。',INVITE_REQUIRED:'请输入邀请码。',INVALID_INVITE_CODE:'邀请码无效，请检查后重试。',INVITE_EXPIRED:'邀请码已过期，请申请新的邀请码。',INVITE_EXHAUSTED:'邀请码已用完，请申请新的邀请码。'})[e.code]||'操作未完成，请检查网络后重试。'
 }
-async function vmanCloud(mode){
-  const initial=token,binding=mode==='bind',button=$(binding?'cloudBind':'vmanLogin')
+async function vmanSSO(op='silent'){
+ if(location.origin!=='https://cloud.vman.pub'||window.top!==window.self)return null
+ try{
+  const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+  const verifier=hex(crypto.getRandomValues(new Uint8Array(32)))
+  const challenge=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)))
+  const origin='https://auth.vman.pub'
+  const code=await new Promise(resolve=>{
+   const frame=document.createElement('iframe')
+   frame.hidden=true
+   frame.referrerPolicy='no-referrer'
+   function finish(value){
+    clearTimeout(timer)
+    window.removeEventListener('message',receive)
+    frame.remove()
+    resolve(value)
+   }
+   function receive(event){
+    if(event.origin===origin&&event.source===frame.contentWindow&&event.data?.challenge===challenge&&event.data.op===op)finish(event.data.code)
+   }
+   const timer=setTimeout(()=>finish(null),5000)
+   window.addEventListener('message',receive)
+   frame.onload=()=>frame.contentWindow?.postMessage({op,challenge},origin)
+   frame.onerror=()=>finish(null)
+   frame.src=origin+'/api'
+   document.body.append(frame)
+  })
+  return /^[a-f0-9]{64}$/.test(code)?{code,mode:'login',verifier}:null
+ }catch{return null}
+}
+
+async function vmanCloud(mode,silentGrant=null){
+  const initial=epoch,binding=mode==='bind',button=$(binding?'cloudBind':'vmanLogin')
   if(button.disabled)return
   const label=button.innerHTML
   if(!binding){authFlash('');lockCloud(true)}
   button.disabled=true;button.textContent='等待确认…'
   try{
-    const grant=await vmanWindow('cloud',mode)
-    if(initial!==token)return
+    const grant=silentGrant||await vmanWindow('cloud',mode)
+    if(initial!==epoch)return
     const r=await api('/api/console/vman','POST',grant)
-    if(mode==='bind'){toast('已绑定 VMan 账号');return}
-    token=r.token
-    localStorage.setItem('vxcloud_session',token)
-    await loadConsoleData()
-    setAuthState('authed')
+    if(mode==='bind'){await loadBinding();toast('已绑定 VMan 账号');return}
+    if(r.activation){
+      activation={mode:'activate',code:r.activation,verifier:grant.verifier}
+      switchAuthMode('choice');return
+    }
+    await enterConsole(r)
   }catch(e){
-    const msg=e.code==='IDENTITY_UNLINKED'?'请先用原账号登录或凭邀请注册，再绑定 VMan 账号。':e.code==='IDENTITY_CONFLICT'?'此 VMan 账号已关联其他开发者。':'登录未完成，请重试。'
+    const msg=e.code==='IDENTITY_UNLINKED'?'请重新使用 VMan 登录，或用原开发者邮箱登录后绑定。':e.code==='IDENTITY_CONFLICT'?'此 VMan 账号已关联其他开发者。':'登录未完成，请重试。'
     const detail=e.message?.includes('弹出')||e.message?.includes('取消')?e.message:msg
     if(binding)toast(detail,'err');else authFlash(detail,'err')
   }finally{
@@ -965,13 +1065,19 @@ async function vmanCloud(mode){
   }
 }
 async function api(path, method = 'GET', body) {
+  const generation = epoch;
   const res = await fetch(path, {
-    method,
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+    method, cache:'no-store', redirect:'error', credentials:'same-origin',
+    keepalive:path==='/api/console/logout',
+    headers: { 'content-type': 'application/json', 'X-VXCloud-Session': session || 'new' },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (generation !== epoch) throw Error('会话已切换。');
   if (!res.ok) {
+    if(session && res.status===401 && ['UNAUTHORIZED','SESSION_CHANGED'].includes(data?.error?.code)){
+      resetConsole(data.error.code==='SESSION_CHANGED'?'登录状态已改变，请刷新页面。':'登录已过期，请重新登录。');
+    }
     const err = new Error(data?.error?.message || data?.error?.code || ('HTTP ' + res.status));
     err.status = res.status;
     err.code = data?.error?.code || '';
@@ -982,26 +1088,108 @@ async function api(path, method = 'GET', body) {
 
 function switchAuthMode(mode, updateHash = true) {
   authFlash('');
-  const isReg = mode === 'register';
+  const isReg = mode === 'register'&&(!hasVman||!!activation);
+  const choosing=mode==='choice'&&!!activation, binding=mode==='bind'&&!!activation;
+  if(!isReg&&!choosing&&!binding)activation=null;
+  $('accountChoice').hidden=!choosing;
+  if(hasVman){
+    $('loginPassword').value='';
+    $('cloudQuick').hidden=binding;
+    $('loginForm').querySelector('h1').textContent=binding?'绑定已有开发者账号':'登录控制台';
+    $('loginForm').querySelector('p').textContent=binding?'先验证原邮箱和密码，再确认绑定 VMan。无需邀请码。':'使用 VMan 登录，首次开通微信云需要邀请码。';
+    $('loginBtn').textContent=binding?'验证开发者账号':'使用邮箱登录';
+    $('loginBtn').classList.toggle('primary',binding);
+    $('registerLink').hidden=!binding;
+    $('registerLink').textContent='返回选择';
+  }
   $('agree').checked=false; $('registerBtn').disabled=true;
-  $('loginForm').classList.toggle('hidden', isReg);
+  $('loginForm').classList.toggle('hidden', isReg||choosing);
   $('registerForm').classList.toggle('hidden', !isReg);
   for(const field of document.querySelectorAll('.vm-field'))field.dispatchEvent(new Event('mask'))
   if(!updateHash)return
-  history.replaceState(null, '', isReg ? '#register' : '#login');
+  history.replaceState(null, '', choosing||binding?'#associate':isReg ? '#register' : '#login');
   setTimeout(() => {
-    const first = isReg ? ($('regInvite').value ? $('regEmail') : $('regInvite')) : $('loginEmail');
+    const first = choosing?$('chooseBind'):isReg ? ($('regInvite').value&&!hasVman ? $('regEmail') : $('regInvite')) : $('loginEmail');
     first?.focus();
   }, 0);
 }
 
+let bindingVersion='', bindingRequest=0
+function closeUnlink(){
+  $('unlinkForm').reset()
+  $('unlinkForm').hidden=true
+  $('bindingError').textContent=''
+}
+function displayBinding(info){
+  closeUnlink()
+  bindingVersion=info.bindingId||''
+  $('accountName').textContent=info.account?'VMan 账号 · '+info.account:'VMan 账号'
+  $('accountNote').textContent=!info.linked?'尚未绑定 · 绑定后可使用 VMan 登录':
+    !info.account?'已绑定 · 请使用已关联的 VMan 账号登录以核对标识':
+    info.canUnlink?'已绑定 · 可使用 VMan 登录':'已绑定 · 这是当前唯一登录方式，暂不能解绑'
+  $('cloudBind').hidden=info.linked
+  $('unlink').hidden=!info.canUnlink
+  $('retryBinding').hidden=!info.linked||!!info.account
+}
+async function loadBinding(){
+  const request=++bindingRequest
+  closeUnlink()
+  $('accountLogo').innerHTML=vmIcon('v')
+  const u=state.user
+  $('developerInfo').textContent=(u.email.endsWith('@vman.invalid')?u.displayName:u.email)+' · '+u.userId
+  $('cloudBind').hidden=$('unlink').hidden=$('retryBinding').hidden=true
+  $('accountName').textContent='VMan 账号'
+  $('accountNote').textContent='正在查询绑定状态…'
+  try{
+    let info=await api('/api/console/vman','POST',{mode:'info'})
+    if(typeof info.linked!=='boolean')throw Error('missing state')
+    if(info.linked&&!info.account){
+      const grant=await vmanSSO()
+      if(request!==bindingRequest)return
+      if(grant)info=await api('/api/console/vman','POST',{...grant,mode:'identify'})
+    }
+    if(request===bindingRequest)displayBinding(info)
+  }catch(e){
+    if(request!==bindingRequest)return
+    $('accountNote').textContent=e.code==='IDENTITY_CONFLICT'?'当前 VMan 身份与已有绑定不一致，请用原账号登录。':'暂时无法确认绑定状态，请重试。'
+    $('retryBinding').hidden=false
+  }
+}
+$('unlink').onclick=()=>{
+  $('unlinkForm').hidden=false
+  $('unlinkPassword').focus()
+}
+$('cancelUnlink').onclick=closeUnlink
+$('unlinkForm').onsubmit=async event=>{
+  event.preventDefault()
+  if(!bindingVersion||$('confirmUnlink').disabled)return
+  const password=$('unlinkPassword').value
+  $('unlinkPassword').value=''
+  $('confirmUnlink').disabled=$('cancelUnlink').disabled=true
+  const request=bindingRequest
+  try{
+    const info=await api('/api/console/vman','POST',{mode:'unlink',password,bindingId:bindingVersion})
+    if(state.tab==='account')await loadBinding()
+    if(info.linked===false)toast('已解除绑定，可重新绑定 VMan 账号')
+  }catch(e){
+    if(request!==bindingRequest)return
+    if(e.code==='BINDING_CHANGED'){await loadBinding();toast('绑定已变更，请核对当前账号。','err');return}
+    $('bindingError').textContent=['INVALID_PASSWORD','INVALID_CREDENTIALS'].includes(e.code)?'开发者密码不正确，请重试。':'未能解除绑定，请刷新后核对状态。'
+  }finally{$('confirmUnlink').disabled=$('cancelUnlink').disabled=false}
+}
+
 function switchTab(tab) {
+  ++bindingRequest
+  closeUnlink()
+  $('tabAccount').classList.toggle('hidden',tab!=='account')
+  document.querySelector('.stats-row').classList.toggle('hidden',tab==='account')
+  if(tab==='account')loadBinding()
   state.tab = tab;
   $('tabEnvs').classList.toggle('hidden', tab !== 'envs');
   $('tabTokens').classList.toggle('hidden', tab !== 'tokens');
   $('tabBtnEnvs').classList.toggle('active', tab === 'envs');
   $('tabBtnTokens').classList.toggle('active', tab === 'tokens');
-  history.replaceState(null, '', tab === 'tokens' ? '#tokens' : '#envs');
+  history.replaceState(null, '', '#'+tab);
 }
 
 function openModal(title, html, { wide = false } = {}) {
@@ -1023,6 +1211,7 @@ window.addEventListener('keydown', e => {
 async function doLogin(ev) {
   if (ev) ev.preventDefault();
   authFlash('');
+  const binding=!!activation;
   const btn = $('loginBtn');
   if(btn.disabled)return;lockCloud(true);
   btn.textContent = '登录中…';
@@ -1031,17 +1220,18 @@ async function doLogin(ev) {
       email: $('loginEmail').value.trim(),
       password: $('loginPassword').value,
     });
-    token = r.token;
-    localStorage.setItem('vxcloud_session', token);
     $('loginPassword').value = '';
-    await loadConsoleData();
-    setAuthState('authed');
-    toast('登录成功');
+    await enterConsole(r);
+    activation=null;
+    if(binding){
+      switchTab('account');
+      toast('验证成功，请核对 VMan 绑定状态。');
+    }else toast('登录成功');
   } catch (e) {
     authFlash(cloudMessage(e), 'err');
   } finally {
     lockCloud(false);
-    btn.textContent = '使用邮箱登录';
+    btn.textContent = binding?'验证开发者账号':'使用邮箱登录';
   }
 }
 
@@ -1051,37 +1241,69 @@ async function doRegister(ev) {
   const btn = $('registerBtn');
   if(!$('agree').checked)return;
   if(btn.disabled)return;lockCloud(true);
-  btn.textContent = '注册中…';
+  btn.textContent = hasVman?'正在开通…':'注册中…';
   try {
-    const r = await api('/api/console/register', 'POST', {
+    const r = hasVman ? await api('/api/console/vman','POST',{
+      ...activation,accepted:$('agree').checked,inviteCode:$('regInvite').value.trim()
+    }) : await api('/api/console/register', 'POST', {
       accepted: $('agree').checked,
       inviteCode: $('regInvite').value.trim(),
       email: $('regEmail').value.trim(),
       displayName: $('regName').value.trim(),
       password: $('regPassword').value,
     });
-    token = r.token;
-    localStorage.setItem('vxcloud_session', token);
-    $('regPassword').value = '';
-    await loadConsoleData();
-    setAuthState('authed');
-    toast('注册成功，欢迎使用微信云');
+    activation=null;$('regInvite').value='';$('regPassword').value = '';
+    await enterConsole(r);
+    toast('欢迎使用微信云');
   } catch (e) {
     authFlash(cloudMessage(e), 'err');
   } finally {
     lockCloud(false);
-    btn.textContent = '注册并进入控制台';
+    btn.textContent = hasVman?'开通并进入控制台':'注册并进入控制台';
   }
 }
 
-function logout(notice = '') {
-  token = '';
-  localStorage.removeItem('vxcloud_session');
-  state.user = null;
+function resetConsole(notice='') {
+  ++bindingRequest;bindingVersion='';closeUnlink();
+  $('developerInfo').textContent=$('accountName').textContent=$('accountNote').textContent='';
+  ++epoch;
+  session='';
+  activation=null;
+  state.user=null;
+  state.projects=[]; state.environments=[]; state.tokens=[];
   closeModal();
+  $('newTokenBox').classList.add('hidden');
+  for (const id of ['userBar','projectsContainer','newTokenValue','newRelayUrl']) $(id).replaceChildren();
+  renderTokens();
+  $('loginForm').reset();
+  $('registerForm').reset();
   setAuthState('guest');
-  switchAuthMode('login', false);
-  if (notice) authFlash(notice, 'err');
+  switchAuthMode('login');
+  if(notice)authFlash(notice,'err');
+}
+
+async function logout() {
+  if(!session){resetConsole();return}
+  ++epoch;
+  setAuthState('checking');
+  try {
+    await Promise.all([api('/api/console/logout','POST',{}),hasVman?vmanSSO('pause'):null]);
+    resetConsole();
+  } catch {
+    if(session){
+      setAuthState(state.user?'authed':'checking');
+      toast('退出未完成，请检查网络后重试。','err');
+    }
+  }
+}
+
+async function enterConsole(result){
+  if(!result.session)throw Error('会话未建立，请重新登录。');
+  session=result.session;
+  ++epoch;
+  await loadConsoleData();
+  switchTab(hasVman&&location.hash==='#account'?'account':location.hash==='#tokens'?'tokens':'envs');
+  setAuthState('authed');
 }
 
 async function loadConsoleData() {
@@ -1108,9 +1330,9 @@ function renderConsole() {
     <span class="avatar">${escapeHtml(initial)}</span>
     <div class="user-meta">
       <span class="user-name">${escapeHtml(u.displayName || u.email)}</span>
-      <span class="user-email">${escapeHtml(u.email)}</span>
+      <span class="user-email">${escapeHtml(u.email?.endsWith('@vman.invalid')?'VMan 账号':u.email)}</span>
     </div>
-    ${hasVman?'<button id="cloudBind" class="vm-bind" onclick="vmanCloud(&quot;bind&quot;)">'+vmIcon('v')+'绑定 VMan</button>':''}
+    ${hasVman?'<button id="accountSettings" class="vm-bind" onclick="switchTab(&quot;account&quot;)">账号设置</button>':''}
     <button class="btn ghost sm" onclick="logout()">退出</button>
   `;
 
@@ -1501,38 +1723,34 @@ async function bootstrap() {
   const params = new URLSearchParams(location.search);
   const invite = params.get('invite') || params.get('code');
 
-  if (!token) {
-    setAuthState('guest');
-    if (invite) {
-      $('regInvite').value = invite;
-      switchAuthMode('register', false);
-    } else if (location.hash === '#register') {
-      switchAuthMode('register', false);
-    } else {
-      switchAuthMode('login', false);
-    }
-    return;
-  }
-
-  $('bootBar').style.display = 'block';
-  $('bootRetry').style.display = 'none';
+  $('bootBar').style.display='block';
+  $('bootRetry').style.display='none';
   setAuthState('checking');
+  if(invite)history.replaceState(null,'',location.pathname+location.hash);
   try {
-    await loadConsoleData();
-    if (location.hash === '#tokens') switchTab('tokens');
-    else switchTab('envs');
-    setAuthState('authed');
-  } catch (e) {
-    if (e.status === 401 || e.status === 403) {
-      logout('登录会话已过期，请重新登录');
-    } else {
-      $('bootBar').style.display = 'none';
-      $('bootErrText').textContent = '加载控制台失败：' + e.message;
-      $('bootRetry').style.display = 'block';
+    const result=await api('/api/console/session','POST',{});
+    if(result.session){await enterConsole(result);return}
+    if(invite)$('regInvite').value=invite;
+    if(hasVman&&(invite||location.hash!=='#login')){
+      const grant=await vmanSSO();
+      if(grant){
+        switchAuthMode('login',false);
+        await vmanCloud('login',grant);
+        if(document.documentElement.dataset.auth==='checking')setAuthState('guest');
+        return;
+      }
     }
+    switchAuthMode(invite||location.hash==='#register'?'register':'login',false);
+    setAuthState('guest');
+  } catch(e) {
+    if(e.status===401){resetConsole('登录已过期，请重新登录。');return}
+    $('bootBar').style.display='none';
+    $('bootErrText').textContent='加载控制台失败，请检查网络后重试。';
+    $('bootRetry').style.display='block';
   }
 }
 
+window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
 bootstrap();
 </script>
 </body>

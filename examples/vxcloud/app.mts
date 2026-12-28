@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  authenticateConsole,
+  authenticateConsole, consoleBrowser,
   createAccessToken,
   createInviteCode,
   listAccessTokens,
@@ -80,6 +80,7 @@ export function createVxCloudApp(config, options = {}) {
 
       // 3. Console static UI & brand assets (logo + favicon)
       if (ctx.method === 'GET' && (ctx.path === '/' || ctx.path === '/console' || ctx.path === '/console/')) {
+        ctx.setHeader?.('cache-control','no-store');
         ctx.header('content-type', 'text/html; charset=utf-8');
         return ctx.text(loadConsoleHtml(ctx.runtime?.moduleRoot), 200);
       }
@@ -105,23 +106,42 @@ export function createVxCloudApp(config, options = {}) {
       }
 
       // 5. Developer Console API
+      const consoleRequest=ctx.path.startsWith('/api/console/');
+      if(consoleRequest)ctx.setHeader?.('cache-control','no-store');
+      const browser=consoleRequest?consoleBrowser(ctx,config):null;
+      const loginConfig=browser?.config||config;
+      const reply=(session,status)=>ctx.json({...(browser?browser.reply(session):session),requestId},status);
+      if(browser&&ctx.method==='POST'&&ctx.path==='/api/console/session'){
+        if(!browser.token)return ctx.json({session:null},200);
+        try{await authenticateConsole(ctx,ctx.runtime.db,config,browser)}
+        catch(e){
+          if(e.code==='UNAUTHORIZED')return ctx.json({session:null},200);
+          throw e;
+        }
+        return ctx.json({session:browser.current},200);
+      }
+      if(browser&&ctx.method==='POST'&&ctx.path==='/api/console/logout'){
+        await browser.logout(ctx.runtime.db);
+        return ctx.json({ok:true},200);
+      }
       if(ctx.method==='POST'&&ctx.path==='/api/console/vman'){
-        const session=await vmanSession(ctx,ctx.runtime.db,config,parseJsonBody(ctx,4096))
-        return ctx.json({...session,requestId},200)
+        const session=await vmanSession(ctx,ctx.runtime.db,loginConfig,parseJsonBody(ctx,4096),browser)
+        return reply(session,200)
       }
       if (ctx.method === 'POST' && ctx.path === '/api/console/register') {
         const body = parseJsonBody(ctx, 16384);
         if (body?.accepted !== true) return ctx.json({error:{code:'CONSENT_REQUIRED'},requestId},400);
-        const session = await registerDeveloper(ctx.runtime.db, body, config);
-        return ctx.json({...session, requestId}, 201);
+        if(process.env.VMAN_CLOUD)return ctx.json({error:{code:'VMAN_REQUIRED'},requestId},403)
+        const session = await registerDeveloper(ctx.runtime.db, body, loginConfig);
+        return reply(session,201);
       }
       if (ctx.method === 'POST' && ctx.path === '/api/console/login') {
         const body = parseJsonBody(ctx, 16384);
-        const session = await loginDeveloper(ctx.runtime.db, body, config);
-        return ctx.json({...session, requestId}, 200);
+        const session = await loginDeveloper(ctx.runtime.db, body, loginConfig);
+        return reply(session,200);
       }
       if (ctx.path.startsWith('/api/console/')) {
-        const user = await authenticateConsole(ctx, ctx.runtime.db, config);
+        const user = await authenticateConsole(ctx, ctx.runtime.db, config, browser);
         const db = ctx.runtime.db;
         if (ctx.method === 'GET' && ctx.path === '/api/console/me') {
           return ctx.json({user, relayURL: config.relayURL, publicBaseURL: config.publicBaseURL}, 200);

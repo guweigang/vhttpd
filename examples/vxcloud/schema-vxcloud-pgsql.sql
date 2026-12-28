@@ -26,6 +26,17 @@ CREATE TABLE IF NOT EXISTS wcp_users (
   created_ms BIGINT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS wcp_vman_links (
+  subject_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wcp_vman_accounts (
+  user_id TEXT PRIMARY KEY,
+  account_label TEXT NOT NULL,
+  binding_id TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS wcp_console_sessions (
   token_hash VARCHAR(64) PRIMARY KEY,
   user_id VARCHAR(64) NOT NULL REFERENCES wcp_users(user_id) ON DELETE CASCADE,
