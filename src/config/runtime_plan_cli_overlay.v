@@ -10,11 +10,8 @@ pub fn runtime_plan_apply_cli_overrides(args []string, cfg VhttpdConfig, plan ru
 		}
 	}
 	return runtime_plan.RuntimePlan{
-		source:        plan.source
-		server:        plan.server
+		...plan
 		listeners:     plan.listeners.clone()
-		control:       plan.control
-		observability: plan.observability
 		resources:     plan.resources.clone()
 		engines:       engines
 		adapters:      adapters_with_cli_overrides(args, plan.adapters)

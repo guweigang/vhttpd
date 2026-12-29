@@ -159,6 +159,16 @@ mut:
 	country string
 }
 
+// Country routing and cache variation share one lookup per request and snapshot.
+pub fn (mut f Facts) source_country(db &CountryDB) string {
+	if !f.checked || f.digest != db.digest {
+		f.digest = db.digest
+		f.checked = true
+		f.country = db.lookup(f.source.addr) or { '' }
+	}
+	return f.country
+}
+
 pub enum Outcome {
 	matched
 	host_suffix
@@ -178,13 +188,9 @@ pub fn (c Conditions) check(host string, mut f Facts) Outcome {
 	}
 	if c.ranges.len > 0 && !f.source.addr.inside(c.ranges) { return .source_cidr }
 	if c.countries.len > 0 {
-		if !f.checked || f.digest != c.db.digest {
-			f.digest = c.db.digest
-			f.checked = true
-			f.country = c.db.lookup(f.source.addr) or { '' }
-		}
-		if f.country == '' { return .country_unknown }
-		if f.country !in c.countries { return .source_country }
+		country := f.source_country(c.db)
+		if country == '' { return .country_unknown }
+		if country !in c.countries { return .source_country }
 	}
 	return .matched
 }

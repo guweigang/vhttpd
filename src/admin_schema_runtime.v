@@ -371,7 +371,7 @@ fn admin_schema_policies() AdminSchemaDomain {
 		label:       'Policies'
 		description: 'Reusable cache, limit, security, response, retry, and concurrency policies.'
 		kinds:       [
-			policy_kind('cache', ['cache_control', 'ttl_ms']),
+			policy_kind('cache', ['cache_control', 'ttl_ms', 'vary']),
 			policy_kind('limits', ['max_body_bytes', 'timeout_ms', 'queue_capacity']),
 			policy_kind('security', ['required_headers', 'allowed_origins']),
 			policy_kind('response', ['headers']),
@@ -539,7 +539,7 @@ fn policy_field_type(name string) string {
 	if name in ['headers', 'required_headers'] {
 		return 'map'
 	}
-	if name == 'allowed_origins' {
+	if name in ['allowed_origins', 'vary'] {
 		return 'string_list'
 	}
 	return 'string'

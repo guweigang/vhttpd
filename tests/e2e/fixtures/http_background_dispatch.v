@@ -11,8 +11,8 @@ struct Context {
 
 struct App {}
 
-fn (a &App) background_http_request(req http.Request) bool {
-	return req.url.starts_with('/slow')
+fn (a &App) background_http_request(req http.Request, fd int) bool {
+	return fd >= 0 && req.url.starts_with('/slow')
 }
 
 @['/slow'; post]

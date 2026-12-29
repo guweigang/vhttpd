@@ -2,11 +2,10 @@ module main
 
 import io
 import net.http
-import upstream.transport
 import veb
 
 // Called after parsing the request head, before veb buffers or parses the body.
-fn (app &App) wants_stream_upload(req http.Request) bool {
+fn (app &App) wants_stream_upload(req http.Request, fd int) bool {
 	$if windows {
 		return false
 	}
@@ -16,16 +15,11 @@ fn (app &App) wants_stream_upload(req http.Request) bool {
 		if length.i64() <= 1048576 && !req.header.contains(.expect) { return false }
 	}
 	view := app.http_dispatch_view()
-	// The pre-body hook has no authenticated socket peer. Defer selection to ingress.
-	if view.pipelines.http.source_enabled { return false }
-	path, query := transport.normalize_request_target(req.url)
-	rule := view.pipelines.match_http_request(HttpPipelineMatchRequest{
-		method:            req.method.str()
-		normalized_target: transport.normalize_path(path)
-		query:             transport.parse_query_map(query)
-		headers:           transport.header_map_from_request(req)
-	}) or { return false }
-	return view.plan.engines[rule.engine_id].kind == 'proxy' && rule.transform_refs.len == 0
+	rule := view.preview_http_route(req, fd) or { return false }
+	if rule.transform_refs.len > 0 { return false }
+	// A terminal denial can be sent before a client waiting for 100 Continue sends any data.
+	return view.plan.engines[rule.engine_id].kind == 'proxy'
+		|| (view.pipelines.http.source_enabled && rule.status >= 400)
 }
 
 // Reject overflow instead of silently saturating a wire length.
@@ -68,6 +62,7 @@ fn prepare_proxy_upload(mut ctx Context, matched ?RuntimeRouteRule, proxy bool) 
 			ctx.res.set_status(.bad_request)
 			return ctx.text('Upload route unavailable')
 		}
+		if rule.status >= 400 && rule.transform_refs.len == 0 { return none }
 		if !proxy || rule.transform_refs.len > 0 {
 			ctx.res.set_status(.bad_request)
 			return ctx.text('Upload route unavailable')

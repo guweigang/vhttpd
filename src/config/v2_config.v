@@ -240,6 +240,7 @@ pub mut:
 
 pub struct V2CachePolicySpec {
 pub mut:
+	vary                   []string
 	cache_control          string   @[toml: 'cache_control']
 	ttl_ms                 int      @[toml: 'ttl_ms']
 	bypass_cookie_patterns []string @[toml: 'bypass_cookie_patterns']

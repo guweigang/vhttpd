@@ -118,7 +118,7 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 			}
 		}
 	}
-	policies := compile_v2_policies(cfg.policies)
+	policies := compile_v2_policies(cfg.policies, geo)
 	mut providers := map[string]runtime_plan.ProviderPlan{}
 	provider_specs := v2_provider_specs_for_compile(cfg, source_path)
 	for id, spec in provider_specs {
@@ -218,6 +218,7 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 	}
 	control_listener := parse_optional_ref(cfg.control.listener, .listener)!
 	plan := runtime_plan.RuntimePlan{
+		cache_geo: geo
 		source:        runtime_plan.PlanSource{
 			schema_version: cfg.version
 			config_path:    source_path
@@ -611,7 +612,7 @@ fn compile_v2_adapter_options(spec V2AdapterSpec) runtime_plan.PlanOptions {
 	}
 }
 
-fn compile_v2_policies(specs V2PolicySpecs) map[string]runtime_plan.PolicyPlan {
+fn compile_v2_policies(specs V2PolicySpecs, geo &netmatch.CountryDB) map[string]runtime_plan.PolicyPlan {
 	mut policies := map[string]runtime_plan.PolicyPlan{}
 	for id, spec in specs.cache {
 		policies['cache/${id}'] = runtime_plan.PolicyPlan{
@@ -621,11 +622,13 @@ fn compile_v2_policies(specs V2PolicySpecs) map[string]runtime_plan.PolicyPlan {
 			options:  runtime_plan.PlanOptions{
 				strings:      nonempty_string_options({
 					'cache_control': spec.cache_control
+					'geoip_digest': if 'source_country' in spec.vary && !isnil(geo) { geo.digest } else { '' }
 				})
 				ints:         nonzero_int_options({
 					'ttl_ms': spec.ttl_ms
 				})
 				string_lists: {
+					'vary':                   spec.vary.clone()
 					'bypass_cookie_patterns': spec.bypass_cookie_patterns.clone()
 					'ignore_cookie_patterns': spec.ignore_cookie_patterns.clone()
 				}

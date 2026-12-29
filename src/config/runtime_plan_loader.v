@@ -774,7 +774,16 @@ fn validate_policy_specs(root map[string]toml.Any) ! {
 		validate_keys(value, 'policies', ['cache', 'limits', 'security', 'response', 'retry',
 			'concurrency'])!
 		validate_named_specs(value, 'cache', ['cache_control', 'ttl_ms', 'bypass_cookie_patterns',
-			'ignore_cookie_patterns'])!
+			'ignore_cookie_patterns', 'vary'])!
+		if policies := value['cache'] {
+			for id, policy in policies.as_map() {
+				items := policy.as_map()['vary'] or { continue }
+				if items !is []toml.Any { return error('invalid cache vary list: ' + id) }
+				for item in items.array() {
+					if item !is string { return error('invalid cache vary field: ' + id) }
+				}
+			}
+		}
 		validate_named_specs(value, 'limits', ['max_body_bytes', 'timeout_ms', 'queue_capacity'])!
 		validate_named_specs(value, 'security', ['required_headers', 'denied_query_patterns',
 			'allowed_origins'])!

@@ -1,6 +1,7 @@
 module main
 
 import cachex
+import crypto.sha256
 import dispatch
 import json2 as json
 import net.http
@@ -52,6 +53,8 @@ pub mut:
 	status                          int
 	location                        string
 	append_request_uri              bool
+	cache_vary_ip                   bool
+	cache_vary_country              bool
 	content_type                    string
 	body                            string
 }
@@ -67,6 +70,7 @@ pub:
 struct HttpRoutingRuntime {
 pub:
 	source_enabled bool
+	cache_geo      &netmatch.CountryDB = unsafe { nil } @[skip]
 	listener_id   string
 	rules         []RuntimeRouteRule
 	document_root string
@@ -74,9 +78,10 @@ pub:
 	worker_root   string
 }
 
-fn HttpRoutingRuntime.new(source_enabled bool, listener_id string, rules []RuntimeRouteRule, assets_root string, worker_root string, primary_env map[string]string, additional_workers map[string]&worker.WorkerState) HttpRoutingRuntime {
+fn HttpRoutingRuntime.new(source_enabled bool, cache_geo &netmatch.CountryDB, listener_id string, rules []RuntimeRouteRule, assets_root string, worker_root string, primary_env map[string]string, additional_workers map[string]&worker.WorkerState) HttpRoutingRuntime {
 	return HttpRoutingRuntime{
 		source_enabled: source_enabled
+		cache_geo:      cache_geo
 		listener_id:    listener_id
 		rules:          rules
 		document_root:  http_routing_document_root(assets_root, primary_env, additional_workers)
@@ -172,21 +177,40 @@ fn (rt HttpRoutingRuntime) static_root(rule RuntimeRouteRule) string {
 	return rt.worker_root
 }
 
-fn (rt HttpRoutingRuntime) response_cache_get(mut cache cachex.Runtime, rule RuntimeRouteRule, method string, target string) ?EdgeCachedHttpResponse {
-	if rt.source_enabled || rule.response_cache_ttl_ms <= 0 || !cache.enabled {
-		return none
+// Capture the partition once, before dispatch. Forwarded requests can inherit
+// source facts even when the destination has no source rules of its own.
+fn (rt HttpRoutingRuntime) response_cache_key(rule RuntimeRouteRule, method string, target string, original string, scheme string, host string, facts ?&netmatch.Facts) string {
+	base := route_response_cache_key(method, target)
+	// Use the final route for every cacheable request, including plain HTTP routes.
+	// Empty dimensions cannot collide with a requested but unresolved value.
+	mut ip := ''
+	mut country := ''
+	if rule.cache_vary_ip || rule.cache_vary_country {
+		mut resolved := facts or { return '' }
+		if rule.cache_vary_ip {
+			ip = resolved.source.ip
+			if ip == '' { return '' }
+		}
+		if rule.cache_vary_country {
+			if isnil(rt.cache_geo) { return '' }
+			country = resolved.source_country(rt.cache_geo)
+			if country == '' { return '' }
+		}
 	}
-	key := route_response_cache_key(method, target)
+	partition := json.encode([rt.listener_id, rule.pipeline_id, rule.egress_ref, scheme, host,
+		original, base, ip, country])
+	return 'gateway-v2:' + sha256.hexhash(partition)
+}
+
+fn (rt HttpRoutingRuntime) response_cache_get(mut cache cachex.Runtime, key string) ?EdgeCachedHttpResponse {
+	if key == '' || !cache.enabled { return none }
 	raw := cache.get_value('edge.response', key) or { return none }
 	return json.decode[EdgeCachedHttpResponse](raw) or { none }
 }
 
-fn (rt HttpRoutingRuntime) response_cache_set(mut cache cachex.Runtime, rule RuntimeRouteRule, method string, target string, cached EdgeCachedHttpResponse) {
-	if rt.source_enabled || rule.response_cache_ttl_ms <= 0 || !cache.enabled {
-		return
-	}
-	key := route_response_cache_key(method, target)
-	cache.set_value('edge.response', key, json.encode(cached,
+fn (rt HttpRoutingRuntime) response_cache_set(mut cache cachex.Runtime, rule RuntimeRouteRule, key string, cached EdgeCachedHttpResponse) bool {
+	if key == '' || rule.response_cache_ttl_ms <= 0 || !cache.enabled { return false }
+	return cache.set_value('edge.response', key, json.encode(cached,
 		escape_unicode: true
 		time_as_unix:   true
 	), i64(rule.response_cache_ttl_ms))
@@ -196,13 +220,12 @@ fn match_path(pattern string, path string) bool {
 	if pattern == '*' {
 		return true
 	}
+	// Borrow only for the comparison. The wildcard guarantees the slice bounds.
 	if pattern.starts_with('*') {
-		suffix := pattern.all_after('*')
-		return path.ends_with(suffix)
+		return path.ends_with(pattern.substr_unsafe(1, pattern.len))
 	}
 	if pattern.ends_with('*') {
-		prefix := pattern.all_before_last('*')
-		return path.starts_with(prefix)
+		return path.starts_with(pattern.substr_unsafe(0, pattern.len - 1))
 	}
 	return path == pattern
 }

@@ -32,6 +32,8 @@ struct HttpPipelineDispatchPlan {
 	target      string
 	executor    string
 	pipeline_id string
+mut:
+	cache_key string
 }
 
 struct HttpResponseCacheHit {
@@ -51,7 +53,7 @@ struct RelayPipelineRuntime {
 
 fn PipelineRuntime.new(plan runtime_plan.RuntimePlan, listener_id string, routes []RuntimeRouteRule, assets_root string, worker_root string, primary_env map[string]string, additional_workers map[string]&worker.WorkerState) PipelineRuntime {
 	return PipelineRuntime{
-		http:  HttpRoutingRuntime.new(plan.listeners[listener_id].source_enabled, listener_id, routes, assets_root, worker_root, primary_env,
+		http:  HttpRoutingRuntime.new(plan.listeners[listener_id].source_enabled, plan.cache_geo, listener_id, routes, assets_root, worker_root, primary_env,
 			additional_workers)
 		relay: RelayPipelineRuntime.new(plan)
 	}
@@ -183,7 +185,7 @@ fn (rt PipelineRuntime) http_response_cache_hit(mut cache cachex.Runtime, plan H
 	if route_response_cache_request_bypass_reason(rule, method, req) != '' {
 		return none
 	}
-	cached := rt.http.response_cache_get(mut cache, rule, method, plan.target) or { return none }
+	cached := rt.http.response_cache_get(mut cache, plan.cache_key) or { return none }
 	return HttpResponseCacheHit{
 		rule:   rule
 		cached: cached
@@ -206,6 +208,9 @@ fn (rt PipelineRuntime) http_response_cache_store(mut cache cachex.Runtime, plan
 			reason: request_bypass_reason
 		}
 	}
+	if plan.cache_key == '' {
+		return HttpResponseCacheStoreResult{ result: 'bypass', reason: 'vary_unresolved' }
+	}
 	store_bypass_reason := route_response_cache_store_bypass_reason_for_outcome(outcome)
 	if store_bypass_reason != '' {
 		return HttpResponseCacheStoreResult{
@@ -215,12 +220,13 @@ fn (rt PipelineRuntime) http_response_cache_store(mut cache cachex.Runtime, plan
 	}
 	ctype := outcome.headers['content-type'] or { 'text/plain; charset=utf-8' }
 	cache_control := outcome.headers['cache-control'] or { rule.cache_control }
-	rt.http.response_cache_set(mut cache, rule, method, plan.target, EdgeCachedHttpResponse{
+	stored := rt.http.response_cache_set(mut cache, rule, plan.cache_key, EdgeCachedHttpResponse{
 		status:        outcome.status
 		content_type:  ctype
 		cache_control: cache_control
 		body:          outcome.body
 	})
+	if !stored { return HttpResponseCacheStoreResult{ result: 'bypass', reason: 'cache_write_failed' } }
 	return HttpResponseCacheStoreResult{
 		result: 'store'
 	}

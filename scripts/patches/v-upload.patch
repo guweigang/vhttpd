@@ -12,7 +12,7 @@
  }
  
  // ServerConfig bundles the parameters needed to start a fasthttp server.
-+pub type StreamCheck = fn (voidptr, []u8) bool
++pub type StreamCheck = fn (voidptr, []u8, int) bool
 +
  pub struct ServerConfig {
  pub:
@@ -60,7 +60,7 @@
  	}
  	full_data := c.get_full_request_data()
 -	frame_total := frame_request_length_lim_idx(full_data, server.max_request_buffer_size, server.max_request_body_size)
-+	streamed := server.stream_upload(full_data)
++	streamed := server.stream_upload(full_data, c.fd)
 +	frame_total := if streamed { full_data.len } else {
 +		frame_request_length_lim_idx(full_data, server.max_request_buffer_size, server.max_request_body_size)
 +	}
@@ -83,7 +83,7 @@
 +		}
 +		if previous_total < server.max_request_buffer_size
 +			&& c.total_read_len() >= server.max_request_buffer_size
-+			&& server.stream_upload(c.get_full_request_data()) {
++			&& server.stream_upload(c.get_full_request_data(), c.fd) {
 +			break
  		}
  	}
@@ -112,7 +112,7 @@
  	for pos < cs.read_buf.len {
 -		total := frame_request_length_lim_idx(buf_view(cs.read_buf, pos, cs.read_buf.len - pos), max_header, max_body)
 +		pending := buf_view(cs.read_buf, pos, cs.read_buf.len - pos)
-+		streamed := w.server.stream_upload(pending)
++		streamed := w.server.stream_upload(pending, fd)
 +		total := if streamed { pending.len } else { frame_request_length_lim_idx(pending, max_header, max_body) }
  		if total == -1 {
  			break // incomplete — wait for more bytes
@@ -225,13 +225,13 @@
  	return -1
  }
 +
-+fn (s &Server) stream_upload(buf []u8) bool {
++fn (s &Server) stream_upload(buf []u8, fd int) bool {
 +	if s.stream_check == unsafe { nil } || buf.len < 4 || buf[0] != `P` {
 +		return false
 +	}
 +	head := scan_request_head(buf, s.max_request_buffer_size)
 +	return head.head_len > 0 && (head.chunked || head.content_length > 0)
-+		&& s.stream_check(s.user_data, buf[..head.head_len])
++		&& s.stream_check(s.user_data, buf[..head.head_len], fd)
 +}
 --- a/veb/veb_fasthttp.v
 +++ b/veb/veb_fasthttp.v
@@ -284,15 +284,15 @@
  }
 +
 +interface StreamUploadApp {
-+	wants_stream_upload(req http.Request) bool
++	wants_stream_upload(req http.Request, fd int) bool
 +}
 +
-+fn check_upload[A](ptr voidptr, head []u8) bool {
++fn check_upload[A](ptr voidptr, head []u8, fd int) bool {
 +	$if A is StreamUploadApp {
 +		params := unsafe { &RequestParams(ptr) }
 +		app := unsafe { &A(params.global_app) }
 +		req := http.parse_request_head_str(head.bytestr()) or { return false }
-+		return app.wants_stream_upload(req)
++		return app.wants_stream_upload(req, fd)
 +	}
 +	return false
 +}
@@ -340,7 +340,7 @@
 +	mut req := http.parse_request_head_with_timeout(mut reader, mut conn, params.read_header_timeout)!
 +	$if A is StreamUploadApp {
 +		app := unsafe { &A(params.global_app) }
-+		if app.wants_stream_upload(req) {
++		if app.wants_stream_upload(req, conn.handle) {
 +			req.stream_body = true
 +			return req
 +		}

@@ -7,12 +7,30 @@ import runtime_plan
 fn compile_gateway_sources(cfg V2Config, source_path string) !(&netmatch.CountryDB, map[string]bool) {
 	mut geo := &netmatch.CountryDB(unsafe { nil })
 	mut source_listeners := map[string]bool{}
+	for id, spec in cfg.policies.cache {
+		mut seen := []string{}
+		for dim in spec.vary {
+			if dim !in ['source_ip', 'source_country'] || dim in seen {
+				return error('invalid or duplicate cache vary field: ' + id + '/' + dim)
+			}
+			seen << dim
+		}
+	}
 	for p in cfg.pipelines {
-		if p.match.source_countries.len > 0 || p.match.source_cidrs.len > 0 {
+		// The route builder uses the last cache policy attached to the pipeline.
+		mut vary := []string{}
+		for raw in p.policies {
+			policy := runtime_plan.parse_ref(raw)!
+			if policy.domain == .policy && policy.id.starts_with('cache/') {
+				vary = cfg.policies.cache[policy.id.all_after('cache/')].vary.clone()
+			}
+		}
+		needs_country := p.match.source_countries.len > 0 || 'source_country' in vary
+		if vary.len > 0 || needs_country || p.match.source_cidrs.len > 0 {
 			ref := runtime_plan.parse_ref(p.ingress)!
 			source_listeners[ref.id] = true
 		}
-		if p.match.source_countries.len > 0 && isnil(geo) {
+		if needs_country && isnil(geo) {
 			opts := cfg.network.geoip
 			geo = netmatch.load_country(resolve_config_path(resolve_config_base_dir(source_path), opts.database), opts.sha256)!
 		}

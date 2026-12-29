@@ -4,6 +4,7 @@ import dispatch
 import executor
 import log
 import net
+import net.http
 import netmatch
 import time
 import upstream.transport
@@ -134,7 +135,7 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 		start_ms:          start_ms
 	})
 	phases.next('pipeline_plan')
-	dispatch_plan := view.pipelines.http_dispatch_plan(matched_rule, path)
+	mut dispatch_plan := view.pipelines.http_dispatch_plan(matched_rule, path)
 	phases.finish()
 	ctx.observed_pipeline = dispatch_plan.pipeline_id
 	if ctx.observed_timing != none {
@@ -183,6 +184,14 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 		if ctx.req.header.contains(.upgrade) {
 			return proxy_upgrade(mut app, mut ctx, selected, view.pipelines.http_logic_dispatch_request(method,
 				path, dispatch_plan, ctx.req, remote_addr, trace_id, req_id))
+		}
+	}
+	if app.transport.cache.enabled && method in ['GET', 'HEAD'] {
+		if rule := matched_rule {
+			if rule.response_cache_ttl_ms > 0 {
+				dispatch_plan.cache_key = view.pipelines.http.response_cache_key(rule, method,
+					dispatch_plan.target, path, view.scheme, headers['host'], ctx.source_facts)
+			}
 		}
 	}
 	if cached_hit := view.pipelines.http_response_cache_hit(mut app.transport.cache, dispatch_plan,
@@ -247,15 +256,16 @@ fn apply_data_plane_scheme(mut ctx Context, scheme string) {
 // Never call ctx.ip() here. The framework can already have applied its own proxy policy.
 fn socket_peer(ctx &Context) string {
 	if fd := https_socket_handle[veb.Context](&ctx.Context) {
-		addr := net.peer_addr_from_socket_handle(fd) or { return '' }
-		return addr.str().all_before_last(':').trim('[]')
+		return socket_peer_fd(fd)
 	}
 	if !isnil(ctx.conn) { return ctx.conn.peer_ip() or { '' } }
-	if ctx.client_fd >= 0 {
-		addr := net.peer_addr_from_socket_handle(ctx.client_fd) or { return '' }
-		return addr.str().all_before_last(':').trim('[]')
-	}
-	return ''
+	return socket_peer_fd(ctx.client_fd)
+}
+
+fn socket_peer_fd(fd int) string {
+	if fd < 0 { return '' }
+	addr := net.peer_addr_from_socket_handle(fd) or { return '' }
+	return addr.str().all_before_last(':').trim('[]')
 }
 
 fn source_identity_header(key string) bool {
@@ -281,4 +291,33 @@ fn (view HttpDispatchView) prepare_source(mut ctx Context) {
 		if source_identity_header(key) { ctx.req.header.delete_custom(key) }
 	}
 	if facts.source.ip != '' { ctx.req.header.set(.x_forwarded_for, facts.source.ip) }
+}
+
+// Both pre-body streaming and background dispatch run before a Context exists.
+// Borrow the descriptor synchronously. Never retain it or mutate the wire headers.
+// Ingress rechecks the actual request against the active routing snapshot.
+fn (view HttpDispatchView) preview_http_route(req http.Request, fd int) ?RuntimeRouteRule {
+	path, query := transport.normalize_request_target(req.url)
+	mut headers := transport.header_map_from_request(req)
+	mut facts := ?&netmatch.Facts(none)
+	if view.pipelines.http.source_enabled {
+		listener := view.plan.listeners[view.pipelines.http.listener_id]
+		source := listener.trust.resolve(socket_peer_fd(fd), req.header.values(.x_forwarded_for))
+		facts = &netmatch.Facts{ source: source }
+		for key in headers.keys() {
+			if source_identity_header(key) { headers.delete(key) }
+		}
+		if source.ip != '' { headers['x-forwarded-for'] = source.ip }
+		scheme := if view.scheme == 'https' { 'https' } else { 'http' }
+		headers['x-forwarded-proto'] = scheme
+		headers['x-scheme'] = scheme
+	}
+	return view.pipelines.match_http_request(HttpPipelineMatchRequest{
+		facts: facts
+		method: req.method.str()
+		normalized_target: transport.normalize_path(path)
+		query: transport.parse_query_map(query)
+		headers: headers
+		body: req.data
+	})
 }

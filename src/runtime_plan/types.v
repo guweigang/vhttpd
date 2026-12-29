@@ -15,6 +15,7 @@ pub:
 
 pub struct RuntimePlan {
 pub:
+	cache_geo &netmatch.CountryDB = unsafe { nil } @[skip]
 	version       int = 2
 	source        PlanSource
 	server        ServerPlan

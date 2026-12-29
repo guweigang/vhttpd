@@ -7,6 +7,14 @@ import net
 // Keep Unicode uppercasing for non-ASCII values, as in the original matchers.
 pub fn matches_any(patterns []string, value string) bool {
 	if patterns.len == 0 { return true }
+	// A single unpadded ASCII literal needs neither trimming nor Unicode folding.
+	if patterns.len == 1 {
+		p := patterns[0]
+		if p.len > 0 && p[0].is_alnum() && p[p.len - 1].is_alnum()
+			&& p.is_pure_ascii() && value.is_pure_ascii() {
+			return equal_ascii(p, value)
+		}
+	}
 	ascii := value.is_pure_ascii()
 	mut upper := ''
 	for pattern in patterns {

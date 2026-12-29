@@ -174,6 +174,9 @@ fn runtime_route_from_pipeline(plan runtime_plan.RuntimePlan, pipeline runtime_p
 			'cache' {
 				route.cache_control = policy.options.strings['cache_control']
 				route.response_cache_ttl_ms = policy.options.ints['ttl_ms']
+				vary := policy.options.string_lists['vary']
+				route.cache_vary_ip = 'source_ip' in vary
+				route.cache_vary_country = 'source_country' in vary
 				route.cache_bypass_cookie_patterns =
 					policy.options.string_lists['bypass_cookie_patterns'].clone()
 				route.cache_ignore_cookie_patterns =

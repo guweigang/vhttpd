@@ -539,7 +539,7 @@ index 1fb4804..801d9d0 100644
  
  // run_new - start a new veb server using the parallel fasthttp backend.
 +interface BackgroundHttpApp {
-+	background_http_request(req http.Request) bool
++	background_http_request(req http.Request, fd int) bool
 +}
 +
 +fn background_request[A](req fasthttp.HttpRequest) bool {
@@ -557,7 +557,7 @@ index 1fb4804..801d9d0 100644
 +		if transfer_encoding_is_chunked(parsed.header) {
 +			parsed.data = decode_chunked_body(parsed.data) or { return false }
 +		}
-+		return app.background_http_request(parsed)
++		return app.background_http_request(parsed, req.client_conn_fd)
 +	}
 +	return false
 +}
