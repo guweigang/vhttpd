@@ -108,6 +108,11 @@ async function main(){
      const a=[...document.querySelectorAll('.vm-legal a, #agreement a')].find(a=>a.href===url&&a.offsetWidth)
      if(!a||!a.offsetWidth||a.target!=='_blank'||!a.relList.contains('noopener'))bad.push(url)
    }
+   for(const [url,label] of [['https://www.bullsoft.org/','布尔软件'],['https://beian.miit.gov.cn/','京ICP备14008251号-7']]){
+     const links=[...document.querySelectorAll('.vm-imprint a')].filter(a=>a.href===url&&a.textContent===label)
+     const a=links[0],r=a?.getBoundingClientRect()
+     if(links.length!==1||!r.width||r.left<0||r.right>innerWidth+.5||a.target!=='_blank'||!a.relList.contains('noopener')||!a.relList.contains('noreferrer'))bad.push(label)
+   }
    if(!!$('agree').offsetWidth!==('${name}'==='signup'||'${page}'==='auth'))bad.push('visibility')
  }
  const rect=x=>x.getBoundingClientRect()
