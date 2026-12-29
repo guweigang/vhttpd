@@ -4,6 +4,7 @@ import dispatch
 import executor
 import log
 import net
+import netmatch
 import time
 import upstream.transport
 import veb
@@ -58,7 +59,8 @@ fn HttpIngressRuntime.route(mut app App, mut ctx Context, method string, path st
 	}
 	defer { if observe { app.complete_http_observation(ctx, started, observation_id) } }
 	view := app.http_dispatch_view()
-	if rejected := app.managed_guard(mut ctx, view) {return rejected}
+	view.prepare_source(mut ctx)
+	if rejected := app.managed_guard(mut ctx, view) { return rejected }
 	if !observe {
 		return HttpIngressRuntime.handle_on_view(mut app, mut ctx, method, req.target, '', view)
 	}
@@ -88,6 +90,7 @@ fn HttpIngressRuntime.handle(mut app App, mut ctx Context, method string, path s
 
 fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string, path string, body_on_head string, view HttpDispatchView) veb.Result {
 	start_ms := time.now().unix_milli()
+	view.prepare_source(mut ctx)
 	if is_websocket_upgrade(ctx.req) && !view.matches_proxy(ctx, method, path) {
 		return proxy_worker_websocket(mut app, mut ctx, method, path)
 	}
@@ -95,7 +98,7 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 	phases.next('request_prepare')
 	defer { phases.finish() }
 	apply_data_plane_scheme(mut ctx, view.scheme)
-	remote_addr := http_client_address(&ctx)
+	remote_addr := if resolved := ctx.source_facts { resolved.source.ip } else { http_client_address(&ctx) }
 	req_id := if ctx.forward_depth > 0 { ctx.observed_request_id } else { resolve_request_id(ctx, path) }
 	trace_id := if ctx.forward_depth > 0 { ctx.observed_trace_id } else { resolve_trace_id(ctx, path) }
 	ctx.observed_request_id = req_id
@@ -119,6 +122,7 @@ fn HttpIngressRuntime.handle_on_view(mut app App, mut ctx Context, method string
 	// 1. Match the compiled RuntimePlan pipeline for this HTTP exchange.
 	phases.next('route_match')
 	matched_rule := view.pipelines.match_http_request(HttpPipelineMatchRequest{
+		facts:             ctx.source_facts
 		method:            method
 		normalized_target: normalized_target
 		query:             query
@@ -238,4 +242,43 @@ fn apply_data_plane_scheme(mut ctx Context, scheme string) {
 	normalized := if scheme.trim_space() == 'https' { 'https' } else { 'http' }
 	ctx.req.header.set(.x_forwarded_proto, normalized)
 	ctx.req.header.set_custom('X-Scheme', normalized) or {}
+}
+
+// Never call ctx.ip() here. The framework can already have applied its own proxy policy.
+fn socket_peer(ctx &Context) string {
+	if fd := https_socket_handle[veb.Context](&ctx.Context) {
+		addr := net.peer_addr_from_socket_handle(fd) or { return '' }
+		return addr.str().all_before_last(':').trim('[]')
+	}
+	if !isnil(ctx.conn) { return ctx.conn.peer_ip() or { '' } }
+	if ctx.client_fd >= 0 {
+		addr := net.peer_addr_from_socket_handle(ctx.client_fd) or { return '' }
+		return addr.str().all_before_last(':').trim('[]')
+	}
+	return ''
+}
+
+fn source_identity_header(key string) bool {
+	return key.to_lower() in ['forwarded', 'x-real-ip', 'x-forwarded-for', 'cf-connecting-ip',
+		'true-client-ip']
+}
+
+fn (view HttpDispatchView) resolve_source(ctx &Context) ?&netmatch.Facts {
+	if ctx.source_facts != none || !view.pipelines.http.source_enabled { return ctx.source_facts }
+	peer := socket_peer(ctx)
+	if ctx.forward_depth > 0 {
+		return &netmatch.Facts{ source: netmatch.Trust{}.resolve(peer, []) }
+	}
+	listener := view.plan.listeners[view.pipelines.http.listener_id]
+	return &netmatch.Facts{ source: listener.trust.resolve(peer, ctx.req.header.values(.x_forwarded_for)) }
+}
+
+fn (view HttpDispatchView) prepare_source(mut ctx Context) {
+	if !view.pipelines.http.source_enabled || ctx.source_facts != none { return }
+	facts := view.resolve_source(&ctx) or { return }
+	ctx.source_facts = facts
+	for key in ctx.req.header.unique_keys() {
+		if source_identity_header(key) { ctx.req.header.delete_custom(key) }
+	}
+	if facts.source.ip != '' { ctx.req.header.set(.x_forwarded_for, facts.source.ip) }
 }

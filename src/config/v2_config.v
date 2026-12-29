@@ -2,6 +2,7 @@ module config
 
 pub struct V2Config {
 pub mut:
+	network V2NetworkSpec
 	version       int = 2
 	include       []string
 	server        V2ServerSpec
@@ -27,8 +28,28 @@ pub mut:
 	shutdown_timeout_ms int    @[toml: 'shutdown_timeout_ms']
 }
 
+pub struct V2NetworkSpec {
+pub mut:
+	geoip V2GeoSpec
+}
+
+pub struct V2GeoSpec {
+pub mut:
+	database string
+	sha256 string
+}
+
+pub struct V2ClientAddress {
+pub mut:
+	mode string
+	trusted_proxies []string
+	max_hops int = 8
+	max_header_bytes int = 1024
+}
+
 pub struct V2ListenerSpec {
 pub mut:
+	client_address V2ClientAddress
 	protocol  string
 	transport string
 	host      string
@@ -300,6 +321,9 @@ pub mut:
 
 pub struct V2MatchSpec {
 pub mut:
+	host_suffixes []string
+	source_cidrs []string
+	source_countries []string
 	methods      []string
 	hosts        []string
 	paths        []string

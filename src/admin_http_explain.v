@@ -1,6 +1,7 @@
 module main
 
 import dispatch
+import netmatch
 import json2 as json
 import upstream.transport
 import veb
@@ -70,14 +71,28 @@ fn explain_http(input ExplainRequest) !ExplainResult {
 	mut steps := []ExplainStep{}
 	mut listener := input.listener
 	mut scheme := ''
+	mut facts := netmatch.Facts{}
 	for depth in 0 .. 9 {
 		view := owner.http_dispatch_view()
+		if depth == 0 {
+			listener_plan := view.plan.listeners[listener]
+			facts = netmatch.Facts{ source: listener_plan.trust.resolve(input.client_ip, [headers['x-forwarded-for']]) }
+			if listener_plan.source_enabled {
+				for key in headers.keys() {
+					if source_identity_header(key) { headers.delete(key) }
+				}
+				if facts.source.ip != '' { headers['x-forwarded-for'] = facts.source.ip }
+			}
+		}
 		if depth == 0 { scheme = if view.scheme == 'https' { 'https' } else { 'http' } }
 		headers['x-forwarded-proto'] = scheme
 		headers['x-scheme'] = scheme
 		mut next := ''
 		for rule in view.pipelines.http.rules {
-			result := rule.http_match_result(input.method, normalized, query, headers)
+			mut result := rule.http_conditions(input.method, normalized, query, headers, input.host)
+			if result == .matched && !isnil(rule.network) {
+				result = dispatch.network_result(rule.network, input.host, mut facts)
+			}
 			if result != .matched {
 				steps << ExplainStep{ listener: listener, pipeline: rule.pipeline_id, result: result.str() }
 				continue
@@ -127,7 +142,7 @@ fn explain_http(input ExplainRequest) !ExplainResult {
 				if replace_forwarded_header(key) { headers.delete(key) }
 			}
 			headers['x-forwarded-host'] = input.host
-			if input.client_ip != '' { headers['x-forwarded-for'] = input.client_ip }
+			if facts.source.ip != '' { headers['x-forwarded-for'] = facts.source.ip }
 		}
 		owner = owner.lifecycle.forward_targets[next] or {
 			return ExplainResult{ outcome: 'unavailable', steps: steps }

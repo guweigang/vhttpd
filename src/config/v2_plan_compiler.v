@@ -1,5 +1,6 @@
 module config
 
+import netmatch
 import os
 import runtime_plan
 import toml
@@ -12,6 +13,7 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 	if cfg.version != 2 {
 		return error('runtime_plan_unsupported_version:${cfg.version}')
 	}
+	geo, source_listeners := compile_gateway_sources(cfg, source_path)!
 	mut listeners := map[string]runtime_plan.ListenerPlan{}
 	mut internal_count := 0
 	for id, spec in cfg.listeners {
@@ -41,7 +43,13 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 			}
 			if engine.kind != 'vjsx' { return error('managed_tls_engine_requires_vjsx:${id}') }
 		}
+		client := spec.client_address
+		if client != V2ClientAddress{} && (spec.protocol != 'http' || spec.transport == 'internal') {
+			return error('invalid client_address listener: ' + id)
+		}
 		listeners[id] = runtime_plan.ListenerPlan{
+			trust: netmatch.trust(client.mode, client.trusted_proxies, client.max_hops, client.max_header_bytes)!
+			source_enabled: source_listeners[id] || client.mode == 'xff'
 			id:        id
 			protocol:  spec.protocol
 			transport: spec.transport
@@ -151,11 +159,18 @@ fn compile_v2_runtime_plan_with_diagnostics(cfg V2Config, source_path string, co
 			return error('runtime_plan_duplicate_pipeline:${spec.id}')
 		}
 		pipeline_ids[spec.id] = true
+		ingress := runtime_plan.parse_ref(spec.ingress)!
+		m := spec.match
+		conditions := compile_gateway_conditions(cfg, spec, ingress, geo)!
 		pipelines << runtime_plan.PipelinePlan{
 			id:         spec.id
 			group:      spec.group
-			ingress:    runtime_plan.parse_ref(spec.ingress)!
+			ingress:    ingress
 			match:      runtime_plan.MatchPlan{
+				network:          conditions
+				host_suffixes:    m.host_suffixes.clone()
+				source_cidrs:     m.source_cidrs.clone()
+				source_countries: m.source_countries.clone()
 				methods:      spec.match.methods.clone()
 				hosts:        spec.match.hosts.clone()
 				paths:        spec.match.paths.clone()

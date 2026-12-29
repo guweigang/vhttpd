@@ -12,6 +12,7 @@ import worker
 
 pub struct RuntimeRouteRule {
 pub mut:
+	network                         &netmatch.Conditions = unsafe { nil } @[skip]
 	pipeline_id                     string
 	pipeline_group                  string
 	ingress_id                      string
@@ -65,6 +66,7 @@ pub:
 
 struct HttpRoutingRuntime {
 pub:
+	source_enabled bool
 	listener_id   string
 	rules         []RuntimeRouteRule
 	document_root string
@@ -72,13 +74,14 @@ pub:
 	worker_root   string
 }
 
-fn HttpRoutingRuntime.new(listener_id string, rules []RuntimeRouteRule, assets_root string, worker_root string, primary_env map[string]string, additional_workers map[string]&worker.WorkerState) HttpRoutingRuntime {
+fn HttpRoutingRuntime.new(source_enabled bool, listener_id string, rules []RuntimeRouteRule, assets_root string, worker_root string, primary_env map[string]string, additional_workers map[string]&worker.WorkerState) HttpRoutingRuntime {
 	return HttpRoutingRuntime{
-		listener_id:   listener_id
-		rules:         rules
-		document_root: http_routing_document_root(assets_root, primary_env, additional_workers)
-		assets_root:   assets_root
-		worker_root:   worker_root
+		source_enabled: source_enabled
+		listener_id:    listener_id
+		rules:          rules
+		document_root:  http_routing_document_root(assets_root, primary_env, additional_workers)
+		assets_root:    assets_root
+		worker_root:    worker_root
 	}
 }
 
@@ -116,12 +119,44 @@ fn (rt HttpRoutingRuntime) match_http_request(method string, path string, query 
 }
 
 fn (rt HttpRoutingRuntime) match_compiled_http_exchange(exchange dispatch.Exchange) ?RuntimeRouteRule {
+	if rt.source_enabled { return rt.match_with_source(exchange, none) }
 	request := dispatch.request_payload(exchange) or { return none }
-	for rule in rt.rules {
-		if rule.matches_compiled_http_request(request.method, request.path, request.query,
-			exchange.headers)
-		{
-			return rule
+	mut host := ''
+	mut read_host := false
+	for i in 0 .. rt.rules.len {
+		rule := &rt.rules[i]
+		if !read_host && (rule.match_host.len > 0 || !isnil(rule.network)) {
+			host = exchange.headers['host'] or { '' }
+			read_host = true
+		}
+		if rule.http_conditions(request.method, request.path, request.query, exchange.headers, host) != .matched {
+			continue
+		}
+		if !isnil(rule.network) {
+			mut facts := netmatch.Facts{ source: netmatch.Trust{}.resolve(request.remote_addr, []) }
+			if dispatch.network_result(rule.network, host, mut facts) != .matched {
+				continue
+			}
+		}
+		return *rule
+	}
+	return none
+}
+
+fn (rt HttpRoutingRuntime) match_with_source(exchange dispatch.Exchange, facts ?&netmatch.Facts) ?RuntimeRouteRule {
+	request := dispatch.request_payload(exchange) or { return none }
+	mut resolved := facts or { &netmatch.Facts{ source: netmatch.Trust{}.resolve(request.remote_addr, []) } }
+	mut host := ''
+	mut read_host := false
+	for i in 0 .. rt.rules.len {
+		rule := &rt.rules[i]
+		if !read_host && (rule.match_host.len > 0 || !isnil(rule.network)) {
+			host = exchange.headers['host'] or { '' }
+			read_host = true
+		}
+		if rule.http_conditions(request.method, request.path, request.query, exchange.headers, host) == .matched
+			&& (isnil(rule.network) || dispatch.network_result(rule.network, host, mut resolved) == .matched) {
+			return *rule
 		}
 	}
 	return none
@@ -138,7 +173,7 @@ fn (rt HttpRoutingRuntime) static_root(rule RuntimeRouteRule) string {
 }
 
 fn (rt HttpRoutingRuntime) response_cache_get(mut cache cachex.Runtime, rule RuntimeRouteRule, method string, target string) ?EdgeCachedHttpResponse {
-	if rule.response_cache_ttl_ms <= 0 || !cache.enabled {
+	if rt.source_enabled || rule.response_cache_ttl_ms <= 0 || !cache.enabled {
 		return none
 	}
 	key := route_response_cache_key(method, target)
@@ -147,7 +182,7 @@ fn (rt HttpRoutingRuntime) response_cache_get(mut cache cachex.Runtime, rule Run
 }
 
 fn (rt HttpRoutingRuntime) response_cache_set(mut cache cachex.Runtime, rule RuntimeRouteRule, method string, target string, cached EdgeCachedHttpResponse) {
-	if rule.response_cache_ttl_ms <= 0 || !cache.enabled {
+	if rt.source_enabled || rule.response_cache_ttl_ms <= 0 || !cache.enabled {
 		return
 	}
 	key := route_response_cache_key(method, target)
@@ -197,11 +232,24 @@ fn (r RuntimeRouteRule) matches_compiled_http_request(method string, path string
 
 // The request path and Explain use the same short-circuit order.
 fn (r RuntimeRouteRule) http_match_result(method string, path string, query map[string]string, headers map[string]string) dispatch.HttpMatchResult {
+	result := r.http_conditions(method, path, query, headers, headers['host'])
+	if result != .matched || isnil(r.network) { return result }
+	mut empty := netmatch.Facts{}
+	return dispatch.network_result(r.network, headers['host'], mut empty)
+}
+
+fn (r &RuntimeRouteRule) http_conditions(method string, path string, query map[string]string, headers map[string]string, host string) dispatch.HttpMatchResult {
 	if !netmatch.matches_any(r.match_method, method) {
 		return .method
 	}
-	if r.match_host.len > 0 && !netmatch.matches_any(r.match_host, headers['host'] or { '' }) {
-		return .host
+	if r.match_host.len > 0 {
+		// An exact authority with alphanumeric endpoints cannot be changed by trim_space.
+		// Keep the general matcher for case folding, wildcards and padded patterns.
+		first := r.match_host[0]
+		if !(first == host && host.len > 0 && host[0].is_alnum() && host[host.len - 1].is_alnum())
+			&& !netmatch.matches_any(r.match_host, host) {
+			return .host
+		}
 	}
 	mut path_matched := false
 	if r.match_path_regexps.len > 0 {

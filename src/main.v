@@ -1,6 +1,7 @@
 module main
 
 import executor
+import netmatch
 import relaydb
 import takeover
 import time
@@ -12,6 +13,7 @@ pub struct Context {
 	veb.Context
 	request_id.RequestIdContext
 mut:
+	source_facts ?&netmatch.Facts
 	forward_depth int
 	observed_pipeline string
 	observed_start_ns i64

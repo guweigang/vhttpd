@@ -35,6 +35,12 @@ port = 80
 	assert formatted.revision != view.revision
 	extended := parse_gateway(header + rules.replace('preserve_host = true', 'preserve_host = true\nfuture_option = "retained"'), 'gateway')!
 	assert extended.read_only && extended.routes == view.routes
+	for predicate in ['source_cidrs = ["192.0.2.0/24"]', 'host_suffixes = ["example.test"]',
+		'source_countries = ["JP"]'] {
+		protected := rules.replace('match.hosts =', 'match.' + predicate + '\nmatch.hosts =')
+		snapshot := parse_gateway(header + protected, 'gateway')!
+		assert snapshot.read_only && snapshot.routes == view.routes
+	}
 	assert view.routes.len == routes.len
 	for route in routes {
 		assert route in view.routes

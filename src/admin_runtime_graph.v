@@ -106,6 +106,9 @@ fn admin_graph_from_plan(plan runtime_plan.RuntimePlan) AdminRuntimeGraph {
 		graph.node('pipeline', pipeline.id, pipeline.id, 'pipeline', pipeline.group, {
 			'methods':      pipeline.match.methods.join(',')
 			'hosts':        pipeline.match.hosts.join(',')
+			'host_suffixes': pipeline.match.host_suffixes.join(',')
+			'source_cidrs': pipeline.match.source_cidrs.join(',')
+			'source_countries': pipeline.match.source_countries.join(',')
 			'paths':        pipeline.match.paths.join(',')
 			'path_regexp':  pipeline.match.path_regexp
 			'path_regexps': pipeline.match.path_regexps.join(',')

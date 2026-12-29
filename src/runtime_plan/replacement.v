@@ -421,7 +421,7 @@ fn map_key_union(left []string, right []string) []string {
 }
 
 fn listener_fingerprint(value ListenerPlan) string {
-	return '${value.id}|${value.protocol}|${value.transport}|${value.host}|${value.port}|${tls_fingerprint(value.tls)}'
+	return '${value.id}|${value.protocol}|${value.transport}|${value.host}|${value.port}|${tls_fingerprint(value.tls)}|${value.trust.str()}'
 }
 
 fn resource_fingerprint(value ResourcePlan) string {
@@ -466,7 +466,8 @@ fn tls_fingerprint(value TlsPlan) string {
 }
 
 fn match_fingerprint(value MatchPlan) string {
-	return '${string_list_fingerprint(value.methods)}|${string_list_fingerprint(value.hosts)}|${string_list_fingerprint(value.paths)}|${value.path_regexp}|${string_list_fingerprint(value.path_regexps)}|${string_list_map_fingerprint(value.query)}|${string_map_fingerprint(value.headers)}|${string_map_fingerprint(value.metadata)}'
+	digest := if isnil(value.network) { '' } else { value.network.geo_digest() }
+	return '${string_list_fingerprint(value.methods)}|${string_list_fingerprint(value.hosts)}|${string_list_fingerprint(value.paths)}|${value.path_regexp}|${string_list_fingerprint(value.path_regexps)}|${string_list_map_fingerprint(value.query)}|${string_map_fingerprint(value.headers)}|${string_map_fingerprint(value.metadata)}|${string_list_fingerprint(value.host_suffixes)}|${string_list_fingerprint(value.source_cidrs)}|${string_list_fingerprint(value.source_countries)}|${digest}'
 }
 
 fn optional_ref_fingerprint(value ?ResourceRef) string {

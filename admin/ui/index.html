@@ -156,7 +156,7 @@
                 <label class="form-field full">请求头（每行一项）<textarea name="headers" rows="2" placeholder="X-Client: demo" spellcheck="false"></textarea></label>
                 <details class="form-field full"><summary>更多条件 · 客户端 IP 与请求体大小</summary>
                   <div class="form-grid">
-                <label class="form-field">客户端 IP（可选）<input name="client_ip" placeholder="192.0.2.1"></label>
+                <label class="form-field">直接对端 IP（模拟代理时另填 X-Forwarded-For）<input name="client_ip" placeholder="192.0.2.1"></label>
                 <label class="form-field">请求体字节数<input type="number" min="0" max="2147483647" name="body_bytes" value="0"></label>
                   </div>
                 </details>

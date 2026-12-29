@@ -1,9 +1,11 @@
 module main
 
 import time
+import netmatch
 import upstream.transport
 
 struct ProtocolHttpRequest {
+	facts ?&netmatch.Facts
 	method            string
 	target            string
 	normalized_target string
@@ -18,6 +20,7 @@ struct ProtocolHttpRequest {
 fn new_protocol_http_request(ctx Context, method string, target string) ProtocolHttpRequest {
 	request_path, query_string := transport.normalize_request_target(target)
 	return ProtocolHttpRequest{
+		facts:             ctx.source_facts
 		method:            method
 		target:            target
 		normalized_target: transport.normalize_path(request_path)

@@ -755,7 +755,7 @@ fn test_runtime_routes_from_plan_projects_fixed_response_welcome_and_content_typ
 }
 
 fn test_gateway_and_dispatch_agree_on_http_authority() {
-	for patterns in [[]string{}, ['*'], [' Mail.VMAN.pub ', 'mail.vman.pub:443'], ['[::1]:443'],
+	for patterns in [[]string{}, ['*'], ['mail.vman.pub'], [' Mail.VMAN.pub ', 'mail.vman.pub:443'], ['[::1]:443'],
 		['*.vman.pub'], [''], ['É.test']] {
 		rule := RuntimeRouteRule{
 			match_method: ['GET']
@@ -767,7 +767,7 @@ fn test_gateway_and_dispatch_agree_on_http_authority() {
 			hosts: patterns
 			paths: rule.match_path
 		}
-		for host in ['', 'mail.vman.pub', 'MAIL.VMAN.PUB:443', 'mail.vman.pub:80',
+		for host in ['', 'mail.vman.pub', ' Mail.VMAN.pub ', 'MAIL.VMAN.PUB:443', 'mail.vman.pub:80',
 			'mail.vman.pub.', 'x.mail.vman.pub', '[::1]:443', 'é.test'] {
 			headers := {'host': host}
 			exchange := dispatch.http_request_exchange(dispatch.HttpIngressRequest{

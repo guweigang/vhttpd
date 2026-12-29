@@ -1,6 +1,8 @@
 module dispatch
 
 import runtime_plan
+import regex
+import netmatch
 
 pub fn ingress_descriptor_from_listener_plan(listener runtime_plan.ListenerPlan) IngressDescriptor {
 	return IngressDescriptor{
@@ -269,6 +271,7 @@ fn provider_capabilities(provider string) Capabilities {
 
 pub fn http_match_from_plan(pipeline runtime_plan.PipelinePlan) HttpMatch {
 	return HttpMatch{
+		network: pipeline.match.network
 		methods: pipeline.match.methods.clone()
 		hosts:   pipeline.match.hosts.clone()
 		paths:   pipeline.match.paths.clone()
@@ -287,27 +290,44 @@ pub fn listener_pipeline_descriptors_with_adapters(plan runtime_plan.RuntimePlan
 }
 
 pub fn match_basic_http_pipeline(plan runtime_plan.RuntimePlan, listener_id string, exchange Exchange) ?PipelineDescriptor {
-	for pipeline in plan.listener_pipelines(listener_id) {
-		if pipeline.match.path_regexp.trim_space() != '' || pipeline.match.path_regexps.len > 0 {
-			continue
-		}
-		matcher := http_match_from_plan(pipeline)
-		if http_exchange_matches(exchange, matcher) {
-			return pipeline_descriptor_from_plan(pipeline)
-		}
-	}
-	return none
+	pipeline := select_http_pipeline(plan, listener_id, exchange) or { return none }
+	return pipeline_descriptor_from_plan(pipeline)
 }
 
 pub fn match_basic_http_pipeline_with_adapters(plan runtime_plan.RuntimePlan, listener_id string, exchange Exchange, adapters map[string]AdapterDescriptor) ?PipelineDescriptor {
-	for pipeline in plan.listener_pipelines(listener_id) {
+	pipeline := select_http_pipeline(plan, listener_id, exchange) or { return none }
+	return pipeline_descriptor_from_plan_with_adapters(pipeline, adapters)
+}
+
+// Keep the legacy basic selector's regex exclusion for existing listeners.
+// With network rules, a skipped regex could incorrectly select a later default.
+// The data plane uses precompiled regexes in RuntimeRouteRule.
+fn select_http_pipeline(plan runtime_plan.RuntimePlan, listener_id string, exchange Exchange) ?runtime_plan.PipelinePlan {
+	listener := plan.listeners[listener_id]
+	pipelines := plan.listener_pipelines(listener_id)
+	enhanced := listener.source_enabled || pipelines.any(!isnil(it.match.network))
+	mut facts := netmatch.Facts{}
+	if enhanced { facts = exchange_facts(exchange, listener.trust) }
+	for pipeline in pipelines {
+		mut matcher := http_match_from_plan(pipeline)
 		if pipeline.match.path_regexp.trim_space() != '' || pipeline.match.path_regexps.len > 0 {
-			continue
+			if !enhanced { continue }
+			req := request_payload(exchange) or { return none }
+			mut found := false
+			for pattern in pipeline.match.path_regexps {
+				mut re := regex.regex_opt(pattern) or { return none }
+				start, _ := re.find(req.path)
+				if start >= 0 {
+					found = true
+					break
+				}
+			}
+			if !found && (matcher.paths.len == 0 || !match_path_list(matcher.paths, req.path)) {
+				continue
+			}
+			matcher = HttpMatch{ ...matcher, paths: [] }
 		}
-		matcher := http_match_from_plan(pipeline)
-		if http_exchange_matches(exchange, matcher) {
-			return pipeline_descriptor_from_plan_with_adapters(pipeline, adapters)
-		}
+		if match_facts(exchange, matcher, mut facts) == .matched { return pipeline }
 	}
 	return none
 }

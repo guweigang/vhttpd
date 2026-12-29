@@ -153,6 +153,7 @@ fn runtime_route_from_pipeline(plan runtime_plan.RuntimePlan, pipeline runtime_p
 		policy_refs:        pipeline.policies.map(it.str())
 		transform_refs:     pipeline.transforms.map(it.str())
 		match_method:       pipeline.match.methods.clone()
+		network:            pipeline.match.network
 		match_host:         pipeline.match.hosts.clone()
 		match_path:         pipeline.match.paths.clone()
 		match_path_regexp:  pipeline.match.path_regexp

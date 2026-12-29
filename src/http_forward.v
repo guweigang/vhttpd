@@ -74,6 +74,7 @@ fn forward_http(mut app App, mut ctx Context, listener string, req MatchedHttpPi
 	ctx.forward_depth++
 	defer { ctx.forward_depth-- }
 	view := HttpDispatchView{ ...target.http_dispatch_view(), scheme: scheme }
+	view.prepare_source(mut ctx)
 	if !is_websocket_upgrade(ctx.req) {
 		if result := target.protocols.try_route_http(mut target, mut ctx, req.method, req.path, view) {
 			return result

@@ -16,6 +16,8 @@ fn (app &App) wants_stream_upload(req http.Request) bool {
 		if length.i64() <= 1048576 && !req.header.contains(.expect) { return false }
 	}
 	view := app.http_dispatch_view()
+	// The pre-body hook has no authenticated socket peer. Defer selection to ingress.
+	if view.pipelines.http.source_enabled { return false }
 	path, query := transport.normalize_request_target(req.url)
 	rule := view.pipelines.match_http_request(HttpPipelineMatchRequest{
 		method:            req.method.str()

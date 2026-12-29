@@ -11,12 +11,15 @@ fn (view HttpDispatchView) matches_proxy(ctx Context, method string, target stri
 	if target == '' { return false }
 	path, query := transport.normalize_request_target(target)
 	rule := view.pipelines.match_http_request(HttpPipelineMatchRequest{
+		facts:             view.resolve_source(&ctx)
 		method:            method
 		normalized_target: transport.normalize_path(path)
 		query:             transport.parse_query_map(query)
 		headers:           transport.header_map_from_request(ctx.req)
 		body:              ctx.req.data
 	}) or { return false }
+	// An explicit fixed denial must also win over built-in endpoints and upgrade handling.
+	if view.pipelines.http.source_enabled && rule.executor == 'none' { return true }
 	return rule.forward_listener != '' || view.plan.engines[rule.engine_id].kind == 'proxy'
 }
 

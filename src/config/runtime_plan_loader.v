@@ -189,6 +189,10 @@ fn decode_v2_config_strict(text string) !V2Config {
 }
 
 fn merge_v2_config_include(mut target V2Config, source V2Config, source_path string) ! {
+	if source.network != V2NetworkSpec{} {
+		if target.network != V2NetworkSpec{} { return error('duplicate network configuration') }
+		target.network = source.network
+	}
 	merge_v2_named_map[V2ListenerSpec](mut target.listeners, source.listeners, 'listeners',
 		source_path)!
 	merge_v2_resources(mut target.resources, source.resources, source_path)!
@@ -608,10 +612,14 @@ fn resolve_v2_path_string(raw string, root string, scope string, vars map[string
 }
 
 fn validate_v2_config_keys(doc toml.Doc, root map[string]toml.Any) ! {
-	validate_keys(root, '', ['version', 'include', 'server', 'listeners', 'control', 'observability',
-		'resources', 'engines', 'adapters', 'transforms', 'policies', 'providers', 'pipelines',
-		'relays'])!
+	validate_keys(root, '', ['version', 'network', 'include', 'server', 'listeners', 'control',
+		'observability', 'resources', 'engines', 'adapters', 'transforms', 'policies', 'providers',
+		'pipelines', 'relays'])!
 	validate_optional_table(root, 'server', ['timezone', 'pid_file', 'shutdown_timeout_ms'])!
+	validate_optional_table(root, 'network', ['geoip'])!
+	if network := root['network'] {
+		validate_optional_table(network.as_map(), 'geoip', ['database', 'sha256'])!
+	}
 	validate_listener_specs(root)!
 	validate_optional_table(root, 'control', ['listener', 'token', 'internal_socket'])!
 	validate_observability_specs(root)!
@@ -694,7 +702,25 @@ fn validate_listener_specs(root map[string]toml.Any) ! {
 		for id, spec_any in value {
 			if spec_any is map[string]toml.Any {
 				validate_keys(spec_any, 'listeners.${id}', ['protocol', 'transport', 'host', 'port',
-					'tls', 'http_workers'])!
+					'tls', 'http_workers', 'client_address'])!
+				if client := spec_any['client_address'] {
+					if client !is map[string]toml.Any { return error('invalid client_address') }
+					validate_keys(client, 'client_address', ['mode', 'trusted_proxies', 'max_hops',
+						'max_header_bytes'])!
+					for k in ['max_hops', 'max_header_bytes'] {
+						if n := client[k] {
+							if n !is i64 || n.i64() < 1 || n.i64() > 16384 {
+								return error('invalid client_address limit')
+							}
+						}
+					}
+					if mode := client['mode'] {
+						if mode !is string || mode.string() !in ['peer', 'xff'] {
+							return error('invalid client_address mode')
+						}
+					}
+					validate_network_lists(client, ['trusted_proxies'])!
+				}
 				if workers := spec_any['http_workers'] {
 					if workers !is i64 || workers.i64() < 0 || workers.i64() > 32 {
 						return error('invalid_http_workers:' + id)
@@ -708,8 +734,8 @@ fn validate_listener_specs(root map[string]toml.Any) ! {
 				}
 				tls_any := spec_any['tls'] or { continue }
 				if tls_any is map[string]toml.Any {
-					validate_keys(tls_any, 'listeners.${id}.tls', ['enabled', 'cert', 'cert_key', 'activation', 'managed_by',
-						'certificates'])!
+					validate_keys(tls_any, 'listeners.${id}.tls', ['enabled', 'cert', 'cert_key',
+						'activation', 'managed_by', 'certificates'])!
 					validate_array_specs(tls_any, 'certificates',
 						'listeners.${id}.tls.certificates', ['hosts', 'cert', 'cert_key'])!
 				}
@@ -772,7 +798,10 @@ fn validate_pipeline_specs(root map[string]toml.Any) ! {
 				match_any := spec_any['match'] or { continue }
 				if match_any is map[string]toml.Any {
 					validate_keys(match_any, '${path}.match', ['methods', 'hosts', 'paths',
-						'path_regexp', 'path_regexps', 'query', 'headers', 'metadata'])!
+						'host_suffixes', 'source_cidrs', 'source_countries', 'path_regexp',
+						'path_regexps', 'query', 'headers', 'metadata'])!
+					validate_network_lists(match_any, ['host_suffixes', 'source_cidrs',
+						'source_countries'])!
 				}
 			}
 		}
@@ -786,6 +815,18 @@ fn validate_array_specs(root map[string]toml.Any, key string, path string, allow
 			if spec_any is map[string]toml.Any {
 				validate_keys(spec_any, '${path}[${index}]', allowed)!
 			}
+		}
+	}
+}
+
+fn validate_network_lists(table map[string]toml.Any, keys []string) ! {
+	for key in keys {
+		items := table[key] or { continue }
+		if items !is []toml.Any || items.array().len == 0 {
+			return error('expected non-empty list: ' + key)
+		}
+		for item in items.array() {
+			if item !is string || item.string() == '' { return error('invalid entry: ' + key) }
 		}
 	}
 }

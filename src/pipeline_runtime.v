@@ -4,11 +4,13 @@ import cachex
 import dispatch
 import executor
 import net.http
+import netmatch
 import relay
 import runtime_plan
 import worker
 
 struct HttpPipelineMatchRequest {
+	facts ?&netmatch.Facts
 	method            string
 	normalized_target string
 	query             map[string]string
@@ -49,7 +51,7 @@ struct RelayPipelineRuntime {
 
 fn PipelineRuntime.new(plan runtime_plan.RuntimePlan, listener_id string, routes []RuntimeRouteRule, assets_root string, worker_root string, primary_env map[string]string, additional_workers map[string]&worker.WorkerState) PipelineRuntime {
 	return PipelineRuntime{
-		http:  HttpRoutingRuntime.new(listener_id, routes, assets_root, worker_root, primary_env,
+		http:  HttpRoutingRuntime.new(plan.listeners[listener_id].source_enabled, listener_id, routes, assets_root, worker_root, primary_env,
 			additional_workers)
 		relay: RelayPipelineRuntime.new(plan)
 	}
@@ -103,6 +105,7 @@ fn (rt PipelineRuntime) match_http_request(req HttpPipelineMatchRequest) ?Runtim
 		ingress:       'listener:${rt.http.listener_id}'
 		created_at_ms: req.start_ms
 	})
+	if req.facts != none { return rt.http.match_with_source(exchange, req.facts) }
 	return rt.http.match_compiled_http_exchange(exchange)
 }
 
@@ -113,7 +116,7 @@ fn (rt PipelineRuntime) has_protocol_http_override(req ProtocolHttpRequest) bool
 		query:             req.query
 		headers:           req.headers
 		body:              req.body
-		remote_addr:       ''
+		facts:             req.facts
 		req_id:            req.request_id
 		trace_id:          req.trace_id
 		start_ms:          req.start_ms

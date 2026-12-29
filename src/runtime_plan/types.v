@@ -1,5 +1,7 @@
 module runtime_plan
 
+import netmatch
+
 // PlanOptions keeps normalized kind-specific values typed without retaining TOML nodes.
 pub struct PlanOptions {
 pub:
@@ -54,6 +56,8 @@ pub:
 
 pub struct ListenerPlan {
 pub:
+	trust netmatch.Trust @[skip]
+	source_enabled bool
 	id        string
 	protocol  string
 	transport string
@@ -170,6 +174,10 @@ pub:
 
 pub struct MatchPlan {
 pub:
+	host_suffixes []string
+	source_cidrs []string
+	source_countries []string
+	network &netmatch.Conditions = unsafe { nil } @[skip]
 	methods      []string
 	hosts        []string
 	paths        []string

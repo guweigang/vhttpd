@@ -1,6 +1,9 @@
 (function (root) {
   const reasons = {
     method: '方法不匹配', host: 'Host 不匹配', path: '路径不匹配',
+    host_suffix: '域名后缀不匹配', source_cidr: '来源 IP 不在指定网段',
+    source_unknown: '无法确认来源 IP，请检查直接对端和可信代理链',
+    source_country: '来源国家或地区不匹配', country_unknown: '来源 IP 无可用地域记录',
     header: '请求头不匹配', query: '查询参数不匹配',
     required_header: '必需请求头缺失或不符合要求', denied_query: '查询参数被策略拒绝',
     body_limit: '请求体超过大小限制', forward: 'Forward', matched: '命中出口',
