@@ -7927,25 +7927,15 @@
 
 
 <h1 id="hy2-for-vjsx-fetch">HY2 for VJSX fetch</h1>
-<p>Build with <code>make build WITH_HY2=1</code>. The optional build stages the pinned
-VJSX tree with the fetch selector patch. The default build needs no selector.
+<p>For application-specific routing and encrypted profiles, see <a href="../workbench-egress/">Workbench network egress</a>.</p>
+<p>Build with <code>make build WITH_HY2=1 WITH_VAULT=1</code> for Workbench-managed HY2.
+The pinned VJSX tree provides the fetch selector. The default CA bundle is
+<code>/etc/ssl/cert.pem</code> on macOS and <code>/etc/ssl/certs/ca-certificates.crt</code> on Linux.
 Use an isolated, trusted Workbench runtime per policy. The selector affects
 the Node and script profiles of that process, not shell commands, direct
 sockets or every vhttpd HTTP client.</p>
-<p>Set these variables on the runtime service. Keep the password out of the
-app directory, command line, logs and JavaScript environment.</p>
-<div class="highlight"><pre><span></span><code><span class="na">VHTTPD_HY2_SERVER</span><span class="o">=</span><span class="s">relay.example.org:443</span>
-<span class="na">VHTTPD_HY2_SNI</span><span class="o">=</span><span class="s">relay.example.org</span>
-<span class="na">VHTTPD_HY2_PASSWORD_FILE</span><span class="o">=</span><span class="s">/run/secrets/hy2-password</span>
-<span class="na">VHTTPD_HY2_HOSTS</span><span class="o">=</span><span class="s">oauth2.googleapis.com,openidconnect.googleapis.com</span>
-<span class="na">VHTTPD_HY2_CA_FILE</span><span class="o">=</span><span class="s">/etc/ssl/certs/ca-certificates.crt</span>
-</code></pre></div>
-<p>Use a regular password file readable only by the service account (0600).
-Restart the runtime after rotating credentials. Omit the server to disable
-routing. Hosts are exact matches. Selected hosts require HTTPS port 443.
-Other hosts use normal fetch routing. Automatic native redirects are
-disabled when a selector is installed. The VJSX host policy must allow
-the destination and the temporary loopback proxy.</p>
+<p>Use <a href="../egress-router/">ordered egress rules</a>. Configure the server, SNI and password in Workbench. Live policy changes and credential rotation take effect on new requests after the next refresh. HY2 requires HTTPS on port 443. VHTTPD_HY2_CA_FILE can override the CA bundle.</p>
+<p>The VJSX host policy must allow the destination and the temporary loopback proxy. Native automatic redirects are disabled when a selector is installed.</p>
 <p>The V client uses net.quic and HTTP/3 authentication. Each HTTP CONNECT
 listener is single-use, loopback-only, capability protected and bound to a
 fixed destination. The existing HTTP client negotiates TLS with the original
@@ -7962,8 +7952,7 @@ and <a href="https://github.com/apernet/hysteria/tree/master/core/client">Go cli
 test should use empty POST /token and unauthenticated GET /v1/userinfo.
 Expect HTTP 400 and 401 respectively. Those tests do not establish that a
 user consent flow succeeded.</p>
-<p>With the HY2 variables above exported on a trusted Linux test machine, run
-the live test from the repository root.</p>
+<p>Only the standalone diagnostic below uses VHTTPD_HY2_SERVER, VHTTPD_HY2_SNI and VHTTPD_HY2_PASSWORD_FILE. Use a private regular file (0600) on a trusted test machine.</p>
 <div class="highlight"><pre><span></span><code>v<span class="w"> </span>-cc<span class="w"> </span>clang<span class="w"> </span>-d<span class="w"> </span>use_openssl<span class="w"> </span>-path<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/src|@vlib|@vmodules"</span><span class="w"> </span>run<span class="w"> </span>tests/hy2/google_probe.v
 </code></pre></div>
 <p>The QUIC clock is monotonic nanoseconds. Converting to milliseconds before
