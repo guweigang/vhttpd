@@ -240,3 +240,24 @@ See [HTTP profiling](diagnostics/README.md) for the opt-in stage timer, CSV
 summary and matched workload generator. The [Muse](diagnostics/muse.md) and
 [Cue](diagnostics/cue.md) briefs use the uninstrumented v0.9.7 release as
 their external baseline.
+
+## Network matching regression
+
+Run `bash bench/network_match.sh` from a checkout with history, V and clang.
+The baseline defaults to the design-only commit `0d3a7d41`. An optional argument
+selects another revision that still has the original private HTTP list helper.
+The script extracts that helper and the egress module into a temporary directory
+and builds both versions with the same candidate harness and `-prod` settings.
+
+Each row compares first hit (0), last hit (1) or miss (2) for 10, 100 and 1000
+entries. `host` measures the HTTP authority predicate. `suffix` measures ordered
+suffix decisions, and `mixed` interleaves exact names with one IPv4 CIDR per
+ten rules. These are prebuilt lists, independent of configuration text limits.
+Each binary records 121 batches per case. The table shows the median across
+seven alternating runs of each batch percentile, in nanoseconds per lookup.
+These are batch averages, not individual HTTP request latencies. No listener,
+URL parsing, route cache, DNS or proxy transport is included. Use the
+[regression suite](regression/README.md) for the separate VJSX dispatch check.
+
+See [HY2 and policy comparison](hy2_compare/README.md) for the isolated
+vhttpd/Mihomo workloads and offline report generator.
