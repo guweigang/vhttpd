@@ -753,3 +753,35 @@ fn test_runtime_routes_from_plan_projects_fixed_response_welcome_and_content_typ
 	assert routes[1].content_type == 'application/json'
 	assert routes[1].body == '{"ok":true}'
 }
+
+fn test_gateway_and_dispatch_agree_on_http_authority() {
+	for patterns in [[]string{}, ['*'], [' Mail.VMAN.pub ', 'mail.vman.pub:443'], ['[::1]:443'],
+		['*.vman.pub'], [''], ['É.test']] {
+		rule := RuntimeRouteRule{
+			match_method: ['GET']
+			match_host: patterns
+			match_path: ['*']
+		}
+		matcher := dispatch.HttpMatch{
+			methods: rule.match_method
+			hosts: patterns
+			paths: rule.match_path
+		}
+		for host in ['', 'mail.vman.pub', 'MAIL.VMAN.PUB:443', 'mail.vman.pub:80',
+			'mail.vman.pub.', 'x.mail.vman.pub', '[::1]:443', 'é.test'] {
+			headers := {'host': host}
+			exchange := dispatch.http_request_exchange(dispatch.HttpIngressRequest{
+				method: 'get'
+				path: '/'
+				headers: headers
+			})
+			result := rule.http_match_result('get', '/', map[string]string{}, headers)
+			assert result == dispatch.http_match_result(exchange, matcher)
+			expected := patterns.len == 0 || patterns.any(it.trim_space() == '*'
+				|| it.trim_space().to_upper() == host.to_upper())
+			assert (result == .matched) == expected
+			assert dispatch.http_exchange_matches(exchange, matcher) == expected
+			assert rule.http_match_result('POST', '/', map[string]string{}, headers) == .method
+		}
+	}
+}

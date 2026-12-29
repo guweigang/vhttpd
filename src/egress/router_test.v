@@ -53,3 +53,50 @@ fn test_cache_keys_eviction_and_isolation() ! {
 		assert false
 	}
 }
+
+fn test_ordered_and_cached_decisions_match_original_predicates() ! {
+	raw := 'DOMAIN,api.test,one\nDOMAIN-SUFFIX,test,two\nIP-CIDR,192.0.2.0/24,three\nDST-PORT,443,REJECT'
+	rules := compile(raw)!
+	mut matcher := new_matcher(rules)
+	for authority in ['API.TEST.', 'test', 'x.api.test', 'nottest', '192.0.2.255', '192.0.3.1'] {
+		for port in [80, 443] {
+			host := authority.to_lower().trim_right('.')
+			number := if host == 'api.test' {
+				1
+			} else if host == 'test' || host.ends_with('.test') {
+				2
+			} else if rules[2].cidr.contains(host) {
+				3
+			} else if port == 443 {
+				4
+			} else {
+				0
+			}
+			expected := Decision{
+				number:   number
+				host:     authority.to_lower()
+				outbound: if number == 0 { 'DIRECT' } else { rules[number - 1].outbound }
+			}
+			url := 'http://${authority}:${port}/'
+			assert route(rules, url)! == expected
+			assert matcher.resolve(url)! == expected
+			assert matcher.resolve(url + 'other')! == expected
+		}
+	}
+}
+
+fn test_cidr_first_match_and_invalid_literal_fallback() ! {
+	rules := compile('IP-CIDR,10.0.0.0/8,a\nIP-CIDR,192.0.2.0/24,b\nIP-CIDR,192.0.2.5/32,c\nIP-CIDR,0.0.0.0/0,d\nMATCH,REJECT')!
+	for host, expected in {
+		'10.0.0.1':        'a'
+		'192.0.2.5':       'b'
+		'0.0.0.0':         'd'
+		'255.255.255.255': 'd'
+		'192.00.2.5':      'REJECT'
+		'192.0.2.256':     'REJECT'
+		'::1':             'REJECT'
+		'example.org':     'REJECT'
+	} {
+		assert decide(rules, host, 443).outbound == expected
+	}
+}

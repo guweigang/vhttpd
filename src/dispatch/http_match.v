@@ -1,5 +1,7 @@
 module dispatch
 
+import netmatch
+
 pub struct HttpMatch {
 pub:
 	methods []string
@@ -9,33 +11,47 @@ pub:
 	headers map[string]string
 }
 
+pub enum HttpMatchResult {
+	matched
+	method
+	host
+	path
+	header
+	query
+	not_request
+}
+
 pub fn http_exchange_matches(exchange Exchange, matcher HttpMatch) bool {
+	return http_match_result(exchange, matcher) == .matched
+}
+
+pub fn http_match_result(exchange Exchange, matcher HttpMatch) HttpMatchResult {
 	if exchange.kind != .request {
-		return false
+		return .not_request
 	}
-	request := request_payload(exchange) or { return false }
-	if !match_string_list(matcher.methods, request.method, true) {
-		return false
+	request := request_payload(exchange) or { return .not_request }
+	if !netmatch.matches_any(matcher.methods, request.method) {
+		return .method
 	}
-	if !match_string_list(matcher.hosts, exchange.headers['host'], true) {
-		return false
+	if !netmatch.matches_any(matcher.hosts, exchange.headers['host']) {
+		return .host
 	}
 	if !match_path_list(matcher.paths, request.path) {
-		return false
+		return .path
 	}
 	for key, expected_values in matcher.query {
-		actual := request.query[key] or { return false }
+		actual := request.query[key] or { return .query }
 		if !match_value_patterns(expected_values, actual) {
-			return false
+			return .query
 		}
 	}
 	for key, expected in matcher.headers {
-		actual := exchange.headers[key.to_lower()] or { return false }
+		actual := exchange.headers[key.to_lower()] or { return .header }
 		if !match_value_pattern(expected, actual) {
-			return false
+			return .header
 		}
 	}
-	return true
+	return .matched
 }
 
 pub fn match_value_patterns(patterns []string, value string) bool {
@@ -79,24 +95,6 @@ pub fn match_path_pattern(pattern string, path string) bool {
 		return path.starts_with(pattern.all_before_last('*'))
 	}
 	return path == pattern
-}
-
-fn match_string_list(patterns []string, value string, case_insensitive bool) bool {
-	if patterns.len == 0 {
-		return true
-	}
-	needle := if case_insensitive { value.to_upper() } else { value }
-	for pattern in patterns {
-		clean := pattern.trim_space()
-		if clean == '*' {
-			return true
-		}
-		candidate := if case_insensitive { clean.to_upper() } else { clean }
-		if candidate == needle {
-			return true
-		}
-	}
-	return false
 }
 
 fn match_path_list(patterns []string, path string) bool {

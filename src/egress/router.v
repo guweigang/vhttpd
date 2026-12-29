@@ -2,6 +2,7 @@ module egress
 
 import net
 import net.urllib
+import netmatch
 
 pub struct Rule {
 pub:
@@ -19,14 +20,7 @@ pub:
 }
 
 pub fn valid_domain(raw string) bool {
-	if raw == '' || raw.len > 253 { return false }
-	for label in raw.split('.') {
-		if label == '' || label.len > 63 || label.starts_with('-') || label.ends_with('-')
-			|| !label.bytes().all(it.is_alnum() || it == `-`) {
-			return false
-		}
-	}
-	return true
+	return netmatch.valid_domain(raw)
 }
 
 fn port_number(raw string) !int {
@@ -63,7 +57,7 @@ pub fn compile(raw string) ![]Rule {
 				if !valid_domain(value) { return error('network_invalid_rules') }
 			}
 			'DST-PORT' { port_number(value)! }
-			'IP-CIDR' { block = net.parse_cidr(value) or { return error('network_invalid_rules') } }
+			'IP-CIDR' { block = netmatch.compile_cidr(value) or { return error('network_invalid_rules') } }
 			'MATCH' {}
 			else { return error('network_invalid_rules') }
 		}
@@ -77,12 +71,13 @@ pub fn compile(raw string) ![]Rule {
 }
 
 pub fn decide(rules []Rule, hostname string, port int) Decision {
-	host := hostname.to_lower().trim_right('.')
+	host := netmatch.canonical_host(hostname)
+	mut ip := netmatch.IPv4Lookup{ host: host }
 	for i, r in rules {
 		hit := match r.kind {
 			'DOMAIN' { host == r.value }
-			'DOMAIN-SUFFIX' { host == r.value || host.ends_with('.' + r.value) }
-			'IP-CIDR' { r.cidr.contains(host) }
+			'DOMAIN-SUFFIX' { netmatch.domain_suffix(host, r.value) }
+			'IP-CIDR' { ip.matches(r.cidr) }
 			'DST-PORT' { port == r.value.int() }
 			'MATCH' { true }
 			else { false }

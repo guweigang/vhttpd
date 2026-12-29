@@ -4,6 +4,7 @@ import cachex
 import dispatch
 import json2 as json
 import net.http
+import netmatch
 import os
 import regex
 import upstream.transport
@@ -194,33 +195,12 @@ fn (r RuntimeRouteRule) matches_compiled_http_request(method string, path string
 	return r.http_match_result(method, path, query, headers) == .matched
 }
 
-enum HttpMatchResult {
-	matched
-	method
-	host
-	path
-	header
-	query
-}
-
 // The request path and Explain use the same short-circuit order.
-fn (r RuntimeRouteRule) http_match_result(method string, path string, query map[string]string, headers map[string]string) HttpMatchResult {
-	if r.match_method.len > 0 {
-		upper_method := method.to_upper()
-		mut method_matched := false
-		for item in r.match_method {
-			clean := item.trim_space().to_upper()
-			if clean == '*' || clean == upper_method {
-				method_matched = true
-				break
-			}
-		}
-		if !method_matched {
-			return .method
-		}
+fn (r RuntimeRouteRule) http_match_result(method string, path string, query map[string]string, headers map[string]string) dispatch.HttpMatchResult {
+	if !netmatch.matches_any(r.match_method, method) {
+		return .method
 	}
-	if r.match_host.len > 0
-		&& !route_match_string_list(r.match_host, headers['host'] or { '' }, true) {
+	if r.match_host.len > 0 && !netmatch.matches_any(r.match_host, headers['host'] or { '' }) {
 		return .host
 	}
 	mut path_matched := false
@@ -272,24 +252,6 @@ fn match_query_values(patterns []string, value string) bool {
 	}
 	for pattern in patterns {
 		if match_query(pattern, value) {
-			return true
-		}
-	}
-	return false
-}
-
-fn route_match_string_list(patterns []string, value string, case_insensitive bool) bool {
-	if patterns.len == 0 {
-		return true
-	}
-	needle := if case_insensitive { value.to_upper() } else { value }
-	for pattern in patterns {
-		clean := pattern.trim_space()
-		if clean == '*' {
-			return true
-		}
-		candidate := if case_insensitive { clean.to_upper() } else { clean }
-		if candidate == needle {
 			return true
 		}
 	}
