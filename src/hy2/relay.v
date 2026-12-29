@@ -5,7 +5,6 @@ import encoding.base64
 import net
 import net.urllib
 import time
-import io
 
 // Only the caller holding the ephemeral CONNECT capability can use this
 // single-request relay. The destination is fixed before the listener opens.
@@ -49,125 +48,93 @@ fn serve_one(mut listener net.TcpListener, cfg Router, addr string, secret strin
 	if !request.starts_with('CONNECT ' + addr + ' HTTP/1.') || !request.contains('\r\nProxy-Authorization: Basic ' + auth + '\r\n') || !request.ends_with('\r\n\r\n') {
 		return
 	}
-	// A failed route can be retried only before handing the tunnel to TLS.
-	for _ in 0 .. 2 {
-		mut client := cfg.acquire() or {
-			if err.msg() in ['hy2: handshake timeout', 'hy2: auth timeout'] {
-				eprintln(err.msg())
-				continue
-			}
-			eprintln('hy2: connection failed')
-			break
-		}
-		stream := client.open_tcp(addr) or {
-			client.close()
-			eprintln('hy2: TCP open failed')
-			if err.msg() == 'hy2: destination timeout' { continue }
-			break
-		}
-
-		tcp.write_string('HTTP/1.1 200 Connection Established\r\n\r\n') or {
-			client.close()
-			return
-		}
-		client.bridge(mut tcp, stream) or {
-			$if hy2_trace ? {
-				eprintln('bridge rx=${client.rx} tx=${client.tx} uses=${client.uses} code=${err.code()}')
-			}
-			client.close()
-			return
-		}
-		cfg.recycle(mut client)
+	// Never replay application bytes. Only a failed pre-CONNECT attempt can retry.
+	tcp.set_read_timeout(2 * time.millisecond)
+	for attempt in 0 .. 2 {
+		job := Tunnel{ target: addr, tcp: tcp, retry: attempt > 0 }
+		if !cfg.submit(job) { break }
+		result := <-job.ready
+		if result == .retry { continue }
+		if result == .failed { break }
+		job.bridge(mut tcp) or {}
 		return
 	}
 	tcp.write_string('HTTP/1.1 502 Bad Gateway\r\n\r\n') or {}
 }
 
-fn (mut c Client) bridge(mut tcp net.TcpConn, stream u64) ! {
-	mut buf := []u8{len: 16384}
-	tcp.set_read_timeout(2 * time.millisecond)
-	end := now_ms() + 25000
-	if c.pending.len > 0 { tcp.write(c.pending)! }
-	for now_ms() < end {
-		n := tcp.read(mut buf) or {
-			if err is io.Eof {
-				$if hy2_trace ? {
-					eprintln('local EOF')
-				}
-				return c.finish_stream(stream)
-			}
-			if err.code() != net.err_timed_out_code { return err }
-			0
-		}
-		if n > 0 {
-			$if hy2_trace ? {
-				eprintln('up ${n} ms=${now_ms() + 25000 - end}')
-			}
-			c.conn.write_stream(stream, buf[..n], false)!
-			c.pump(0)!
-		}
-		c.pump(3)!
-		data := c.conn.read_stream(stream)!
-		if data.len > 0 {
-			$if hy2_trace ? {
-				eprintln('down ${data.len} ms=${now_ms() + 25000 - end}')
-			}
-			tcp.write(data)!
-		}
-		if status := c.conn.stream_recv_status(stream) {
-			// A FIN may precede missing data. Let TLS consume close_notify.
-			if status.state == .reset_received { return error('stream reset') }
-		}
-	}
-	$if hy2_trace ? {
-		eprintln('deadline')
-	}
-	return error('hy2: relay deadline exceeded')
-}
-
-// A router belongs to one trusted runtime and one immutable upstream.
-// An unbuffered handoff keeps one owner per QUIC connection, even when
-// multiple JS fetches overlap. Unclaimed connections expire independently.
+// Router copies in a single immutable egress snapshot share these channels.
+// A new snapshot has new channels, including when credentials rotate.
 pub struct Router {
+	jobs  chan Tunnel = chan Tunnel{cap: 64}
+	owner chan bool   = chan bool{cap: 1}
 pub:
 	config Config
-	idle   chan &Client = chan &Client{}
 }
 
-fn (r Router) acquire() !&Client {
-	select {
-		c := <-r.idle {
-			$if hy2_trace ? {
-				eprintln('reusing')
-			}
-			return c
-		}
-		25 * time.millisecond {
-		}
-	}
-	return connect(r.config)
+enum OpenResult {
+	failed
+	retry
+	ready
 }
 
-fn (r Router) recycle(mut c Client) {
-	c.uses++
-	until := now_ms() + 8000
-	for c.uses < 8 && now_ms() < until {
-		c.pump(5) or { break }
-		select {
-			r.idle <- c {
-				return
-			}
-			40 * time.millisecond {
-			}
-		}
-	}
-	c.close()
+struct Tunnel {
+	target string
+	retry  bool
+	ready  chan OpenResult = chan OpenResult{cap: 1}
+	tcp    ?&net.TcpConn
+	down   chan []u8 = chan []u8{cap: 32}
 }
 
-// A remote STOP_SENDING may precede local EOF after the TLS response.
-fn (mut c Client) finish_stream(stream u64) ! {
-	c.conn.write_stream(stream, [], true) or {
-		if !err.msg().contains('send side already closed') { return err }
+fn (r Router) submit(job Tunnel) bool {
+	if r.jobs.try_push(job) != .success { return false }
+	r.start_if_needed()
+	return true
+}
+
+fn (r Router) start_if_needed() {
+	if r.owner.try_push(true) == .success {
+		spawn r.run()
 	}
-	c.pump(0)!
+}
+
+fn (r Router) run() {
+	defer {
+		_ := <-r.owner
+		// A submitter may have seen the previous owner just before it exited.
+		if r.jobs.len > 0 { r.start_if_needed() }
+	}
+	// Only the owner dequeues. A previous owner may already have consumed
+	// the initiating job by the time this worker wins the token.
+	if r.jobs.len == 0 { return }
+	first := <-r.jobs
+	// Reserve the full original handshake window for the last attempt.
+	budget := if first.retry { u64(5200) } else { u64(2200) }
+	mut client := connect_budget(r.config, budget) or {
+		retry := err.msg() in ['hy2: handshake timeout', 'hy2: auth timeout']
+		n := r.jobs.len
+		first.ready <- if retry { OpenResult.retry } else { OpenResult.failed }
+		for _ in 0 .. n {
+			job := <-r.jobs
+			job.ready <- if retry { OpenResult.retry } else { OpenResult.failed }
+		}
+		return
+	}
+	defer { client.close() }
+	client.dispatch(first, r.jobs) or { return }
+}
+
+// The owner borrows the read side until it closes down. Even on write
+// failure wait for that handoff before serve_one releases the descriptor.
+fn (job Tunnel) bridge(mut tcp net.TcpConn) ! {
+	defer {
+		net.shutdown(tcp.sock.handle)
+		for {
+			_ := <-job.down or { break }
+		}
+	}
+	tcp.write_string('HTTP/1.1 200 Connection Established\r\n\r\n')!
+	for {
+		data := <-job.down or { return }
+		tcp.write(data)!
+	}
 }

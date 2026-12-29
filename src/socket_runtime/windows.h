@@ -51,4 +51,18 @@ static int vhttpd_socket_is_idle(int fd) {
     FD_SET(socket, &read_set); FD_SET(socket, &error_set);
     return select(0, &read_set, NULL, &error_set, &wait) == 0;
 }
+static int vhttpd_socket_wait_readable(const int *fds, int count, int ms, uint64_t *ready) {
+    WSAPOLLFD events[64] = {0};
+    for (int i = 0; i < count; ++i) {
+        events[i].fd = vhttpd_native_socket(fds[i]);
+        events[i].events = POLLRDNORM;
+    }
+    int n = WSAPoll(events, count, ms);
+    if (n == SOCKET_ERROR && WSAGetLastError() == WSAEINTR) return 0;
+    if (n > 0) {
+        for (int i = 0; i < count; ++i)
+            if (events[i].revents) *ready |= UINT64_C(1) << i;
+    }
+    return n;
+}
 #endif

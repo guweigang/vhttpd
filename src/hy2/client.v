@@ -23,7 +23,6 @@ mut:
 	buf     []u8
 	next    u64
 	closed  bool
-	uses    int
 	rx      int
 	tx      int
 }
@@ -41,6 +40,13 @@ pub fn (mut c Client) close() {
 	c.udp.close() or {}
 }
 
+// Socket wakeups and QUIC loss timers have independent deadlines.
+fn wait_budget(now u64, next u64, limit int) int {
+	if now >= next { return 1 }
+	if next - now >= u64(limit) * 1_000_000 { return limit }
+	return int((next - now + 999_999) / 1_000_000)
+}
+
 fn (mut c Client) pump(wait_ms int) ![]quic.H3Event {
 	if c.closed { return error('hy2: closed') }
 	mut result := quic.H3PollResult{}
@@ -50,16 +56,11 @@ fn (mut c Client) pump(wait_ms int) ![]quic.H3Event {
 		result = c.h3.poll(none, now)!
 	} else {
 		// Give incoming ACKs a chance even when the previous timer remains due.
-		ms := if now >= c.next {
-			1
-		} else if c.next - now < u64(wait_ms) * 1_000_000 {
-			int((c.next - now + 999_999) / 1_000_000)
-		} else {
-			wait_ms
-		}
+		ms := wait_budget(now, c.next, wait_ms)
 		c.udp.set_read_timeout(ms * time.millisecond)
 		n, _ := c.udp.read(mut c.buf) or {
 			if err.code() != net.err_timed_out_code { return err }
+			if time.sys_mono_now() < c.next { return []quic.H3Event{} }
 			return c.pump_timeout()
 		}
 		c.rx++
@@ -86,6 +87,10 @@ fn (mut c Client) flush(result quic.H3PollResult) ![]quic.H3Event {
 }
 
 pub fn connect(cfg Config) !&Client {
+	return connect_budget(cfg, 5200)
+}
+
+fn connect_budget(cfg Config, budget u64) !&Client {
 	if cfg.password == '' || cfg.password.len > 1024 || cfg.password.contains_any('\r\n') || cfg.server_name == '' || cfg.ca_pem == '' {
 		return error('hy2: invalid configuration')
 	}
@@ -113,7 +118,8 @@ pub fn connect(cfg Config) !&Client {
 	udp.write(first.bytes)!
 	c.pump(0)!
 	for !c.h3.established() {
-		if now_ms() > now + 4500 {
+		if c.conn.state() != .handshaking { return error('hy2: handshake closed') }
+		if now_ms() >= now + 4500 || now_ms() >= now + budget {
 			$if hy2_trace ? {
 				eprintln('handshake rx=${c.rx} tx=${c.tx}')
 			}
@@ -136,7 +142,8 @@ pub fn connect(cfg Config) !&Client {
 	}
 	c.h3.send_request_headers(id, headers, true)!
 	c.pump(0)!
-	for now_ms() < now + 5200 {
+	for now_ms() < now + budget {
+		if !c.h3.established() { return error('hy2: auth closed') }
 		for event in c.pump(150)! {
 			if event.kind == .response_headers && (event.stream_id or { continue }) == id {
 				for field in event.headers {
@@ -163,31 +170,40 @@ fn request_frame(target string) ![]u8 {
 	return req
 }
 
+// Return zero until the entire variable-length response header is available.
+fn response_offset(reply []u8) !int {
+	if reply.len < 3 { return 0 }
+	if reply[0] != 0 { return error('hy2: destination unavailable') }
+	n, k := quic.decode_varint(reply[1..]) or { return 0 }
+	if n > 2048 { return error('hy2: invalid response') }
+	offset := 1 + k + int(n)
+	if reply.len <= offset { return 0 }
+	pad, sz := quic.decode_varint(reply[offset..]) or { return 0 }
+	if pad > 4096 { return error('hy2: excessive padding') }
+	end := offset + sz + int(pad)
+	return if reply.len >= end { end } else { 0 }
+}
+
 pub fn (mut c Client) open_tcp(target string) !u64 {
-	req := request_frame(target)!
-	stream := c.conn.open_stream(true)!
-	c.conn.write_stream(stream, req, false)!
+	stream := c.begin_tcp(target)!
 	c.pump(0)!
 	end := now_ms() + 3400
 	mut reply := []u8{}
 	for now_ms() < end {
 		c.pump(100)!
 		reply << c.conn.read_stream(stream)!
-		if reply.len < 3 { continue }
-		if reply[0] != 0 { return error('hy2: destination unavailable') }
-		n, k := quic.decode_varint(reply[1..]) or { continue }
-		if n > 2048 { return error('hy2: invalid response') }
-		offset := 1 + k + int(n)
-		if reply.len <= offset { continue }
-		pad, sz := quic.decode_varint(reply[offset..]) or { continue }
-		if pad > 4096 { return error('hy2: excessive padding') }
-		if reply.len >= offset + sz + int(pad) {
-			c.pending = reply[offset + sz + int(pad)..].clone()
+		offset := response_offset(reply)!
+		if offset != 0 {
+			c.pending = reply[offset..].clone()
 			return stream
 		}
 	}
-	$if hy2_trace ? {
-		eprintln('destination rx=${c.rx} tx=${c.tx} uses=${c.uses}')
-	}
 	return error('hy2: destination timeout')
+}
+
+fn (mut c Client) begin_tcp(target string) !u64 {
+	req := request_frame(target)!
+	stream := c.conn.open_stream(true)!
+	c.conn.write_stream(stream, req, false)!
+	return stream
 }

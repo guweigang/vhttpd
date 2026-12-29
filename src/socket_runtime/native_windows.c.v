@@ -39,3 +39,14 @@ pub fn connect_error(fd int) !int {
 	}
 	return code
 }
+
+fn C.vhttpd_socket_wait_readable(&int, int, int, &u64) int
+
+pub fn wait_readable(fds []int, milliseconds int) !u64 {
+	if fds.len == 0 || fds.len > 64 || milliseconds < 0 { return error('socket_invalid_wait') }
+	mut ready := u64(0)
+	if C.vhttpd_socket_wait_readable(fds.data, fds.len, milliseconds, &ready) < 0 {
+		return error('socket_poll_failed')
+	}
+	return ready
+}

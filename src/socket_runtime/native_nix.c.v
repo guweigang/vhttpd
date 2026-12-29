@@ -57,3 +57,25 @@ pub fn connect_error(fd int) !int {
 	net.socket_error(C.getsockopt(fd, C.SOL_SOCKET, C.SO_ERROR, &code, &size))!
 	return code
 }
+
+// Each bit corresponds to an input index. EOF and socket errors also wake
+// the owner, which must handle them through its regular read path.
+pub fn wait_readable(fds []int, milliseconds int) !u64 {
+	if fds.len == 0 || fds.len > 64 || milliseconds < 0 { return error('socket_invalid_wait') }
+	mut events := [64]C.pollfd{}
+	for i, fd in fds {
+		events[i] = C.pollfd{ fd: fd, events: C.POLLIN }
+	}
+	count := C.poll(&events[0], u64(fds.len), milliseconds)
+	if count < 0 {
+		if net.error_code() == C.EINTR { return 0 }
+		return error('socket_poll_failed')
+	}
+	mut ready := u64(0)
+	if count > 0 {
+		for i in 0 .. fds.len {
+			if events[i].revents != 0 { ready |= u64(1) << i }
+		}
+	}
+	return ready
+}
