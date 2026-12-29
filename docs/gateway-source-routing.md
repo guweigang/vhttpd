@@ -52,10 +52,34 @@ egress = "adapter:public"
 
 - 网段按二进制匹配。映射 IPv4 先归一。禁止信任 /0。示例地址用于测试，部署前替换为真实网段。上游代理应覆盖客户端提供的转发链，或追加实际对端。
 - 只在直连对端受信时处理单个 X-Forwarded-For，从右向左跳过可信代理。缺失、重复、超限、非法或全部可信时来源未知。未知来源跳过来源条件，因此受限路径需要显式拒绝。固定响应的 options.status 要用字符串。
-- 内部转发沿用已解析的地址。启用来源解析的入口清理来源身份头，用已确认的来源重建 XFF。此类入口停用仅按路径区分的边缘响应缓存，并放弃读取请求体之前的流式代理预判和后台调度预判。大文件上传需要单独评估缓冲限制。
-- 使用本地只读 [MaxMind DB v2](https://maxmind.github.io/MaxMind-DB/) Country 库。相对路径以主配置目录为基准。仅有国家条件时加载，校验摘要、元数据、节点和记录指针，按需读取 country.iso_code。私网、保留地址、无记录和读取失败均不命中国家条件。无在线查询。地址地域可能受 VPN 和运营商影响，应用仍需独立授权。
+- 内部转发沿用已解析的地址。启用来源解析的入口清理来源身份头，用已确认的来源重建 XFF。
+- 使用本地只读 [MaxMind DB v2](https://maxmind.github.io/MaxMind-DB/) Country 库。相对路径以主配置目录为基准。有国家匹配条件或生效的 source_country 缓存分区时加载，校验摘要、元数据、节点和记录指针，按需读取 country.iso_code。私网、保留地址、无记录和读取失败均不命中国家条件。无在线查询。地址地域可能受 VPN 和运营商影响，应用仍需独立授权。
 - 变更可信代理配置需要重启监听器。更换地域库时修改文件引用和摘要并重新加载运行计划。暂未提供独立的数据库热切换、出口地域路由或自动下载。
 - 管理界面试算中的 IP 填直接对端。模拟代理时在请求头中填写 X-Forwarded-For。试算只返回条件和路由结果。规则编辑器无法无损往返的自定义路由沿用只读保护。
+
+## 响应缓存、流式上传和后台调度
+
+为引擎配置缓存资源，在 Pipeline 的 policies 引用对应的缓存策略，并设置正 TTL。默认按最终命中的路由共享同一资源，来源条件不会自动把缓存拆成每个 IP 一份。不同监听器、Pipeline、出口、协议、Host、方法、原始或改写后的目标分别隔离。授权头、会话 Cookie、Range、事件流、私有响应等仍遵守既有绕过规则。
+
+```toml
+[policies.cache.page]
+ttl_ms = 60000
+vary = [] # 默认，可省略
+
+[policies.cache.localized]
+ttl_ms = 60000
+vary = ["source_country"]
+
+[policies.cache.address]
+ttl_ms = 60000
+vary = ["source_ip"]
+```
+
+例如在已有 Pipeline 内设置 `policies = ["policy:cache/localized"]`，并配置上面的 `[network.geoip]`。即使没有国家匹配条件，分区也会使用地域库。相同请求的路由匹配与缓存分区复用同一次地域查询。按 IP 分区时 IPv4 和映射 IPv4 共用一份。
+
+这里的 `vary` 只接受上述来源维度，可同时指定两项。未知或重复字段会导致配置校验失败。它不解析任意 HTTP 请求头，也不会设置 HTTP Vary 响应头。显式维度缺值时跳过读写（`vary_unresolved`）。如果上游根据地址定制内容，请显式按地址分区或禁用缓存。[实测与复现步骤](gateway-cache-benchmark.md)。
+
+上传和后台调度预判在请求上下文建立前同步借用连接描述符，通过套接字获取直接对端，沿用监听器信任规则并清理预判用的来源头副本。正式分派时重新检查路由和限制。支持原有直接代理的定长、分块和 Expect 上传。无转换的显式固定拒绝响应可以在读取大请求体之前返回。升级、需要转换请求体的路由和内部转发仍按既有处理路径执行。
 
 ## 验证
 
@@ -64,6 +88,7 @@ export VHTTPD_TEST_MMDB=/tmp/GeoIP2-Country-Test.mmdb
 make prod VHTTPD_BIN=/tmp/vhttpd-edge
 export VHTTPD_BIN=/tmp/vhttpd-edge
 python3 tests/e2e/gateway_source_test.py
+python3 tests/e2e/gateway_policy_io_test.py
 python3 tests/e2e/http_forward_test.py
 python3 tests/e2e/pipeline_explain_test.py
 bash bench/gateway_match.sh 2252129b
