@@ -27,9 +27,11 @@ fn run_runtime_smoke(root string) ! {
 		tag := os.getenv('VHTTPD_RUNTIME_TEST_TAG')
 		if tag == '' { return error('Windows 运行包验收需要公开版本号。') }
 		platform := host.local_runtime_platform()
-		releases := host.runtime_catalog(platform, 'all', '', job)!
-		if !releases.any(it.tag == tag && it.platform == platform) {
-			return error('公开版本列表缺少 Windows 运行包。')
+		// The catalog only lists recent releases. A pinned acceptance fixture
+		// can age out of that page while remaining available by exact tag.
+		releases := host.runtime_catalog(platform, 'stable', '', job)!
+		if !releases.any(it.platform == platform) {
+			return error('公开稳定版本列表缺少 Windows 运行包。')
 		}
 		path := host.download_runtime_release(tag, job)!
 		info := host.inspect_runtime(path, os.executable(), job)
