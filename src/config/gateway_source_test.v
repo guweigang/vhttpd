@@ -64,6 +64,9 @@ fn test_geoip_config_load_is_lazy_and_pinned() ! {
 		assert false
 	}
 	plan := compile_v2_runtime_plan(decode_v2_config_strict(config_text + db)!, src, false)!
+	projected := runtime_plan_apply_cli_overrides([], VhttpdConfig{}, plan, 'web')
+	assert !isnil(projected.cache_geo)
+	assert projected.cache_geo.digest == digest
 	mut facts := netmatch.Facts{ source: plan.listeners['web'].trust.resolve('10.0.0.1', ['81.2.69.142']) }
 	assert plan.pipelines[0].match.network.check('example.com', mut facts) == .matched
 }
@@ -74,4 +77,37 @@ fn test_source_plan_replacement_diff() ! {
 	assert runtime_plan.diff_runtime_plan_replacement(before, changed).changed_pipelines == ['site']
 	trust := compile_v2_runtime_plan(decode_v2_config_strict(edge_toml.replace('10.0.0.0/8', '10.0.0.0/16'))!, '', false)!
 	assert runtime_plan.diff_runtime_plan_replacement(before, trust).restart_listeners == ['web']
+}
+
+fn test_cache_vary_validation_and_plan_replacement() ! {
+	base := 'version=2
+[listeners.web]
+protocol="http"
+transport="tcp"
+host="127.0.0.1"
+port=18181
+[adapters.reply]
+kind="fixed-response"
+options.status="200"
+[[pipelines]]
+id="site"
+ingress="listener:web"
+match.paths=["*"]
+policies=["policy:cache/page"]
+egress="adapter:reply"
+[policies.cache.page]
+ttl_ms=30000
+'
+	plain := compile_v2_runtime_plan(decode_v2_config_strict(base)!, '', false)!
+	empty := compile_v2_runtime_plan(decode_v2_config_strict(base + 'vary=[]')!, '', false)!
+	assert !plain.listeners['web'].source_enabled
+	assert runtime_plan.diff_runtime_plan_replacement(plain, empty).changed_pipelines.len == 0
+	ip := compile_v2_runtime_plan(decode_v2_config_strict(base + 'vary=["source_ip"]')!, '', false)!
+	assert ip.listeners['web'].source_enabled
+	assert runtime_plan.diff_runtime_plan_replacement(plain, ip).changed_pipelines == ['site']
+	for bad in ['"source_ip"', '[1]', '["country"]', '["source_ip","source_ip"]', '["source_country"]'] {
+		c := decode_v2_config_strict(base + 'vary=' + bad) or { continue }
+		compile_v2_runtime_plan(c, '', false) or { continue }
+		assert false, bad
+	}
 }

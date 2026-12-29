@@ -217,7 +217,7 @@ class Origin(http.server.BaseHTTPRequestHandler):
             self.connection.sendall(self.rfile.read(6))
 
 
-def exercise_upload(port, context=None, chunked=False, abort=False):
+def exercise_upload(port, context=None, chunked=False, abort=False, xff=None):
     first_upload.clear()
     upload_closed.clear()
     sock = socket.create_connection(('127.0.0.1', port), timeout=6)
@@ -230,6 +230,8 @@ def exercise_upload(port, context=None, chunked=False, abort=False):
             head = f'POST /upload HTTP/1.1\r\nContent-Length: {upload_size}'
         else:
             head = f'PUT /upload HTTP/1.1\r\nContent-Length: {upload_size}\r\nExpect: 100-continue'
+        if xff is not None:
+            head += f"\r\nX-Forwarded-For: {xff}"
         sock.sendall((head + '\r\nHost: demo.test\r\nContent-Type: multipart/form-data; boundary=xyz\r\n\r\n').encode())
         if 'Expect:' in head:
             with sock.makefile('rb') as stream:

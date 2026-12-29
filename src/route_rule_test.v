@@ -785,3 +785,20 @@ fn test_gateway_and_dispatch_agree_on_http_authority() {
 		}
 	}
 }
+
+fn test_path_wildcards_preserve_literal_interior_and_unicode() {
+	for pattern in ['', '*', '**', '*/a*', '/a**', '*尾', '/目录/*', '/a*b', '/*'] {
+		for path in ['', '/', '*', '尾', '/路径尾', '/目录/', '/目录/1', '/a*', '/a*b', '/a', '/a/'] {
+			want := if pattern == '*' {
+				true
+			} else if pattern.starts_with('*') {
+				path.ends_with(pattern.all_after('*'))
+			} else if pattern.ends_with('*') {
+				path.starts_with(pattern.all_before_last('*'))
+			} else {
+				path == pattern
+			}
+			assert match_path(pattern, path) == want
+		}
+	}
+}
