@@ -6,6 +6,8 @@ base=$(git rev-parse --verify "${1:-2252129b}^{commit}")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 git archive "$base" src/netmatch src/dispatch src/http_routing_runtime.v | tar -xf - -C "$work"
+flags=(-cc clang)
+if [[ ${GATEWAY_PAIRED:-0} == 1 ]]; then flags+=(-d gateway_paired); fi
 for side in base new; do
   src="$PWD/src"
   if [[ $side == base ]]; then src="$work/src"; fi
@@ -18,8 +20,17 @@ for side in base new; do
     sed -n '/^pub struct RuntimeRouteRule {/,/^}/p; /^struct HttpRoutingRuntime {/,/^}/p; /^fn (rt HttpRoutingRuntime) match_compiled_http_exchange/,/^fn (rt HttpRoutingRuntime) static_root/{ /^fn (rt HttpRoutingRuntime) static_root/!p; }; /^fn match_path(/,/^fn (r RuntimeRouteRule) rewrite_target/{ /^fn (r RuntimeRouteRule) rewrite_target/!p; }' "$src/http_routing_runtime.v"
   } > "$dest/routes.v"
   cp bench/gateway_match.v "$dest/main.v"
-  v -prod -cc clang -path "$dest|@vlib|@vmodules" -o "$work/run-$side" "$dest"
+  v -prod "${flags[@]}" -path "$dest|@vlib|@vmodules" -o "$work/run-$side" "$dest"
 done
+if [[ ${GATEWAY_PAIRED:-0} == 1 ]]; then
+  # Keep adjacent observations together to distinguish drift from a code change.
+  for group in {1..16}; do
+    for side in base new new base; do
+      "$work/run-$side" | awk -v side="$side" '{print side,$0}'
+    done
+  done
+  exit 0
+fi
 for run in {1..7}; do
   order=(base new)
   if (( run % 2 == 0 )); then order=(new base); fi
