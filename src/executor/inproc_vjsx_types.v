@@ -118,6 +118,10 @@ mut:
 	warmup_last_error                       string
 	app_startup_source_signature            string
 	job_schedule                            ?&VjsxJobSchedule
+	// A scheduled context shares engine services, never a foreground JS heap.
+	job_lane_id                             string
+	job_commit                              bool
+	job_active                              bool
 	running_jobs                            map[string]bool
 	app_startup_running                     bool
 	app_startup_completed                   bool

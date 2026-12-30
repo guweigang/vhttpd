@@ -46,11 +46,13 @@ pub fn (e InProcVjsxExecutor) http_load_snapshot() ExecutorLoad {
 				i64(0)
 			}
 		}
+		// Keep per-lane diagnostics, but the reserved worker cannot serve HTTP.
+		if state.job_lane_id != '' && lane.id == state.job_lane_id { continue }
 		if lane.inflight > 0 { occupied++ }
 		inflight += lane.inflight
 		if !h.cooling(now) && (lane.healthy || lane.dirty) { usable++ }
 	}
-	return ExecutorLoad{ vjsx_lanes: metrics, available: true, embedded: true, concurrency_observed: true, capacity: state.lanes.len, occupied: occupied, inflight: inflight, usable: usable, waiting: state.http_waiting, stopping: state.stopping, queue_waits_total: state.http_queue_waits, queue_timeouts_total: state.http_queue_timeouts, last_queue_timeout_unix: state.http_last_queue_timeout, queue_timeout_ms: state.facade.config.lane_queue_timeout(), execution_timeout_ms: timeout_ms }
+	return ExecutorLoad{ vjsx_lanes: metrics, available: true, embedded: true, concurrency_observed: true, capacity: state.lanes.len - int(state.job_lane_id != ''), occupied: occupied, inflight: inflight, usable: usable, waiting: state.http_waiting, stopping: state.stopping, queue_waits_total: state.http_queue_waits, queue_timeouts_total: state.http_queue_timeouts, last_queue_timeout_unix: state.http_last_queue_timeout, queue_timeout_ms: state.facade.config.lane_queue_timeout(), execution_timeout_ms: timeout_ms }
 }
 
 // Scheduled IMAP and other asynchronous host operations can occupy a single

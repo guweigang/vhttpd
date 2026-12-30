@@ -1,6 +1,7 @@
 module executor
 
 import time
+import os
 import state_store
 
 pub fn (e InProcVjsxExecutor) remember_app(mut app EmbeddedHost) {
@@ -19,6 +20,12 @@ pub fn new_inproc_vjsx_executor(input VjsxRuntimeFacadeConfig) InProcVjsxExecuto
 				id: 'lane_${i}'
 			}
 		}
+	}
+	mut job_lane_id := ''
+	entry := config.variables.policy('vjsx_job_entry')
+	if lanes.len > 0 && entry != '' && entry == os.file_name(config.app_entry) {
+		job_lane_id = 'scheduled'
+		lanes << VjsxExecutionLane{id: job_lane_id}
 	}
 	mut hosts := []VjsxLaneHost{}
 	for _ in 0 .. lanes.len {
@@ -51,6 +58,7 @@ pub fn new_inproc_vjsx_executor(input VjsxRuntimeFacadeConfig) InProcVjsxExecuto
 	now_ms := time.now().unix_milli()
 	mut runner := InProcVjsxExecutor{
 		state: &VjsxExecutorState{
+			job_lane_id: job_lane_id
 			egress_cache: routes
 			facade:                                  VjsxRuntimeFacade{
 				config: config

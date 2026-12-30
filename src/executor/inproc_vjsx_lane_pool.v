@@ -14,9 +14,11 @@ pub fn (e InProcVjsxExecutor) select_next_lane() !VjsxExecutionLane {
 		return error('inproc_vjsx_executor_no_lanes')
 	}
 	now := time.sys_mono_now()
+	if state.job_commit { return error('inproc_vjsx_executor_no_available_lane') }
 	mut cooling := 0
-	for offset in 0 .. state.lanes.len {
-		idx := (state.rr_index + offset) % state.lanes.len
+	foreground := state.lanes.len - int(state.job_lane_id != '')
+	for offset in 0 .. foreground {
+		idx := (state.rr_index + offset) % foreground
 		if idx < state.lane_health.len && state.lane_health[idx].cooling(now) {
 			cooling++
 			continue
@@ -33,7 +35,7 @@ pub fn (e InProcVjsxExecutor) select_next_lane() !VjsxExecutionLane {
 		state.rr_index = (idx + 1) % state.lanes.len
 		return state.lanes[idx]
 	}
-	if cooling == state.lanes.len { return error('inproc_vjsx_executor_lane_backoff') }
+	if cooling == foreground { return error('inproc_vjsx_executor_lane_backoff') }
 	return error('inproc_vjsx_executor_no_available_lane')
 }
 
@@ -68,6 +70,7 @@ fn (e InProcVjsxExecutor) select_lane_by_id(lane_id string) !VjsxExecutionLane {
 		state.mu.unlock()
 	}
 	if state.stopping { return error('inproc_vjsx_executor_closed') }
+	if state.job_commit { return error('inproc_vjsx_executor_no_available_lane') }
 	for idx, lane in state.lanes {
 		if lane.id != lane_id {
 			continue
@@ -189,6 +192,19 @@ fn (e InProcVjsxExecutor) acquire_lane_by_id(lane_id string, timeout_ms int) !Vj
 	return error('inproc_vjsx_executor_no_available_lane')
 }
 
+// A task completion channel only wakes the submitter. HTTP and MCP wait
+// separately for pool capacity. Publish after dropping state.mu so a waiter
+// can immediately retry selection, including a release just before select.
+fn (state &VjsxExecutorState) signal_lane_available() {
+	ch := state.lane_avail_ch
+	if ch.cap > 0 {
+		select {
+			ch <- true {}
+			else {}
+		}
+	}
+}
+
 pub fn (e InProcVjsxExecutor) release_lane(lane_id string) {
 	if lane_id == '' {
 		return
@@ -208,12 +224,6 @@ pub fn (e InProcVjsxExecutor) release_lane(lane_id string) {
 		break
 	}
 	state.mu.unlock()
-	ch := state.lane_avail_ch
-	if ch.cap > 0 {
-		select {
-			ch <- true {}
-			else {}
-		}
-	}
+	state.signal_lane_available()
 	e.try_schedule_websocket_mailboxes()
 }

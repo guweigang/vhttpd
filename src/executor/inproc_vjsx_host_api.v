@@ -48,6 +48,9 @@ fn InProcVjsxHostApi.builder(mut state VjsxExecutorState, idx int, mut cache con
 		name:  'sessionStore'
 		value: InProcVjsxHostApi.session_store_builder(mut state, idx)
 	}, vjsx.HostObjectField{
+		name: 'jobCommit'
+		value: InProcVjsxHostApi.job_commit_builder(mut state, idx)
+	}, vjsx.HostObjectField{
 		name: 'mcpEvent'
 		value: state.mcp_signals.builder()
 	}, vjsx.HostObjectField{
