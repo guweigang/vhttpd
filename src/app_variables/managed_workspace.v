@@ -78,7 +78,8 @@ pub fn (s Store) access(op string, auth string, input map[string]string) !string
 	}
 	if s.declares('managed_job_seconds') {
 		if op == 'job_next' { return s.next_job()! }
-		if op == 'job_finish' { return s.finish_job(input['id'], input['result'] == 'ok')! }
+		if op == 'job_validate' { return s.validate_job(input['id'], input['lease'], input['mailbox'])! }
+		if op == 'job_finish' { return s.finish_job(input['id'], input['result'] == 'ok', input['lease'])! }
 	}
 	scoped := s.scope(auth)!
 	if op in ['consume', 'subscribe', 'audit', 'report'] {

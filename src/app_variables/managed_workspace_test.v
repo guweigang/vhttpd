@@ -89,6 +89,31 @@ fn test_workspace_scope_and_vault() ! {
 		if _ := s.read_job_scope(a.workspace) {
 			assert false
 		}
+		s.access('settings', users[0], {
+			'mail_address': 'fixture@example.invalid'
+			'mail_password': 'fixture'
+			'mail_imap_host': 'imap.example.invalid'
+			'mail_imap_port': '993'
+			'mail_imap_tls': 'tls'
+			'mail_smtp_host': 'smtp.example.invalid'
+			'mail_smtp_port': '465'
+			'mail_smtp_tls': 'tls'
+		})!
+		s.access('subscribe', users[0], {'enabled': 'true'})!
+		job := json.decode[map[string]string](s.next_job()!)!
+		assert job['lease'] != ''
+		s.validate_job(a.workspace, job['lease'], job['mailbox'])!
+		if _ := s.validate_job(a.workspace, job['lease'], 'changed@example.invalid') {
+			assert false
+		}
+		s.access('subscribe', users[0], {'enabled': 'false'})!
+		s.access('subscribe', users[0], {'enabled': 'true'})!
+		if _ := s.validate_job(a.workspace, job['lease'], job['mailbox']) {
+			assert false
+		}
+		if _ := s.finish_job(a.workspace, true, job['lease']) {
+			assert false
+		}
 		s.access('logout', users[0], {})!
 		assert s.principal(users[0]) == ''
 		assert s.principal(users[1]) == 'owner'

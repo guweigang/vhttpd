@@ -145,6 +145,7 @@ fn (s Store) next_job() !string {
 	})!
 	return json.encode({
 		'workspace_id': selected.id
+		'lease': (now + 120).str()
 		'mailbox':      scoped.managed_mail()!['address']
 	})
 }
@@ -157,14 +158,26 @@ pub fn (s Store) read_job_scope(id string) !Store {
 	return scoped
 }
 
-fn (s Store) finish_job(id string, ok bool) !string {
+fn (s Store) validate_job(id string, lease string, mailbox string) !string {
+	scoped := s.read_job_scope(id)!
+	mut db := scoped.open()!
+	job := json.decode[WorkspaceJob](db.get('subscriptions', scoped.key)!.value)!
+	if lease == '' || job.due.str() != lease || !job.enabled
+		|| scoped.managed_mail()!['address'] != mailbox {
+		return error('stale_job')
+	}
+	return '{"ok":true}'
+}
+
+fn (s Store) finish_job(id string, ok bool, lease string) !string {
 	scoped := s.read_job_scope(id)!
 	mut db := scoped.open()!
 	now := time.now().unix()
 	interval := s.policy('managed_job_seconds').int()
 	if interval < 1 { return error('invalid_interval') }
-	db.update('subscriptions', scoped.key, fn [now, ok, interval] (raw string) !string {
+	db.update('subscriptions', scoped.key, fn [now, ok, interval, lease] (raw string) !string {
 		mut job := json.decode[WorkspaceJob](raw)!
+		if !job.enabled || (lease != '' && lease != job.due.str()) { return error('stale_job') }
 		job.last = now
 		job.result = if ok { 'ok' } else { 'error' }
 		job.failures = if ok {
