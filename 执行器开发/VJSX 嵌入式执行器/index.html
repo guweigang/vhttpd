@@ -8895,13 +8895,20 @@ Timeout --&gt; |否| Sleep["sleep 固定周期"] --&gt; TryPick</code></pre>
 <td>订阅的运行间隔。由 app_startup 注册 VJSX 定时任务并主动领取。</td>
 </tr>
 <tr>
+<td>vjsx_job_entry</td>
+<td>可选，填写入口文件名，例如 <code>app.mts</code>。匹配的引擎在原有前台通道之外分配一个专供定时任务的通道。留空时维持原调度。</td>
+</tr>
+<tr>
 <td>vjsx_queue_timeout_ms</td>
 <td>HTTP 和 MCP 等待 VJSX 执行通道的上限，取值 1 到 60000 毫秒。默认 1000。</td>
 </tr>
 </tbody>
 </table>
 <p>工作区所有者通过 report 查看用量、订阅状态和最近 200 条审计记录。subscribe 接受字符串 enabled。已登录的调用方可调用 audit 记录 action 和 outcome，主体由宿主从凭据解析。只使用固定事件名，不把用户文本、地址、密钥或邮件原文放入日志。滚动记录不替代独立的审计归档。</p>
-<p>受信任的应用定时任务使用 job_next 领取一个到期工作区，返回 workspace_id 和 mailbox。只允许在应用内部将 <code>Job &lt;workspace_id&gt;</code> 传给 mail.list 和 mail.read。该值不能用于 HTTP 或 MCP 登录。调用 job_finish 并提供 id 和 result（ok 或 error）以记录完成时间和退避状态。不要将宿主操作名从外部请求直接转发。</p>
+<p>受信任的应用定时任务使用 job_next 领取一个到期工作区，返回 workspace_id、mailbox 和 lease。只允许在应用内部将 <code>Job &lt;workspace_id&gt;</code> 传给 mail.list 和 mail.read。该值不能用于 HTTP 或 MCP 登录。调用 job_finish 并提供 id、原 lease 和 result（ok 或 error）以记录完成时间和退避状态。不要将宿主操作名从外部请求直接转发。</p>
+<p>监控的 HTTP capacity、occupied、inflight 和 usable 只统计前台通道。通道明细保留 scheduled，便于判断后台任务是否正在执行。调度器释放通道后要同时通知池中的等待者。仅通知任务提交者会让排队请求一直等到其他请求释放通道或排队截止。详见<a href="../../vjsx-scheduled-lane-benchmark/">复现与实测</a>。</p>
+<p>启用独立调度后，后台与前台使用不同的 JS 堆。模块级变量和初始化标记各自独立，跨通道一致性应以持久化状态为准。把网络请求放在临界区外。仅当需要与前台互斥时，在定时任务内调用 <code>vhttpdHost.jobCommit("try")</code>。若前台繁忙或已有 HTTP 排队，返回 false，任务应异步退让并限制重试时间。成功后执行短事务，在 finally 中调用 <code>jobCommit("leave")</code>。退出任务时宿主也会释放占用。互斥只覆盖同一执行器，不能代替数据库事务或跨进程锁。</p>
+<p>托管收信示例中，在提交前用 <code>managedAccess("job_validate", "", JSON.stringify({id, lease, mailbox}))</code> 复查工作区、订阅和邮箱，并在事务内重新检查邮件是否已被手动导入。过期任务丢弃本次结果。只有新增消息提交成功后才发布 MCP 通知。</p>
 <p>通用离线文件工具可用 <code>make test-vault-stream</code> 构建并验证。调用 <code>bin/vault-stream seal KEY INPUT NEW_OUTPUT</code> 或 <code>bin/vault-stream open KEY INPUT NEW_OUTPUT</code>。密钥为单独的 32 字节随机数的十六进制文本，权限 0600。使用 libsodium secretstream 分块加密，调用方应在私有临时目录中解密并等待成功退出后再使用结果。</p>
 <h3 id="api">邮件宿主 API</h3>
 <p><code>globalThis.vhttpdHost.mail</code> 的四个方法均返回 Promise。应用须启用 <code>enable_network</code>，并通过应用变量或 <code>mail</code> 凭据配置邮箱。发送使用 SMTP，查询和读取使用 IMAP 的 <code>INBOX</code>。</p>
