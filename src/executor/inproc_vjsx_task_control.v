@@ -124,6 +124,7 @@ fn (e InProcVjsxExecutor) finish_task(mut control ExecutorTaskControl) {
 	}
 	state.release_websocket_mailbox_claim_locked(control.mailbox_key, control)
 	state.mu.unlock()
+	if owns_lane { state.signal_lane_available() }
 	control.mu.@lock()
 	control.phase = if control.reason == '' { .completed } else { .cancelled }
 	control.mu.unlock()
@@ -142,6 +143,7 @@ fn (e InProcVjsxExecutor) cancel_task(mut control ExecutorTaskControl, reason st
 	}
 	control.reason = reason
 	pending := control.phase == .pending
+	releasing := pending && control.owns_lane
 	if pending {
 		control.phase = .cancelled
 		state.release_websocket_mailbox_claim_locked(control.mailbox_key, control)
@@ -176,6 +178,7 @@ fn (e InProcVjsxExecutor) cancel_task(mut control ExecutorTaskControl, reason st
 	}
 	control.mu.unlock()
 	state.mu.unlock()
+	if releasing { state.signal_lane_available() }
 	signal_task_completion(mut control)
 	select {
 		control.started <- true {

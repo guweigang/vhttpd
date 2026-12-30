@@ -163,13 +163,7 @@ fn (e InProcVjsxExecutor) finish_lane_http_dispatch(idx int, lane_id string, suc
 		}
 	}
 	state.mu.unlock()
-	ch := state.lane_avail_ch
-	if ch.cap > 0 {
-		select {
-			ch <- true {}
-			else {}
-		}
-	}
+	state.signal_lane_available()
 	e.try_schedule_websocket_mailboxes()
 	return gc_ns
 }
