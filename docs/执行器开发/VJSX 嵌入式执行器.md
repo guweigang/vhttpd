@@ -335,11 +335,18 @@ export function mcp(ctx) {
 | managed_blob_bytes | 对工作区已有文件和新写入统一计算物理存储。重复内容只计一次。 |
 | managed_daily_limit | 通过 managedAccess 的 consume 操作原子预留，按 UTC 日期重置。由应用决定在哪个业务操作前预留。 |
 | managed_job_seconds | 订阅的运行间隔。由 app_startup 注册 VJSX 定时任务并主动领取。 |
+| vjsx_job_entry | 可选，填写入口文件名，例如 `app.mts`。匹配的引擎在原有前台通道之外分配一个专供定时任务的通道。留空时维持原调度。 |
 | vjsx_queue_timeout_ms | HTTP 和 MCP 等待 VJSX 执行通道的上限，取值 1 到 60000 毫秒。默认 1000。 |
 
 工作区所有者通过 report 查看用量、订阅状态和最近 200 条审计记录。subscribe 接受字符串 enabled。已登录的调用方可调用 audit 记录 action 和 outcome，主体由宿主从凭据解析。只使用固定事件名，不把用户文本、地址、密钥或邮件原文放入日志。滚动记录不替代独立的审计归档。
 
-受信任的应用定时任务使用 job_next 领取一个到期工作区，返回 workspace_id 和 mailbox。只允许在应用内部将 `Job <workspace_id>` 传给 mail.list 和 mail.read。该值不能用于 HTTP 或 MCP 登录。调用 job_finish 并提供 id 和 result（ok 或 error）以记录完成时间和退避状态。不要将宿主操作名从外部请求直接转发。
+受信任的应用定时任务使用 job_next 领取一个到期工作区，返回 workspace_id、mailbox 和 lease。只允许在应用内部将 `Job <workspace_id>` 传给 mail.list 和 mail.read。该值不能用于 HTTP 或 MCP 登录。调用 job_finish 并提供 id、原 lease 和 result（ok 或 error）以记录完成时间和退避状态。不要将宿主操作名从外部请求直接转发。
+
+监控的 HTTP capacity、occupied、inflight 和 usable 只统计前台通道。通道明细保留 scheduled，便于判断后台任务是否正在执行。调度器释放通道后要同时通知池中的等待者。仅通知任务提交者会让排队请求一直等到其他请求释放通道或排队截止。详见[复现与实测](../vjsx-scheduled-lane-benchmark.md)。
+
+启用独立调度后，后台与前台使用不同的 JS 堆。模块级变量和初始化标记各自独立，跨通道一致性应以持久化状态为准。把网络请求放在临界区外。仅当需要与前台互斥时，在定时任务内调用 `vhttpdHost.jobCommit("try")`。若前台繁忙或已有 HTTP 排队，返回 false，任务应异步退让并限制重试时间。成功后执行短事务，在 finally 中调用 `jobCommit("leave")`。退出任务时宿主也会释放占用。互斥只覆盖同一执行器，不能代替数据库事务或跨进程锁。
+
+托管收信示例中，在提交前用 `managedAccess("job_validate", "", JSON.stringify({id, lease, mailbox}))` 复查工作区、订阅和邮箱，并在事务内重新检查邮件是否已被手动导入。过期任务丢弃本次结果。只有新增消息提交成功后才发布 MCP 通知。
 
 通用离线文件工具可用 `make test-vault-stream` 构建并验证。调用 `bin/vault-stream seal KEY INPUT NEW_OUTPUT` 或 `bin/vault-stream open KEY INPUT NEW_OUTPUT`。密钥为单独的 32 字节随机数的十六进制文本，权限 0600。使用 libsodium secretstream 分块加密，调用方应在私有临时目录中解密并等待成功退出后再使用结果。
 
