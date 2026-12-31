@@ -6,6 +6,7 @@
 .vm-art{padding:40px;display:flex;flex-direction:column;justify-content:space-between;gap:24px;color:#fff;background:radial-gradient(circle at 80% 42%,#8873fa48,transparent 48%),linear-gradient(145deg,#1d1d49,#393087 65%,#5444bd)}
 .vm-brand{display:flex;align-items:center;gap:11px;font-size:22px;font-weight:700;letter-spacing:-.5px}
 .vm-brand>img{height:40px;width:40px;flex:none;border-radius:11px}
+.vm-brand>img.vm-vman,.vm-emblem{background:#fff}
 .vm-emblem{width:22px;height:22px;border-radius:6px;flex:none}
 .vm-art>svg{display:block;width:100%;height:auto;max-height:278px;align-self:center}
 .vm-art h2{margin:0 0 6px;color:white;font-size:21px;line-height:1.45;letter-spacing:0;font-weight:650}
@@ -62,6 +63,7 @@
 .vm-panel .vm-legal a:hover,.vm-panel .vm-consent a:hover{text-decoration:underline}
 .vm-panel .vm-imprint{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px 14px;margin:4px 0 0;font-size:12px;line-height:22px}
 .vm-panel .vm-imprint a{color:#59657d;text-decoration:none;white-space:nowrap}
+.vm-panel .vm-imprint .vm-security{display:inline-flex;align-items:center;gap:5px}
 .vm-panel .vm-imprint a:hover,.vm-panel .vm-imprint a:focus-visible{color:#493fc1;text-decoration:underline}
 .vm-panel .vm-consent{display:flex;align-items:flex-start;gap:9px;margin:16px 0;color:#47546c;font-size:13px;line-height:22px}
 form.vm-panel .vm-consent,.vm-panel form .vm-consent{margin-bottom:0}

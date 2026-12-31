@@ -1,13 +1,16 @@
 // Real product and broker handlers, with in-memory database and vault fixtures.
 import {http as auth} from '../server.mjs'
 import {vmanSession} from '../../vxcloud/lib/auth.mjs'
-import {sha256Hex,pbkdf2Sha256Hex} from '../../vxcloud/lib/crypto.mjs'
+import {sha256Hex} from '../../vxcloud/lib/crypto.mjs'
 import {http as mail} from 'agentmail-hosted'
 const check=(condition,info)=>{if(!condition)throw Error(info)}
 let owner='',claims=0,uses=0,link='',user,metadata
 globalThis.fixtureAccess=(op,bearer,raw)=>{
  const {proof,invite}=JSON.parse(raw)
- if(op==='view')return JSON.stringify({workspace_id:'f'.repeat(24),owner:true})
+ if(op==='identity_info')return JSON.stringify({account:'f'.repeat(24)})
+ if(op==='issue')return '{"ok":true}'
+ if(op==='identity_devices')return JSON.stringify([{current:'true',fresh:'true',verified_until:String(Math.floor(Date.now()/1000)+300)}])
+ if(op==='view')return JSON.stringify({workspace_id:(bearer==='Bearer other'?'e':'f').repeat(24),owner:true})
  if(op==='status')return '{"hosted":true}'
  if(op==='identity_login'){
   if(!owner||owner!==proof)throw Error('identity_unlinked')
@@ -29,8 +32,8 @@ globalThis.fixtureAccess=(op,bearer,raw)=>{
 const ctx=(path,headers,input)=>({path,method:'POST',setHeader(){},header:k=>headers[k],
  jsonBody:()=>input,json:(body,status)=>({body,status})})
 const verifier='a'.repeat(64)
-async function grant(client,mode='login'){
- const res=await auth(ctx('/api',{'x-vman':'1','content-type':'application/json',origin:'https://auth.vman.pub',cookie:'__Host-vman=fixture'},
+async function grant(client,mode='login',actor='fixture'){
+ const res=await auth(ctx('/api',{'x-vman':'1','content-type':'application/json',origin:'https://auth.vman.pub',cookie:'__Host-vman='+actor},
  {op:'grant',mode,client,challenge:sha256Hex(verifier)}))
  check(res.status===200,'issue grant')
  return {mode,code:res.body.code,verifier}
@@ -55,10 +58,11 @@ const db={
  },
  async execute(sql,p){
   if(sql.startsWith('UPDATE wcp_invite_codes'))uses++
-  if(sql.startsWith('INSERT INTO wcp_users'))user={user_id:p[0],email:p[1],display_name:p[2],role:p[5],status:p[7]}
+  if(sql.startsWith('INSERT INTO wcp_users'))user={user_id:p[0],email:null,display_name:p[1],role:p[2],status:p[4]}
   if(sql.startsWith('INSERT INTO wcp_vman_accounts'))metadata={account_label:p[1],binding_id:p[2]}
   if(sql.startsWith('DELETE FROM wcp_vman_accounts'))metadata=null
   if(sql.startsWith('DELETE FROM wcp_vman_links'))link=''
+  if(sql.startsWith('UPDATE wcp_vman_links'))link=p[0]
   if(sql.startsWith('INSERT INTO wcp_vman_links'))link=p[0]
  }
 }
@@ -78,6 +82,16 @@ async function silent(client){
  return {mode:'login',code:body.code,verifier}
 }
 async function testSSO(){
+ const issue=t=>mail(ctx('/manage',{origin:'https://mail.vman.pub',host:'mail.vman.pub','content-type':'application/json','x-agentmail-dashboard':'1','x-vman-code':t?.code,'x-vman-verifier':t?.verifier},{op:'issue',data:{name:'fixture'}}))
+ check((await issue()).body.error==='stepup_required','mail sensitive API rejects missing ticket')
+ check((await issue(await grant('mail','stepup','other'))).body.error==='identity_mismatch','different account')
+ check((await issue(await grant('cloud','stepup'))).status!==200,'wrong audience')
+ check((await issue(await grant('mail','login'))).status!==200,'wrong purpose')
+ const ticket=await grant('mail','stepup')
+ check((await issue(ticket)).body.ok,'verified product write')
+ check((await issue(ticket)).status!==200,'stepup replay')
+ console.log('PASS step-up purpose, account, audience and replay')
+
  check((await probe('other')).status===400,'unknown product')
  const foreign=ctx('/api',{origin:'https://cloud.vman.pub','content-type':'application/json','x-vman':'1'},{op:'silent',client:'cloud',challenge:sha256Hex(verifier)})
  check((await auth(foreign)).status===400,'direct cross-origin post blocked')
@@ -113,27 +127,22 @@ async function run(){
  check((await cloud(open)).token&&uses===1,'cloud activate')
  await rejects(cloud(open),'IDENTITY_CONFLICT')
  check((await cloud(await silent('cloud'))).token&&uses===1,'cloud login')
- const authed=data=>vmanSession({header:()=> 'https://cloud.vman.pub'},db,{passwordIterations:2},data,{token:'fixture'})
+ const authed=data=>vmanSession({header:()=> 'https://cloud.vman.pub'},db,{consoleSessionSeconds:300},data,{token:'vxvm_'+'a'.repeat(56)})
  const info=()=>authed({mode:'info'})
  const current=await info()
  check(current.linked&&current.account==='ffffffff'&&!current.canUnlink,'sole login protected')
- await rejects(authed({mode:'unlink',bindingId:current.bindingId,password:'password123'}),'LAST_LOGIN')
+ await rejects(authed({mode:'unlink',bindingId:current.bindingId}),'INVALID_LOGIN')
  user.email='developer@example.org'
- user.password_salt='12345678'
- user.password_hash=pbkdf2Sha256Hex('password123',user.password_salt,2)
  metadata=null
  check((await info()).linked&&!(await info()).account,'preexisting binding')
  const known=await authed({...await silent('cloud'),mode:'identify'})
- check(known.account==='ffffffff'&&known.canUnlink,'verified backfill')
- const unlink={mode:'unlink',bindingId:known.bindingId,password:'password123'}
- await rejects(authed({...unlink,password:'incorrect'}),'INVALID_CREDENTIALS')
- check((await info()).linked,'failed password preserves link')
- check(!(await authed(unlink)).linked&&!link,'unlink')
- await rejects(authed({...await silent('cloud'),mode:'identify'}),'BINDING_CHANGED')
- check((await cloud(await silent('cloud'))).activation&&!link,'unlinked cannot sign in')
- check((await authed(await grant('cloud','bind'))).linked,'rebind')
- await rejects(authed(unlink),'BINDING_CHANGED')
- check((await info()).linked,'stale removal rejected')
+ check(known.account==='ffffffff'&&!known.canUnlink,'verified backfill')
+ const rotate=async id=>authed({mode:'rotate',bindingId:id,previous:await grant('cloud','rotate_old'),next:await grant('cloud','rotate_new','other')})
+ await rejects(rotate('stale'),'BINDING_CHANGED')
+ check((await info()).account==='ffffffff','preserves original binding')
+ const result=await rotate(known.bindingId)
+ check(result.token&&result.user.userId===user.user_id&&(await info()).account==='eeeeeeee','rotate ownership')
+ check((await cloud(await silent('cloud'))).activation&&uses===1,'previous account loses access')
  console.log('PASS product activation, retries, isolation and direct login')
 }
 run().catch(e=>console.error('FAIL',e.message))

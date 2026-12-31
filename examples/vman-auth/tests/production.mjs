@@ -7,6 +7,10 @@ globalThis.vhttpdHost = {managedAccess(op,auth,raw) {
   const {proof}=JSON.parse(raw)
   if(op==='view') return JSON.stringify({owner:true,workspace_id:auth.slice(7)})
   if(op==='identity_create')return JSON.stringify({token:'dummy-'+(++counter)})
+  if(op==='identity_verify'){
+    if(accounts.get(proof)!==auth.slice(7))throw Error('identity_mismatch')
+    return '{"ok":true}'
+  }
   if(op==='identity_login'){
     if(!accounts.has(proof))throw Error('identity_unlinked')
     return JSON.stringify({token:accounts.get(proof)})
@@ -61,6 +65,14 @@ async function run(){
    check((await call(input,start.cookie)).status===400,'state reuse')
   }
   console.log('PASS '+provider+' handler, repeat login and state consumption')
+ }
+ for(const id of ['dummy-1','dummy-2']){
+  const cookie='__Host-vman='+id
+  const start=await call({op:'start',provider:'google',verify:true},cookie)
+  const url=new URL(start.body.url)
+  const input={op:'finish',provider:'google',state:url.searchParams.get('state'),code:'fixture'}
+  const done=await call(input,cookie+'; '+start.cookie)
+  check(!done.cookie&&(id==='dummy-1'?done.body.error==='identity_mismatch':done.body.ok),'same-account reauthentication')
  }
  check(counter===2&&accounts.size===2,'subject isolation')
  console.log('PASS production handler')
