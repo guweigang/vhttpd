@@ -16,10 +16,8 @@ CREATE TABLE IF NOT EXISTS wcp_invite_codes (
 
 CREATE TABLE IF NOT EXISTS wcp_users (
   user_id VARCHAR(64) PRIMARY KEY,
-  email VARCHAR(256) NOT NULL UNIQUE,
+  email VARCHAR(256) UNIQUE,
   display_name VARCHAR(128) NOT NULL DEFAULT '',
-  password_salt VARCHAR(64) NOT NULL,
-  password_hash VARCHAR(128) NOT NULL,
   role VARCHAR(32) NOT NULL DEFAULT 'developer',
   invite_code VARCHAR(64) NOT NULL DEFAULT '',
   status VARCHAR(32) NOT NULL DEFAULT 'active',
@@ -28,7 +26,7 @@ CREATE TABLE IF NOT EXISTS wcp_users (
 
 CREATE TABLE IF NOT EXISTS wcp_vman_links (
   subject_hash TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL
+  user_id TEXT NOT NULL UNIQUE
 );
 
 CREATE TABLE IF NOT EXISTS wcp_vman_accounts (

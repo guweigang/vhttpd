@@ -58,20 +58,6 @@ export function timingSafeEqual(left, right) {
   return diff === 0;
 }
 
-// PBKDF2-HMAC-SHA256 (RFC 2898, 1 block = 32 bytes) compatible with vjsx & Node.
-export function pbkdf2Sha256Hex(password, saltHex, iterations = 10000) {
-  const pwd = toBytes(password);
-  const salt = Buffer.from(saltHex, 'hex');
-  const blockIndex = new Uint8Array([0, 0, 0, 1]);
-  let u = hmacSha256(pwd, concat(salt, blockIndex));
-  const out = new Uint8Array(u);
-  for (let i = 1; i < iterations; i++) {
-    u = hmacSha256(pwd, u);
-    for (let j = 0; j < out.length; j++) out[j] ^= u[j];
-  }
-  return Buffer.from(out).toString('hex');
-}
-
 export function deriveMasterKey(rawMasterKey) {
   const text = String(rawMasterKey || '').trim();
   if (text.length < 16) {

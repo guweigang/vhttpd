@@ -10,6 +10,7 @@ import {decryptSecret, encryptSecret} from '../lib/crypto.mjs';
 function createMockPgDb() {
   const tables = {
     wcp_invite_codes: new Map(),
+    links:new Map(), labels:new Map(),
     wcp_users: new Map(),
     wcp_console_sessions: new Map(),
     wcp_access_tokens: new Map(),
@@ -44,23 +45,25 @@ function createMockPgDb() {
       if (r) r.used_count += 1;
       return {rows: [], affectedRows: r ? 1 : 0};
     }
-    if (q.startsWith('SELECT user_id FROM wcp_users WHERE email = $1')) {
-      const found = Array.from(tables.wcp_users.values()).filter(u => u.email === params[0]);
-      return {rows: found};
+    if(q.startsWith('CREATE TABLE IF NOT EXISTS wcp_vman'))return {rows:[]}
+    if(q.startsWith('INSERT INTO wcp_vman_links')){
+      tables.links.set(params[0],params[1]);return {rows:[]}
     }
-    if (q.startsWith('SELECT user_id, email, display_name, password_salt, password_hash, role, status FROM wcp_users WHERE email = $1')) {
-      const found = Array.from(tables.wcp_users.values()).filter(u => u.email === params[0]);
-      return {rows: found};
+    if(q.startsWith('INSERT INTO wcp_vman_accounts')){
+      tables.labels.set(params[0],{account_label:params[1],binding_id:params[2]});return {rows:[]}
     }
+    if(q.startsWith('SELECT user_id FROM wcp_vman_links'))return {rows:tables.links.has(params[0])?[{user_id:tables.links.get(params[0])}]:[]}
+    if(q.startsWith('SELECT subject_hash FROM wcp_vman_links'))return {rows:[...tables.links].filter(x=>x[1]===params[0]).map(x=>({subject_hash:x[0]}))}
+    if(q.startsWith('SELECT account_label'))return {rows:[tables.labels.get(params[0])]}
+    if(q.startsWith('SELECT user_id,email,display_name,role,status FROM wcp_users')||q.startsWith('SELECT user_id FROM wcp_users WHERE user_id'))return {rows:[tables.wcp_users.get(params[0])]}
     if (q.startsWith('SELECT user_id, email, display_name FROM wcp_users WHERE user_id = $1')) {
       const u = tables.wcp_users.get(params[0]);
       return {rows: u ? [u] : []};
     }
     if (q.startsWith('INSERT INTO wcp_users')) {
       tables.wcp_users.set(params[0], {
-        user_id: params[0], email: params[1], display_name: params[2],
-        password_salt: params[3], password_hash: params[4], role: params[5],
-        invite_code: params[6], status: params[7], created_ms: Number(params[8]),
+        user_id: params[0], email: null, display_name: params[1],role:params[2],
+        invite_code: params[3],status:params[4],created_ms:Number(params[5]),
       });
       return {rows: [], affectedRows: 1};
     }
@@ -272,6 +275,7 @@ function makeCtx(db, method, reqPath, {body, headers = {}, moduleRoot = '.'} = {
 
 async function runTests() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vxcloud-test-'));
+  const previousFetch=globalThis.fetch,oldKey=process.env.VMAN_CLOUD
   try {
     const config = readPlatformConfig({
       VXCLOUD_MASTER_KEY: 'test-master-key-at-least-32-chars-long',
@@ -301,24 +305,29 @@ async function runTests() {
     const refused = await app(makeCtx(db, 'POST', '/api/console/register', {
       body: {email:'alice@example.com',password:'password123',inviteCode:'BETA-2026'},
     }));
-    assert.equal(refused.status,400);
-    const aliceReg = await app(makeCtx(db, 'POST', '/api/console/register', {
-      body: {email: 'alice@example.com', password: 'password123', accepted: true, inviteCode: 'BETA-2026'},
-    }));
-    assert.equal(aliceReg.status, 201);
-    const bobReg = await app(makeCtx(db, 'POST', '/api/console/register', {
-      body: {email: 'bob@example.com', password: 'password123', accepted: true, inviteCode: 'BETA-2026'},
-    }));
-    assert.equal(bobReg.status, 201);
-
-    // The browser gets a per-tab guard. The HTTPS cookie is the only bearer.
-    const headers = {origin:config.publicBaseURL, 'x-vxcloud-session':'new'};
-    const browserLogin = await app(makeCtx(db,'POST','/api/console/login',{
-      headers, body:{email:'alice@example.com', password:'password123'},
-    }));
+    assert.equal(refused.status,410)
+    assert.equal((await app(makeCtx(db,'POST','/api/console/login',{body:{}}))).status,410)
+    process.env.VMAN_CLOUD='f'.repeat(64)
+    const headers={origin:'https://cloud.vman.pub','x-vxcloud-session':'new'}
+    globalThis.fetch=async(url,request)=>{
+      assert.equal(url,'http://127.0.0.1:19887/internal/exchange')
+      const {code}=JSON.parse(request.body)
+      return {ok:true,json:async()=>({credential:code,account:code.slice(0,24)})}
+    }
+    const grant=(id,mode='activate',browser=false)=>app(makeCtx(db,'POST','/api/console/vman',{
+      headers:browser?headers:{origin:headers.origin},
+      body:{mode,code:id.repeat(64),verifier:'d'.repeat(64),accepted:true,inviteCode:'BETA-2026'}
+    }))
+    const aliceReg=await grant('a')
+    const bobReg=await grant('b')
+    assert.equal(aliceReg.status,200,JSON.stringify(aliceReg.body.error))
+    assert.equal(bobReg.status,200)
+    assert.equal(aliceReg.body.user.email,null)
+    assert.equal((await grant('a')).status,409)
+    const browserLogin=await grant('a','login',true)
     assert.equal(browserLogin.status,200);
     assert.ok(!browserLogin.body.token && browserLogin.body.session);
-    assert.match(browserLogin.headers['set-cookie'], /^__Secure-vxcloud_console=vxcs_[a-f0-9]{56}; Path=\/api\/console\/; HttpOnly; SameSite=Strict; Max-Age=28800; Secure$/);
+    assert.match(browserLogin.headers['set-cookie'], /^__Secure-vxcloud_console=vxvm_[a-f0-9]{56}; Path=\/api\/console\/; HttpOnly; SameSite=Strict; Max-Age=28800; Secure$/);
     const cookie = browserLogin.headers['set-cookie'].split(';')[0];
     const restore=()=>app(makeCtx(db,'POST','/api/console/session',{headers:{...headers,cookie}}));
     assert.equal((await restore()).body.session,browserLogin.body.session);
@@ -330,32 +339,37 @@ async function runTests() {
     } finally { Date.now=savedNow; }
 
     // 3rd registration must fail (invite exhausted)
-    const carolReg = await app(makeCtx(db, 'POST', '/api/console/register', {
-      body: {email: 'carol@example.com', password: 'password123', accepted: true, inviteCode: 'BETA-2026'},
-    }));
+    const carolReg=await grant('c')
     assert.equal(carolReg.status, 403);
 
     // 3. Alice & Bob create projects, environments, and PAT tokens
+    const stepHeaders=id=>({'x-vman-code':id.repeat(64),'x-vman-verifier':'d'.repeat(64)})
+    for(const path of ['tokens','tokens/revoke','envs','envs/credentials']){
+      for(const wrong of [false,true]){
+        const refused=await app(makeCtx(db,'POST','/api/console/'+path,{headers:{authorization:'Bearer '+aliceReg.body.token,...(wrong?stepHeaders('b'):{})},body:{}}))
+        assert.equal(refused.body.error.code,wrong?'IDENTITY_MISMATCH':'STEPUP_REQUIRED')
+      }
+    }
     const alicePrj = await app(makeCtx(db, 'POST', '/api/console/projects', {
       headers: {authorization: 'Bearer ' + aliceReg.body.token}, body: {name: 'Alice Shop'},
     }));
     const aliceEnv = await app(makeCtx(db, 'POST', '/api/console/envs', {
-      headers: {authorization: 'Bearer ' + aliceReg.body.token},
+      headers: {...stepHeaders('a'),authorization: 'Bearer ' + aliceReg.body.token},
       body: {projectId: alicePrj.body.project.projectId, name: 'prod', wxAppId: 'wx_alice', wxAppSecret: 'sec_alice'},
     }));
     const alicePat = await app(makeCtx(db, 'POST', '/api/console/tokens', {
-      headers: {authorization: 'Bearer ' + aliceReg.body.token}, body: {name: 'alice-mac'},
+      headers: {...stepHeaders('a'),authorization: 'Bearer ' + aliceReg.body.token}, body: {name: 'alice-mac'},
     }));
 
     const bobPrj = await app(makeCtx(db, 'POST', '/api/console/projects', {
       headers: {authorization: 'Bearer ' + bobReg.body.token}, body: {name: 'Bob App'},
     }));
     const bobEnv = await app(makeCtx(db, 'POST', '/api/console/envs', {
-      headers: {authorization: 'Bearer ' + bobReg.body.token},
+      headers: {...stepHeaders('b'),authorization: 'Bearer ' + bobReg.body.token},
       body: {projectId: bobPrj.body.project.projectId, name: 'prod', wxAppId: 'wx_bob', wxAppSecret: 'sec_bob'},
     }));
     const bobPat = await app(makeCtx(db, 'POST', '/api/console/tokens', {
-      headers: {authorization: 'Bearer ' + bobReg.body.token}, body: {name: 'bob-mac'},
+      headers: {...stepHeaders('b'),authorization: 'Bearer ' + bobReg.body.token}, body: {name: 'bob-mac'},
     }));
 
     const aliceEnvId = aliceEnv.body.environment.envId;
@@ -512,6 +526,8 @@ exports.main = async event => {
 
     console.log('vxcloud tests passed');
   } finally {
+    globalThis.fetch=previousFetch
+    if(oldKey===undefined)delete process.env.VMAN_CLOUD;else process.env.VMAN_CLOUD=oldKey
     fs.rmSync(tmpDir, {recursive: true, force: true});
   }
 }

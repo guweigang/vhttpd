@@ -193,12 +193,20 @@ async function main() {
   const inv = await httpJson('/api/admin/invites', {method: 'POST', token: ADMIN_TOKEN, body: {code: 'E2E-REAL', maxUses: 2}});
   assert.equal(inv.status, 201);
 
-  const alice = await httpJson('/api/console/register', {method: 'POST', body: {email: 'alice@vman.pub', password: 'password123', accepted: true, inviteCode: 'E2E-REAL'}});
-  assert.equal(alice.status, 201);
-  const bob = await httpJson('/api/console/register', {method: 'POST', body: {email: 'bob@vman.pub', password: 'password123', accepted: true, inviteCode: 'E2E-REAL'}});
-  assert.equal(bob.status, 201);
+  const origin='https://cloud.vman.pub'
+  const grant=(name,mode)=>({mode,code:name.repeat(64),verifier:'e'.repeat(64),accepted:true,inviteCode:'E2E-REAL'})
+  for(const route of ['login','register']){
+    assert.equal((await httpJson('/api/console/'+route,{method:'POST',body:{}})).status,410)
+  }
+  const activate=async name=>{
+    const res=await fetch(BASE+'/api/console/vman',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(grant(name,'activate'))})
+    const body=await res.json()
+    assert.equal(res.status,200,body?.error?.code)
+    return {body}
+  }
+  const alice=await activate('a'),bob=await activate('b')
   // Browser sessions and non-browser Bearer sessions are independent.
-  const dashboard = async (op, tag='new', cookie='', method='POST', body={}, origin=BASE) => {
+  const dashboard = async (op, tag='new', cookie='', method='POST', body={}, origin='https://cloud.vman.pub') => {
     const res=await fetch(BASE+'/api/console/'+op,{
       method, headers:{origin,cookie,'x-vxcloud-session':tag,'content-type':'application/json'},
       body:method==='POST'?JSON.stringify(body):undefined,
@@ -206,14 +214,14 @@ async function main() {
     const data=await res.json();
     return {status:res.status,data,cookie:res.headers.get('set-cookie')||''};
   };
-  const login=await dashboard('login','new','','POST',{email:'alice@vman.pub',password:'password123'});
+  const login=await dashboard('vman','new','','POST',grant('a','login'));
   assert.equal(login.status,200,login.data?.error?.code);
   assert.ok(!login.data.token && login.data.session);
   assert.ok(login.cookie.includes('HttpOnly') && login.cookie.includes('SameSite=Strict'));
   assert.ok(login.cookie.includes('Max-Age=28800') && login.cookie.includes('Path=/api/console/'));
   const tag=login.data.session, cookie=login.cookie.split(';')[0];
   assert.ok((await dashboard('session','new',cookie)).data.session===tag);
-  assert.equal((await dashboard('me',tag,cookie,'GET')).data.user.email,'alice@vman.pub');
+  assert.equal((await dashboard('me',tag,cookie,'GET')).data.user.userId,alice.body.user.userId);
   assert.equal((await dashboard('me','stale',cookie,'GET')).status,401);
   assert.equal((await dashboard('me','new',cookie,'GET')).status,401);
   assert.equal((await dashboard('logout',tag,cookie,'POST',{},'https://other.invalid')).status,403);
@@ -252,7 +260,8 @@ async function main() {
   const capsA = await aliceConn.ws.rpc('workbench/remote/capabilities');
   assert.equal(capsA.status, 200);
   assert.equal(capsA.body.mode, 'managed_env');
-  assert.equal(capsA.body.principal.email, 'alice@vman.pub');
+  assert.equal(capsA.body.principal.id, alice.body.user.userId);
+  assert.ok(!capsA.body.principal.email);
 
   const envsB = await bobConn.ws.rpc('workbench/remote/envs.list');
   assert.equal(envsB.status, 200);

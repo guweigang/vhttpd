@@ -1,12 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  authenticateConsole, consoleBrowser,
+  authenticateConsole, consoleBrowser, verifyConsoleWrite,
   createAccessToken,
   createInviteCode,
   listAccessTokens,
-  loginDeveloper, vmanSession,
-  registerDeveloper,
+  vmanSession,
   requireAdminToken,
   revokeAccessToken,
 } from './lib/auth.mjs';
@@ -128,21 +127,15 @@ export function createVxCloudApp(config, options = {}) {
         const session=await vmanSession(ctx,ctx.runtime.db,loginConfig,parseJsonBody(ctx,4096),browser)
         return reply(session,200)
       }
-      if (ctx.method === 'POST' && ctx.path === '/api/console/register') {
-        const body = parseJsonBody(ctx, 16384);
-        if (body?.accepted !== true) return ctx.json({error:{code:'CONSENT_REQUIRED'},requestId},400);
-        if(process.env.VMAN_CLOUD)return ctx.json({error:{code:'VMAN_REQUIRED'},requestId},403)
-        const session = await registerDeveloper(ctx.runtime.db, body, loginConfig);
-        return reply(session,201);
-      }
-      if (ctx.method === 'POST' && ctx.path === '/api/console/login') {
-        const body = parseJsonBody(ctx, 16384);
-        const session = await loginDeveloper(ctx.runtime.db, body, loginConfig);
-        return reply(session,200);
+      if (['/api/console/register','/api/console/login'].includes(ctx.path)) {
+        return ctx.json({error:{code:'VMAN_REQUIRED'},requestId},410);
       }
       if (ctx.path.startsWith('/api/console/')) {
         const user = await authenticateConsole(ctx, ctx.runtime.db, config, browser);
         const db = ctx.runtime.db;
+        if(ctx.method==='POST'&&['/api/console/tokens','/api/console/tokens/revoke','/api/console/envs','/api/console/envs/credentials'].includes(ctx.path)){
+          await verifyConsoleWrite(ctx,db,user)
+        }
         if (ctx.method === 'GET' && ctx.path === '/api/console/me') {
           return ctx.json({user, relayURL: config.relayURL, publicBaseURL: config.publicBaseURL}, 200);
         }

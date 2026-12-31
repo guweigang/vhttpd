@@ -49,7 +49,6 @@ export function readPlatformConfig(env = process.env) {
     maxBundleFiles: intEnv(env, 'VXCLOUD_MAX_BUNDLE_FILES', 512, 1, 4096),
     releaseCacheSize: intEnv(env, 'VXCLOUD_RELEASE_CACHE_SIZE', 64, 4, 512),
     envCacheTtlMs: intEnv(env, 'VXCLOUD_ENV_CACHE_TTL_MS', 5000, 100, 60000),
-    passwordIterations: intEnv(env, 'VXCLOUD_PASSWORD_ITERATIONS', 10000, 1000, 100000),
   });
 }
 

@@ -175,7 +175,7 @@ export VXCLOUD_DATA_ROOT="$work_root/data"
 export VXCLOUD_PUBLIC_BASE_URL="http://127.0.0.1:$http_port"
 export VXCLOUD_RELAY_URL="ws://127.0.0.1:$relay_port/relay"
 export VXCLOUD_ADMIN_TOKEN="e2e-admin-secret"
-export VXCLOUD_PASSWORD_ITERATIONS="1000"
+export VMAN_CLOUD="$(openssl rand -hex 32)"
 export VHTTPD_VJSX_BOOTSTRAP_TIMEOUT_MS="120000"
 
 "$vhttpd_bin" --config "$work_root/vhttpd.toml" >"$work_root/server.log" 2>&1 &

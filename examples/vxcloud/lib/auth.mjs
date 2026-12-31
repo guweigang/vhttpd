@@ -1,23 +1,5 @@
-import {pbkdf2Sha256Hex, randomHex, sha256Hex, timingSafeEqual} from './crypto.mjs';
+import {randomHex, sha256Hex, timingSafeEqual} from './crypto.mjs';
 import {VxCloudError, extractBearer} from './config.mjs';
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-export function normalizeEmail(raw) {
-  const email = String(raw || '').trim().toLowerCase();
-  if (!email || email.length > 200 || !EMAIL_RE.test(email)) {
-    throw new VxCloudError('INVALID_EMAIL', 400);
-  }
-  return email;
-}
-
-export function validatePassword(raw) {
-  const pwd = String(raw || '');
-  if (pwd.length < 8 || pwd.length > 128) {
-    throw new VxCloudError('INVALID_PASSWORD', 400, 'Password must be 8-128 characters');
-  }
-  return pwd;
-}
 
 export function requireAdminToken(ctx, config) {
   if (!config.adminToken) throw new VxCloudError('ADMIN_DISABLED', 403);
@@ -49,49 +31,41 @@ function isRetryableTxConflict(err) {
   return msg.includes('40001') || msg.includes('serialization') || msg.includes('concurrent update') || msg.includes('write conflict') || msg.includes('deadlock');
 }
 
-export async function registerDeveloper(db, {email, password, displayName = '', inviteCode = ''}, config, subject='', account='') {
-  const normalizedEmail = normalizeEmail(email);
-  const pwd = validatePassword(password);
-  const name = String(displayName || normalizedEmail.split('@')[0]).trim().slice(0, 128);
+async function activateDeveloper(db,inviteCode,config,subject,account) {
+  if(!subject||!account)throw new VxCloudError('INVALID_LOGIN',401)
+  const name='微信云开发者'
   const code = String(inviteCode || '').trim();
-  if (config.requireInvite && !code) {
+  if (!code) {
     throw new VxCloudError('INVITE_REQUIRED', 403, 'Invite code is required');
   }
   const now = Date.now();
   const userId = 'usr_' + randomHex(12);
-  const salt = randomHex(16);
-  const passwordHash = pbkdf2Sha256Hex(pwd, salt, config.passwordIterations);
-  const sessionToken = 'vxcs_' + randomHex(28);
+  const sessionToken = 'vxvm_' + randomHex(28);
   const sessionHash = sha256Hex(sessionToken);
   const expiresMs = now + config.consoleSessionSeconds * 1000;
 
   for (let attempt = 0; ; attempt++) {
     try {
       await db.transaction(async tx => {
-        const existing = await tx.query('SELECT user_id FROM wcp_users WHERE email = $1', [normalizedEmail], {timeoutMs: config.databaseTimeoutMs});
-        if (existing.rows.length > 0) throw new VxCloudError('EMAIL_EXISTS', 409);
-
-        if (config.requireInvite) {
-          const inv = await tx.query(
-            'SELECT code, max_uses, used_count, expires_ms FROM wcp_invite_codes WHERE code = $1 FOR UPDATE',
-            [code],
-            {timeoutMs: config.databaseTimeoutMs},
-          );
-          if (inv.rows.length !== 1) throw new VxCloudError('INVALID_INVITE_CODE', 403);
-          const row = inv.rows[0];
-          const expires = Number(row.expires_ms || 0);
-          if (expires > 0 && expires <= now) throw new VxCloudError('INVITE_EXPIRED', 403);
-          if (Number(row.used_count) >= Number(row.max_uses)) throw new VxCloudError('INVITE_EXHAUSTED', 403);
-          await tx.execute('UPDATE wcp_invite_codes SET used_count = used_count + 1 WHERE code = $1', [code], {timeoutMs: config.databaseTimeoutMs});
-        }
-
-        await tx.execute(
-          'INSERT INTO wcp_users (user_id, email, display_name, password_salt, password_hash, role, invite_code, status, created_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-          [userId, normalizedEmail, name, salt, passwordHash, 'developer', code, 'active', String(now)],
+        const inv = await tx.query(
+          'SELECT code, max_uses, used_count, expires_ms FROM wcp_invite_codes WHERE code = $1 FOR UPDATE',
+          [code],
           {timeoutMs: config.databaseTimeoutMs},
         );
-        if(subject)await rememberAccount(tx,userId,account)
-        if(subject)await tx.execute('INSERT INTO wcp_vman_links (subject_hash,user_id) VALUES ($1,$2)',[subject,userId],{timeoutMs:config.databaseTimeoutMs})
+        if (inv.rows.length !== 1) throw new VxCloudError('INVALID_INVITE_CODE', 403);
+        const row = inv.rows[0];
+        const expires = Number(row.expires_ms || 0);
+        if (expires > 0 && expires <= now) throw new VxCloudError('INVITE_EXPIRED', 403);
+        if (Number(row.used_count) >= Number(row.max_uses)) throw new VxCloudError('INVITE_EXHAUSTED', 403);
+        await tx.execute('UPDATE wcp_invite_codes SET used_count = used_count + 1 WHERE code = $1', [code], {timeoutMs: config.databaseTimeoutMs});
+
+        await tx.execute(
+          'INSERT INTO wcp_users (user_id, display_name, role, invite_code, status, created_ms) VALUES ($1,$2,$3,$4,$5,$6)',
+          [userId, name, 'developer', code, 'active', String(now)],
+          {timeoutMs: config.databaseTimeoutMs},
+        );
+        await rememberAccount(tx,userId,account)
+        await tx.execute('INSERT INTO wcp_vman_links (subject_hash,user_id) VALUES ($1,$2)',[subject,userId],{timeoutMs:config.databaseTimeoutMs})
         await tx.execute(
           'INSERT INTO wcp_console_sessions (token_hash, user_id, expires_ms, created_ms) VALUES ($1,$2,$3,$4)',
           [sessionHash, userId, String(expiresMs), String(now)],
@@ -108,31 +82,13 @@ export async function registerDeveloper(db, {email, password, displayName = '', 
   return {
     token: sessionToken,
     expiresAt: expiresMs,
-    user: {userId, email: normalizedEmail, displayName: name, role: 'developer'},
+    user: {userId, email: null, displayName: name, role: 'developer'},
   };
-}
-
-export async function loginDeveloper(db, {email, password}, config) {
-  const normalizedEmail = normalizeEmail(email);
-  const pwd = String(password || '');
-  const res = await db.query(
-    'SELECT user_id, email, display_name, password_salt, password_hash, role, status FROM wcp_users WHERE email = $1',
-    [normalizedEmail],
-    {timeoutMs: config.databaseTimeoutMs},
-  );
-  if (res.rows.length !== 1) throw new VxCloudError('INVALID_CREDENTIALS', 401);
-  const row = res.rows[0];
-  if (row.status !== 'active') throw new VxCloudError('ACCOUNT_DISABLED', 403);
-  const computed = pbkdf2Sha256Hex(pwd, row.password_salt, config.passwordIterations);
-  if (!timingSafeEqual(computed, row.password_hash)) {
-    throw new VxCloudError('INVALID_CREDENTIALS', 401);
-  }
-  return consoleSession(db,row,config)
 }
 
 async function consoleSession(db,row,config) {
   const now = Date.now();
-  const sessionToken = 'vxcs_' + randomHex(28);
+  const sessionToken = 'vxvm_' + randomHex(28);
   const sessionHash = sha256Hex(sessionToken);
   const expiresMs = now + config.consoleSessionSeconds * 1000;
   await db.execute(
@@ -166,7 +122,7 @@ export function consoleBrowser(ctx, config) {
   }
   const name = secure ? '__Secure-vxcloud_console' : 'vxcloud_console_' + (header('host').split(':').pop() || 'local');
   const raw = header('cookie').split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1);
-  const token = /^vxcs_[a-f0-9]{56}$/.test(raw || '') ? raw : '';
+  const token = /^vxvm_[a-f0-9]{56}$/.test(raw || '') ? raw : '';
   const stamp = value => sha256Hex('console-tab:' + value);
   const current = token ? stamp(token) : '';
   if (tag !== 'new' && tag !== current) throw new VxCloudError('SESSION_CHANGED',401);
@@ -183,7 +139,7 @@ export function consoleBrowser(ctx, config) {
     reply(result) {
       if (!result.token) return result;
       const {token:value, ...rest} = result;
-      if (!/^vxcs_[a-f0-9]{56}$/.test(value)) throw new VxCloudError('INVALID_SESSION',500);
+      if (!/^vxvm_[a-f0-9]{56}$/.test(value)) throw new VxCloudError('INVALID_SESSION',500);
       write(value);
       return {...rest, session:stamp(value)};
     },
@@ -198,7 +154,7 @@ export function consoleBrowser(ctx, config) {
 
 export async function authenticateConsole(ctx, db, config, browser=null) {
   const token = browser ? browser.token : extractBearer(ctx);
-  if (!token) throw new VxCloudError('UNAUTHORIZED', 401);
+  if (!/^vxvm_[a-f0-9]{56}$/.test(token||"")) throw new VxCloudError('UNAUTHORIZED', 401);
   const tokenHash = sha256Hex(token);
   const now = Date.now();
   const res = await db.query(
@@ -302,7 +258,7 @@ export async function verifyAccessToken(db, rawToken, config) {
 
 async function vmanExchange(data, client, key) {
   const {mode,code,verifier}=data
-  if (!/^[a-f0-9]{64}$/.test(key)||!['login','bind','activate'].includes(mode)||
+  if (!/^[a-f0-9]{64}$/.test(key)||!['stepup','login','bind','activate','rotate_old','rotate_new'].includes(mode)||
       ![code,verifier].every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v))) throw Error('invalid_request')
   const response=await fetch('http://127.0.0.1:19887/internal/exchange',{
     method:'POST',redirect:'error',
@@ -333,32 +289,53 @@ async function readBinding(db,id){
 }
 function bindingView(link,user){
   return {linked:!!link,account:link?.account_label||'',bindingId:link?.binding_id||'',
-    canUnlink:!!link?.binding_id&&!user.email.endsWith('@vman.invalid')}
+    canUnlink:false}
 }
-async function removeBinding(db,user,browser,data,config){
-  if(!browser?.token||user.email.endsWith('@vman.invalid'))throw new VxCloudError('LAST_LOGIN',403)
-  await db.transaction(async tx=>{
-    const result=await tx.query('SELECT password_salt,password_hash FROM wcp_users WHERE user_id=$1 FOR UPDATE',[user.userId])
-    const row=result.rows[0]
-    if(!row||!timingSafeEqual(pbkdf2Sha256Hex(validatePassword(data.password),row.password_salt,config.passwordIterations),row.password_hash))
-      throw new VxCloudError('INVALID_CREDENTIALS',401)
-    const link=await readBinding(tx,user.userId)
-    if(!link?.binding_id||link.binding_id!==data.bindingId)throw new VxCloudError('BINDING_CHANGED',409)
-    await tx.execute('DELETE FROM wcp_vman_links WHERE user_id=$1 AND subject_hash=$2',[user.userId,link.key])
+
+export async function verifyConsoleWrite(ctx,db,user){
+  if(!process.env.VMAN_CLOUD)return
+  const code=ctx.header('x-vman-code'),verifier=ctx.header('x-vman-verifier')
+  if(!code||!verifier)throw new VxCloudError('STEPUP_REQUIRED',403)
+  let identity
+  try{identity=await vmanExchange({mode:'stepup',code,verifier},'cloud',process.env.VMAN_CLOUD)}
+  catch{throw new VxCloudError('VERIFICATION_EXPIRED',403)}
+  const bound=await readBinding(db,user.userId)
+  if(!bound||bound.key!==sha256Hex(identity.proof))throw new VxCloudError('IDENTITY_MISMATCH',403)
+}
+
+async function rotateBinding(db,user,browser,data,config){
+  if(!browser?.token||!data.bindingId)throw new VxCloudError('FORBIDDEN',403)
+  const exchange=async (ticket,mode)=>{
+    try{return await vmanExchange({...ticket,mode},'cloud',process.env.VMAN_CLOUD)}
+    catch{throw new VxCloudError('INVALID_LOGIN',401)}
+  }
+  const prev=await exchange(data.previous,'rotate_old')
+  const next=await exchange(data.next,'rotate_new')
+  if(prev.account===next.account)throw new VxCloudError('IDENTITY_CONFLICT',409)
+  return db.transaction(async tx=>{
+    const locked=await tx.query('SELECT user_id,email,display_name,role,status FROM wcp_users WHERE user_id=$1 FOR UPDATE',[user.userId])
+    const row=locked.rows[0]
+    const current=await readBinding(tx,user.userId)
+    if(row?.status!=='active'||current?.binding_id!==data.bindingId||current.key!==sha256Hex(prev.proof))throw new VxCloudError('BINDING_CHANGED',409)
+    const occupied=await tx.query('SELECT user_id FROM wcp_vman_links WHERE subject_hash=$1',[sha256Hex(next.proof)])
+    if(occupied.rows.length)throw new VxCloudError('IDENTITY_CONFLICT',409)
+    await tx.execute('UPDATE wcp_vman_links SET subject_hash=$1 WHERE user_id=$2',[sha256Hex(next.proof),user.userId])
     await tx.execute('DELETE FROM wcp_vman_accounts WHERE user_id=$1',[user.userId])
-    await tx.execute('DELETE FROM wcp_console_sessions WHERE user_id=$1 AND token_hash<>$2',[user.userId,sha256Hex(browser.token)])
+    await rememberAccount(tx,user.userId,next.account)
+    await tx.execute('DELETE FROM wcp_console_sessions WHERE user_id=$1',[user.userId])
+    return consoleSession(tx,row,config)
   },{timeoutMs:config.databaseTimeoutMs})
-  return bindingView(null,user)
 }
 
 export async function vmanSession(ctx,db,config,data,browser=null){
   if(ctx.header('origin')!=='https://cloud.vman.pub'||!process.env.VMAN_CLOUD)throw new VxCloudError('FORBIDDEN',403)
   const {mode}=data
-  const owner=['bind','info','unlink','identify'].includes(mode)?await authenticateConsole(ctx,db,config,browser):null
+  if(!['info','rotate','identify','activate','login'].includes(mode))throw new VxCloudError('INVALID_LOGIN',401)
+  const owner=['info','rotate','identify'].includes(mode)?await authenticateConsole(ctx,db,config,browser):null
   if(owner){
     await ensureLinks(db)
     if(mode==='info')return bindingView(await readBinding(db,owner.userId),owner)
-    if(mode==='unlink')return removeBinding(db,owner,browser,data,config)
+    if(mode==='rotate')return rotateBinding(db,owner,browser,data,config)
   }
   let proof,activation,account
   try{({proof,activation,account}=await vmanExchange(mode==='identify'?{...data,mode:'login'}:data,'cloud',process.env.VMAN_CLOUD))}
@@ -372,9 +349,8 @@ export async function vmanSession(ctx,db,config,data,browser=null){
       await tx.query('SELECT user_id FROM wcp_users WHERE user_id=$1 FOR UPDATE',[owner.userId])
       const link=await readBinding(tx,owner.userId)
       // Silent identification may label an existing link but cannot create one.
-      if(mode==='identify'&&!link)throw new VxCloudError('BINDING_CHANGED',409)
-      if(link&&link.key!==key)throw new VxCloudError('IDENTITY_CONFLICT',409)
-      if(!link)await tx.execute('INSERT INTO wcp_vman_links (subject_hash,user_id) VALUES ($1,$2)',[key,owner.userId])
+      if(!link)throw new VxCloudError('BINDING_CHANGED',409)
+      if(link.key!==key)throw new VxCloudError('IDENTITY_CONFLICT',409)
       if(!link?.binding_id)await rememberAccount(tx,owner.userId,account)
     },{timeoutMs:config.databaseTimeoutMs})
     return {ok:true,...bindingView(await readBinding(db,owner.userId),owner)}
@@ -382,10 +358,7 @@ export async function vmanSession(ctx,db,config,data,browser=null){
   if(data.mode==='activate'){
     if(rows.rows.length)throw new VxCloudError('IDENTITY_CONFLICT',409)
     if(data.accepted!==true)throw new VxCloudError('CONSENT_REQUIRED',400)
-    // The existing schema requires a unique email. No provider email or
-    // password is shared with the product.
-    return registerDeveloper(db,{email:randomHex(16)+'@vman.invalid',password:randomHex(32),
-      displayName:'微信云开发者',inviteCode:data.inviteCode},{...config,requireInvite:true},key,account)
+    return activateDeveloper(db,data.inviteCode,config,key,account)
   }
   if(!rows.rows.length&&activation)return {activation}
   if(rows.rows.length!==1)throw new VxCloudError('IDENTITY_UNLINKED',403)
