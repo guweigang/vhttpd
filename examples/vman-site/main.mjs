@@ -3,7 +3,8 @@ import fs from 'node:fs'
 const origin = 'https://vman.pub'
 const company = '<a href="https://www.bullsoft.org">布尔软件</a>'
 const filing = '<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">京ICP备14008251号-7</a>'
-const contact = '<a href="mailto:contact@bullsoft.org">contact@bullsoft.org</a>'
+const contact = '<a href="mailto:contact@bullsoft.org">联系我们</a>'
+const securityFiling = '<a href="https://beian.mps.gov.cn/#/query/webSearch?code=11010502065201" target="_blank" rel="noopener noreferrer"><img src="/mps.png" width="18" height="20" alt="">京公网安备11010502065201号</a>'
 const account = 'https://auth.vman.pub/'
 const arrow = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg>'
 const mail = '/mail.png'
@@ -21,9 +22,7 @@ const home = `<main>
 <div><h1>为个人和小团队<br>打造的 <em>AI 云服务</em></h1>
 <p>让本地 AI 助手通过邮件协作，为微信小程序部署云函数。一个 VMan 账号，就能登录两款产品。</p>
 <a class="go" href="#products">选择产品 <span aria-hidden="true">↓</span></a></div>
-<div class="art" aria-hidden="true"><i></i><i></i><picture>
-<source media="(max-width: 720px)" srcset="/wide.jpg">
-<img src="/portrait.jpg" alt="" width="720" height="960"></picture></div>
+<div class="art" aria-hidden="true"><i></i><i></i><div class="hero-mark"><img src="/vman.png" width="640" height="640" alt="">VMan<span>.pub</span></div></div>
 </section>
 <section id="products" aria-label="产品入口">
 ${product('https://mail.vman.pub/dashboard','purple',mail,'AgentMail · 智能体邮件','通过 MCP 让本地 Agent 用你的邮箱派发任务，在同一条对话里查看回复和附件。','进入工作区')}
@@ -45,8 +44,8 @@ const privacy = `<p>${company}提供 VMan 微客部落官网、VMan Auth 统一�
 <p>我们通过 HTTPS、账号权限控制与工作区隔离保护信息。请妥善保管恢复密钥、邮箱授权码和 Agent 令牌，发现泄露时及时撤销或更换。</p>
 <h2>保存、撤回与删除</h2>
 <p>登录授权码和访问令牌只在登录流程中临时使用。账号匹配摘要在绑定期间保存。产品数据在提供相应服务所需期间保存，安全日志及备份仅在排错、防滥用、恢复或法律要求所需期限内保留。删除后，备份中的副本随备份轮换清除。已投递到外部邮箱的副本由相应邮箱用户和服务商管理。</p>
-<p>你可在 <a href="https://myaccount.google.com/connections">Google 账号连接管理</a>中撤销授权。撤销授权不会自动删除 VMan 账号或产品数据。如需查阅、复制、更正、解除绑定、注销账号或删除数据，请联系 ${contact}，注明产品、请求类型及账号或工作区标识。请勿发送密码、令牌或恢复密钥。我们核实身份后会处理请求，依法须保留的部分除外。</p>
-<h2>政策更新与联系</h2><p>政策更新时，我们会在本页标明更新日期。涉及重大变化时，我们会通过服务页面提示。有关个人信息的问题或投诉，请联系${company} · ${contact}。</p>`
+<p>你可在 <a href="https://myaccount.google.com/connections">Google 账号连接管理</a>中撤销授权。撤销授权不会自动删除 VMan 账号或产品数据。如需查阅、复制、更正、解除绑定、注销账号或删除数据，请${contact}，注明产品、请求类型及账号或工作区标识。请勿发送密码、令牌或恢复密钥。我们核实身份后会处理请求，依法须保留的部分除外。</p>
+<h2>政策更新与联系</h2><p>政策更新时，我们会在本页标明更新日期。涉及重大变化时，我们会通过服务页面提示。有关个人信息的问题或投诉，请${contact}。</p>`
 
 const terms = `<p>本条款适用于${company}提供的 VMan 微客部落官网、VMan Auth、AgentMail · 智能体邮件和 WeChat Cloud · 微信云。请在注册、绑定账号或使用服务前阅读本条款及<a href="/privacy">隐私政策</a>。如代表组织使用服务，请确认你已获得授权。</p>
 <h2>账号与访问</h2><p>VMan 提供统一身份验证。部分产品采用邀请制，登录 VMan 后仍需取得相应的工作区或开发者权限。请确认绑定目标，保管好通行密钥、恢复凭据及令牌，发现未经授权的操作时立即撤销相关权限并联系我们。</p>
@@ -54,20 +53,22 @@ const terms = `<p>本条款适用于${company}提供的 VMan 微客部落官网�
 <p>使用微信云时，你负责部署内容、访问规则和小程序用户授权。请遵守微信平台及相关第三方服务的适用规则。Google、GitHub 等登录服务也受各提供方的条款约束。</p>
 <h2>内容与合理使用</h2><p>你保留对代码、邮件和其他内容依法享有的权利，仅授权我们在提供服务所需范围内处理、存储、传输或运行这些内容。请勿发送垃圾邮件、冒用身份、传播恶意程序、绕过访问控制或配额、侵犯他人权利或干扰平台运行。</p>
 <h2>服务变更与责任</h2><p>内测功能和配额可能调整。请自行备份重要资料。若遇维护、故障或第三方服务中断，我们会在合理范围内恢复服务。对危害安全或违反条款的使用，我们可能限制或暂停相关功能。你可通过下方邮箱提出异议。本条款不排除法律规定不得免除或限制的责任。</p>
-<h2>停止使用与联系</h2><p>你可以停止使用服务、撤销授权，或按隐私政策申请注销账号及删除数据。条款变更会在本页更新，重大变化会通过服务页面提示。如有疑问、投诉或争议，请联系${company} · ${contact}。我们将尝试协商解决，无法解决时可依法向有管辖权的法院起诉。</p>`
+<h2>停止使用与联系</h2><p>你可以停止使用服务、撤销授权，或按隐私政策申请注销账号及删除数据。条款变更会在本页更新，重大变化会通过服务页面提示。如有疑问、投诉或争议，请${contact}。我们将尝试协商解决，无法解决时可依法向有管辖权的法院起诉。</p>`
 
 function page(path, title, body) {
   const content = path === '/' ? body : `<main class="legal"><a href="/">← 返回首页</a><h1>${title}</h1>
     <p class="date">${company} · 更新于 2026 年 3 月 10 日</p>${body}</main>`
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+${path === '/' ? '<meta name="google-site-verification" content="6KmuPL0wsc-JPHvVIh4NIsstuAQvIWle6uOK54S2YeA" />' : ''}
 <title>${title} · VMan 微客部落</title><meta name="description" content="VMan 微客部落，为个人和小团队打造的 AI 云服务。提供 AgentMail · 智能体邮件和 WeChat Cloud · 微信云。">
-<link rel="canonical" href="${origin + path}"><link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css?v=product"></head><body>
-<header><nav><a class="brand" href="/"><img src="/favicon.png" width="44" height="44" alt="">VMan <span>微客部落</span></a>
+<link rel="canonical" href="${origin + path}"><link rel="icon" href="/favicon.png?v=flight" sizes="64x64" type="image/png">
+<link rel="stylesheet" href="/style.css?v=flight3"></head><body>
+<header><nav><a class="brand" href="/"><img src="/vman.png" width="44" height="44" alt="">VMan <span>微客部落</span></a>
 <a class="navlink" href="/#products">产品</a><a class="login" href="${account}">登录 VMan ${arrow}</a></nav></header>
 ${content}
-<footer><span>© 2026 ${company}</span>${filing}<a href="/privacy">隐私政策</a><a href="/terms">服务条款</a>${contact}</footer>
+<footer><span>© 2026 ${company}</span><a href="/privacy">隐私政策</a><a href="/terms">服务条款</a>${contact}
+<div class="filings">${filing}${securityFiling}</div></footer>
 </body></html>`
 }
 const pages = new Map([
@@ -75,8 +76,7 @@ const pages = new Map([
   ['/privacy',page('/privacy','隐私政策',privacy)],
   ['/terms',page('/terms','服务条款',terms)]
 ])
-const assets = new Map([['/style.css','text/css; charset=utf-8'],['/wide.jpg','image/jpeg'],
-  ['/portrait.jpg','image/jpeg'],['/favicon.png','image/png'],[mail,'image/png'],[cloud,'image/png']])
+const assets = new Map([['/style.css','text/css; charset=utf-8'],['/vman.png','image/png'],['/favicon.png','image/png'],['/vman-120.png','image/png'],['/mps.png','image/png'],[mail,'image/png'],[cloud,'image/png']])
 const cache = new Map()
 
 export default function handle(ctx) {

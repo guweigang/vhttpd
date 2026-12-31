@@ -12,7 +12,7 @@ entry = "main.mjs"
 module_root = "."
 enable_fs = true
 runtime_profile = "node"
-signature_include = ["app.json","main.mjs","style.css","wide.jpg","portrait.jpg","favicon.png","mail.png","cloud.png"]
+signature_include = ["app.json","main.mjs","style.css","vman.png","favicon.png","vman-120.png","mps.png","mail.png","cloud.png"]
 thread_count = 1
 
 [adapters.site]
