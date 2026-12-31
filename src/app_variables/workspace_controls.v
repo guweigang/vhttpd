@@ -24,6 +24,32 @@ mut:
 	count i64
 }
 
+// Transactional outboxes need the policy and pre-upgrade usage without
+// consuming a slot or exposing the owner's audit log to a delegated caller.
+struct DailyQuota {
+	day         i64
+	daily_limit i64
+	legacy_used i64
+}
+
+fn (s Store) daily_quota() !string {
+	mut db := s.open()!
+	mut value := &UsageCounter{}
+	// Returning the original bytes makes update a locked read. Unlike get,
+	// this distinguishes an absent counter from an unreadable file.
+	db.update('usage', s.key, fn [s, mut value] (raw string) !string {
+		current := s.counter(raw)!
+		value.day = current.day
+		value.count = current.count
+		return raw
+	})!
+	return json.encode(DailyQuota{
+		day:         value.day
+		daily_limit: s.policy('managed_daily_limit').i64()
+		legacy_used: value.count
+	})
+}
+
 struct WorkspaceAudit {
 	at      i64
 	actor   string
@@ -197,6 +223,7 @@ fn (s Store) finish_job(id string, ok bool, lease string) !string {
 fn (s Store) control(op string, auth string, input map[string]string) !string {
 	who := s.local_principal(auth)
 	if who == '' { return error('unauthorized') }
+	if op == 'daily_quota' { return s.daily_quota()! }
 	if op == 'audit' {
 		s.audit(who, input['action'], input['outcome'])!
 	} else if op == 'consume' {

@@ -75,7 +75,16 @@ fn test_workspace_scope_and_vault() ! {
 			assert err.msg() == 'storage_limit'
 		}
 		b.put_blob('x'.bytes())!
+		initial := json.decode[DailyQuota](s.access('daily_quota', users[0], {})!)!
+		assert initial.day > 0
+		assert initial.daily_limit == 1
+		assert initial.legacy_used == 0
+		if _ := s.access('daily_quota', '', {}) {
+			assert false
+		}
 		s.access('consume', users[0], {})!
+		assert json.decode[DailyQuota](s.access('daily_quota', users[0], {})!)!.legacy_used == 1
+		assert json.decode[DailyQuota](s.access('daily_quota', users[1], {})!)!.legacy_used == 0
 		if _ := s.access('consume', users[0], {}) {
 			assert false
 		} else {

@@ -84,7 +84,7 @@ pub fn (s Store) access(op string, auth string, input map[string]string) !string
 		if op == 'job_finish' { return s.finish_job(input['id'], input['result'] == 'ok', input['lease'])! }
 	}
 	scoped := s.scope(auth)!
-	if op in ['consume', 'subscribe', 'audit', 'report'] {
+	if op in ['daily_quota', 'consume', 'subscribe', 'audit', 'report'] {
 		return scoped.control(op, auth, input)!
 	}
 	if op == 'claim' { scoped.verify_invitation(input['invite'])! }
