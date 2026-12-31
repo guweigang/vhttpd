@@ -100,6 +100,17 @@ mut:
 	imap_id     VjsxMailImapID
 	limit       int
 	unseen_only bool
+	uid_page bool
+	uid_after u32
+	uid_until u32
+	uid_validity u32
+}
+
+struct VjsxMailPage {
+	uid_validity u32
+	uid_until u32
+	uid_after u32
+	items []VjsxMailSummary
 }
 
 struct MailEncodedWord {
@@ -301,13 +312,17 @@ fn mail_run_request(cfg VjsxMailConfig, request VjsxMailRequest, token vjsx.Runt
 			json.encode(mail_send_message(cfg, request.send, token)!, escape_unicode: true)
 		}
 		.list {
-			json.encode(mail_list_messages(cfg, request.imap.limit, request.imap.unseen_only)!, escape_unicode: true)
+			if request.imap.uid_page {
+				json.encode(mail_uid_page(cfg, request.imap)!, escape_unicode: true)
+			} else {
+				json.encode(mail_list_messages(cfg, request.imap.limit, request.imap.unseen_only)!, escape_unicode: true)
+			}
 		}
 		.search {
 			json.encode(mail_search_messages(cfg, request.query)!, escape_unicode: true)
 		}
 		.read {
-			json.encode(mail_read_message(cfg, request.uid)!, escape_unicode: true)
+			json.encode(mail_read_message(cfg, request.uid, request.imap.uid_validity)!, escape_unicode: true)
 		}
 	}
 }
@@ -323,6 +338,9 @@ fn mail_parse_request(method VjsxMailMethod, args []vjsx.Value) !VjsxMailRequest
 		}
 		req.imap.imap_id = mail_parse_imap_id(options)!
 		if method == .read {
+			if validity := options['uid_validity'] {
+				req.imap.uid_validity = mail_parse_uid_value(json.encode(validity))!
+			}
 			if flag := options['include_attachments'] {
 				if flag !is bool { return error(invalid_mail_request) }
 				req.include_attachments = flag as bool
@@ -381,12 +399,18 @@ fn mail_parse_request(method VjsxMailMethod, args []vjsx.Value) !VjsxMailRequest
 }
 
 fn mail_parse_uid_value(raw string) !u32 {
-	value := json.decode[json.Any](raw) or { return error(invalid_mail_request) }
-	n := mail_json_int(value) or { return error(invalid_mail_request) }
-	if n <= 0 || n > 0xffffffff {
+	n := mail_uid_number(raw)!
+	if n == 0 {
 		return error(invalid_mail_request)
 	}
-	return u32(n)
+	return n
+}
+
+fn mail_uid_number(raw string) !u32 {
+	if raw.len == 0 || raw.len > 10 || !raw.bytes().all(it.is_digit()) || raw.u64() > 4294967295 {
+		return error(invalid_mail_request)
+	}
+	return raw.u32()
 }
 
 fn mail_parse_send_request(raw string) !VjsxMailSendInput {
@@ -562,6 +586,24 @@ fn mail_parse_list_request(raw string, has_arg bool) !VjsxMailImapOptions {
 			return error(invalid_mail_request)
 		}
 		input.unseen_only = unseen_value as bool
+	}
+	if after := fields['uid_after'] {
+		if input.unseen_only {
+			return error(invalid_mail_request)
+		}
+		input.uid_page = true
+		input.uid_after = mail_uid_number(json.encode(after))!
+		if until := fields['uid_until'] {
+			input.uid_until = mail_parse_uid_value(json.encode(until))!
+		}
+		if validity := fields['uid_validity'] {
+			input.uid_validity = mail_parse_uid_value(json.encode(validity))!
+		}
+		if input.uid_validity == 0 && (input.uid_after != 0 || input.uid_until != 0) {
+			return error(invalid_mail_request)
+		}
+	} else if 'uid_validity' in fields || 'uid_until' in fields {
+		return error(invalid_mail_request)
 	}
 	return input
 }
@@ -1112,6 +1154,48 @@ fn mail_imap_client(cfg VjsxMailConfig) !&imap.Client {
 	return client
 }
 
+// Freeze the high UID at EXAMINE. SEARCH may include holes or a server's
+// out-of-range result. Only advance past UIDs whose envelopes were fetched.
+fn mail_uid_page(cfg VjsxMailConfig, opts VjsxMailImapOptions) !VjsxMailPage {
+	mut client := mail_imap_client(cfg)!
+	defer {
+		client.close() or {}
+	}
+	box := client.examine_mailbox('INBOX') or { return error(mail_imap_failed) }
+	if box.uid_validity == 0 || box.uid_next == 0 {
+		return error(mail_imap_failed)
+	}
+	reset := box.uid_validity != opts.uid_validity
+	after := if reset { u32(0) } else { opts.uid_after }
+	upper := if reset || opts.uid_until == 0 { box.uid_next - 1 } else { opts.uid_until }
+	if upper >= box.uid_next || after > upper {
+		return error(mail_imap_failed)
+	}
+	if after == upper {
+		return VjsxMailPage{uid_validity: box.uid_validity, uid_until: upper, uid_after: upper}
+	}
+	set := client.uid_search('UID ${after + 1}:${upper}') or { return error(mail_imap_failed) }
+	mut uids := []u32{}
+	for r in set.ranges {
+		mut uid := if r.start <= after { after + 1 } else { r.start }
+		for uid <= r.stop && uid <= upper && uids.len <= opts.limit {
+			uids << uid
+			uid++
+		}
+		if uids.len > opts.limit { break }
+	}
+	more := uids.len > opts.limit
+	if more { uids.pop() }
+	items := mail_imap_summaries(mut client, uids)!
+	if items.len != uids.len { return error(mail_imap_failed) }
+	return VjsxMailPage{
+		uid_validity: box.uid_validity
+		uid_until: upper
+		uid_after: if more { uids.last() } else { upper }
+		items: items
+	}
+}
+
 fn mail_list_messages(cfg VjsxMailConfig, limit int, unseen_only bool) ![]VjsxMailSummary {
 	mut client := mail_imap_client(cfg)!
 	defer {
@@ -1247,12 +1331,13 @@ fn mail_format_imap_addresses(addresses []imap.Address) string {
 	return parts.join(', ')
 }
 
-fn mail_read_message(cfg VjsxMailConfig, uid u32) !VjsxMailFull {
+fn mail_read_message(cfg VjsxMailConfig, uid u32, validity u32) !VjsxMailFull {
 	mut client := mail_imap_client(cfg)!
 	defer {
 		client.close() or {}
 	}
-	client.examine_mailbox('INBOX') or {
+	box := client.examine_mailbox('INBOX') or { return error(mail_imap_failed) }
+	if validity != 0 && validity != box.uid_validity {
 		return error(mail_imap_failed)
 	}
 	messages := client.uid_fetch(imap.seq_set([uid]), '(UID ENVELOPE BODY.PEEK[])') or {
@@ -1262,6 +1347,7 @@ fn mail_read_message(cfg VjsxMailConfig, uid u32) !VjsxMailFull {
 		return error('mail_message_not_found')
 	}
 	message := messages[0]
+	if message.uid != uid { return error(mail_imap_failed) }
 	raw := message.body()
 	raw_headers := mail_parse_raw_headers(raw)
 	mut from := ''

@@ -361,6 +361,10 @@ export function mcp(ctx) {
 | `mail.search(query, options?)` | IMAP 搜索条件字符串，例如 `UNSEEN` 或 `FROM "alice@example.com"`。条件去除首尾空白后须非空，最多 4096 字节，且不能含控制字符。 | 匹配的邮件摘要数组，按 UID 降序排列。 |
 | `mail.read(uid, options?)` | 1 到 4294967295 的整数 UID，可从摘要中取得。 | 邮件详情对象。读取正文时保留邮件原有的已读状态。 |
 
+按 UID 增量收取时，首次调用 `mail.list({uid_after:0,limit:200})`。此模式不可与 `unseen_only:true` 合用。返回对象包含升序的 `items`、邮箱世代 `uid_validity`、本轮固定上界 `uid_until` 以及本页安全处理后可保存的 `uid_after`。正文用 `mail.read(uid,{uid_validity})` 读取，邮箱世代变化时会拒绝旧 UID。
+
+下一页传入上次的三个 UID 字段。两端相等表示本轮完成，下轮只传 `uid_after` 和 `uid_validity`，让宿主重新获取上界。世代变更时宿主从头扫描，应用需按返回的世代隔离检查点并按 Message-ID 核对重复邮件。缺少 UIDNEXT、UIDVALIDITY 或抓取不完整时请求失败，不能推进检查点。旧版不传 `uid_after` 的调用仍返回降序数组。
+
 附件功能需要 `enable_fs = true` 和 app.json 变量声明 `"mail_attachments":{"default":"true"}`。发送和收信还需要网络权限。以下接口由受信任的应用代码调用，应用必须先验证文件归属和访问权限，不应允许外部调用方直接指定存储摘要。
 
 | 方法 | 用途 |

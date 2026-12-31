@@ -573,6 +573,10 @@ fn test_mail_host_rejects_invalid_arguments() {
 	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"X-A": "x" + String.fromCharCode(10) + "Bcc: evil@example.com"}})', 'invalid_mail_request')
 	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"Subject": "override"}})', 'invalid_mail_request')
 	fixture.expect_error('vhttpdHost.mail.send({to: "a@example.com", subject: "s", text: "t", headers: {"Message-ID": "x"}})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list({uid_after:-1})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list({uid_after:5})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.list({uid_after:0,unseen_only:true})', 'invalid_mail_request')
+	fixture.expect_error('vhttpdHost.mail.read(1,{uid_validity:4294967296})', 'invalid_mail_request')
 	fixture.expect_error('vhttpdHost.mail.list(1)', 'invalid_mail_request')
 	fixture.expect_error('vhttpdHost.mail.list([])', 'invalid_mail_request')
 	fixture.expect_error('vhttpdHost.mail.list({}, 1)', 'invalid_mail_request')
@@ -853,6 +857,30 @@ fn test_mail_list_and_search_imap() {
 	assert mail_host_test_transcript_has(result.transcript, 'UID SEARCH UNSEEN')
 	assert mail_host_test_transcript_has(result.transcript, 'UID FETCH 102 (UID ENVELOPE)')
 	assert mail_host_test_transcript_has(result.transcript, 'UID SEARCH SUBJECT hello')
+}
+
+fn test_mail_uid_page_keeps_upper_bound_and_rejects_stale_reads() ! {
+	root := mail_host_test_root()
+	defer { os.rmdir_all(root) or {} }
+	store := mail_host_test_store(root)
+	imap_port, done := mail_fake_imap_start(MailFakeImapOptions{
+		connections: 3
+		search_other: '101 102 103'
+		messages: mail_host_test_summary_messages()
+	})
+	mail_host_test_set_many(store, mail_host_test_full_config('s3cr3t-pass', imap_port, 2525))
+	mut fixture := mail_host_test_fixture(store, true)
+	defer { fixture.close() }
+	first := json.decode[VjsxMailPage](fixture.call_json('vhttpdHost.mail.list({uid_after:0,limit:2})'))!
+	assert first.uid_validity == 1 && first.uid_until == 199 && first.uid_after == 102
+	assert first.items.map(it.uid) == [u32(101), 102]
+	last := json.decode[VjsxMailPage](fixture.call_json('vhttpdHost.mail.list({uid_after:102,uid_until:199,uid_validity:1})'))!
+	assert last.items.map(it.uid) == [u32(103)]
+	assert last.uid_after == 199
+	fixture.expect_error('vhttpdHost.mail.read(101,{uid_validity:2})', 'mail_imap_failed')
+	result := mail_fake_imap_wait(done)
+	assert mail_host_test_transcript_has(result.transcript, 'UID SEARCH UID 103:199')
+	assert !mail_host_test_transcript_has(result.transcript, 'BODY.PEEK')
 }
 
 fn test_mail_read_imap_full_message_uses_body_peek() {
