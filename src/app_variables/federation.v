@@ -14,7 +14,21 @@ fn (s Store) federated_access(op string, auth string, input map[string]string) !
 	}
 	s.managed_check()!
 	if s.declares('managed_single_identity') { return s.single_identity(op, auth, input)! }
-	proof := input['proof']
+	if op in ['identity_devices','identity_revoke'] && s.declares('managed_identity_issuer'){return s.identity_devices(op,auth,input)!}
+ if op.starts_with('identity_pair_') {return s.device_access(op,auth,input)!}
+ if op=='identity_recovery' && s.declares('managed_identity_issuer') {
+  scoped:=s.pk_owner(auth)!
+  secret:=scoped.workspace+'-'+rand.bytes(24)!.hex()
+  mut store:=s.open()!
+  store.update('managed',scoped.key,fn [scoped,secret,auth](raw string)!string{
+   mut a:=scoped.decode_managed(raw)!
+   if a.authenticate(auth)!='owner'{return error('unauthorized')}
+   a.recovery=sha256.hexhash(secret)
+   return scoped.encode_managed(a)!
+  })!
+  return json.encode({'recovery':secret})
+ }
+ proof := input['proof']
 	mut db := s.open()!
 	if op == 'identity_create' && s.declares('managed_identity_issuer') {
 		id := rand.bytes(12)!.hex()
@@ -40,6 +54,25 @@ fn (s Store) federated_access(op string, auth string, input map[string]string) !
 			if raw != '' && vault_open(raw, index)! != id { return error('identity_conflict') }
 			return vault_seal(id, index)!
 		})!
+		db.update('managed', scoped.key,fn [scoped,index,auth](raw string)!string{
+            mut a:=scoped.decode_managed(raw)!
+            if a.authenticate(auth)!='owner'{return error('unauthorized')}
+            if index !in a.enabled_proofs{a.enabled_proofs<<index}
+            return scoped.encode_managed(a)!
+        })!
+        scoped.audit('owner', op, 'ok') or {}
+		return '{"ok":true}'
+	}
+	if op == 'identity_verify' && s.declares('managed_identity_issuer') {
+		scoped := s.pk_owner(auth)!
+		entry := db.get('identities', index) or { return error('identity_mismatch') }
+		if vault_open(entry.value, index)! != scoped.workspace { return error('identity_mismatch') }
+		db.update('managed', scoped.key, fn [scoped, index, auth] (raw string) !string {
+			mut state := scoped.decode_managed(raw)!
+			if state.social_paused && index !in state.enabled_proofs { return error('identity_mismatch') }
+			state.verify_session(auth, time.now().unix())!
+			return scoped.encode_managed(state)!
+		})!
 		scoped.audit('owner', op, 'ok') or {}
 		return '{"ok":true}'
 	}
@@ -48,9 +81,9 @@ fn (s Store) federated_access(op string, auth string, input map[string]string) !
 	scoped := s.for_workspace(vault_open(entry.value, index)!)!
 	token := scoped.new_token('login')!
 	now := time.now().unix()
-	db.update('managed', scoped.key, fn [scoped, token, now] (raw string) !string {
+	db.update('managed', scoped.key, fn [scoped, token, now,index] (raw string) !string {
 		mut state := scoped.decode_managed(raw)!
-		if state.owner == '' { return error('unauthorized') }
+		if state.owner == '' || (state.social_paused && index !in state.enabled_proofs) { return error('unauthorized') }
 		state.add_login(token, now)
 		return scoped.encode_managed(state)!
 	})!

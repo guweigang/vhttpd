@@ -18,6 +18,9 @@ struct Grant {
 
 struct ManagedState {
 mut:
+ recovery string
+ social_paused bool
+ enabled_proofs []string
  identity_index string
  identity_label string
  passkeys []Passkey

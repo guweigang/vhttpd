@@ -30,7 +30,21 @@ fn test_federated_sessions() ! {
 			}
 		}
 		t := json.decode[map[string]string](s.access('identity_create', '', {})!)!['token']
-		b := json.decode[map[string]string](s.access('identity_create', '', {})!)!['token']
+		pair_auth:='Bearer '+t
+        secret:='f'.repeat(64)
+        pair_key:=sha256.hexhash(secret)
+        data:={'challenge':pair_key,'audience':'demo','expected':s.pk_owner(pair_auth)!.workspace}
+        pair:=json.decode[map[string]string](s.access('identity_pair_create','',data)!)!
+        assert pair['pin'].len==8
+        if _:=s.access('identity_pair_approve','',data){assert false}
+        s.access('identity_pair_approve',pair_auth,data)!
+        if _:=s.access('identity_pair_approve',pair_auth,data){assert false}
+        if _:=s.access('identity_pair_claim','',{'verifier':pair_key}){assert false}
+        got:=json.decode[map[string]string](s.access('identity_pair_claim','',{'verifier':secret})!)!
+        assert s.pk_owner('Bearer '+got['token'])!.workspace==data['expected']
+        if _:=s.access('identity_pair_claim','',{'verifier':secret}){assert false}
+        assert json.decode[map[string]string](s.access('identity_recovery',pair_auth,{})!)!['recovery'].len==73
+        b := json.decode[map[string]string](s.access('identity_create', '', {})!)!['token']
 		proof := {
 			'proof': 'a'.repeat(64)
 		}
@@ -47,6 +61,10 @@ fn test_federated_sessions() ! {
 			assert false
 		}
 		a := json.decode[map[string]string](s.access('identity_login', '', proof)!)!['token']
+		s.access('identity_verify', 'Bearer ' + a, proof)!
+		if _ := s.access('identity_verify', 'Bearer ' + b, proof) {
+			assert false
+		}
 		assert a != t && a[..27] == t[..27] && s.principal('Bearer ' + a) == 'owner'
 		scoped := Store{
 			root:         s.root

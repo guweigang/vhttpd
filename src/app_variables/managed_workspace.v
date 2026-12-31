@@ -50,6 +50,8 @@ pub fn (s Store) principal(auth string) string {
 }
 
 struct Login {
+ verified_until i64
+ paired bool
 	digest  string
 	expires i64
 }

@@ -1,5 +1,6 @@
 module app_variables
 
+import crypto.hmac
 import crypto.rand
 import crypto.sha256
 import encoding.base64
@@ -126,11 +127,22 @@ fn (s Store) pk_access(op string, auth string, input map[string]string) !string 
 			if scoped.hosted() { scoped.audit('owner', op, 'ok') or {} }
 			return '{"ok":true}'
 		}
-		register := op in ['passkey_enroll', 'passkey_register']
-		binding := if register { sha256.hexhash(auth) } else { 'get' }
-		if op in ['passkey_begin', 'passkey_enroll'] {
+		verifying := op in ['passkey_verify_begin', 'passkey_verify_finish']
+		if verifying { s.pk_owner(auth)! }
+		recovering := op in ['passkey_recover_begin','passkey_recover_finish']
+        secret:=input['recovery']
+        mut recovery_id:=''
+        if recovering {
+            if !s.declares('managed_identity_issuer') || secret.len!=73 || secret[24]!=45 {return error('invalid_recovery')}
+            recovery_id=secret[..24]
+            candidate:=s.for_workspace(recovery_id)!
+            if !hmac.equal(candidate.managed_state()!.recovery.bytes(),sha256.hexhash(secret).bytes()){return error('invalid_recovery')}
+        }
+        register := recovering || op in ['passkey_enroll', 'passkey_register']
+		binding := if verifying { 'verify:' + sha256.hexhash(auth) } else if recovering { "recovering:"+sha256.hexhash(secret) } else if register { sha256.hexhash(auth) } else { 'get' }
+		if op in ['passkey_verify_begin', 'passkey_begin', 'passkey_enroll','passkey_recover_begin'] {
 			mut handle := ''
-			if register {
+			if recovering {handle=recovery_id+rand.bytes(16)!.hex()} else if register {
 				scoped := s.pk_owner(auth)!
 				if scoped.managed_state()!.passkeys.len >= 12 { return error('passkey_limit') }
 				handle = (if scoped.workspace == '' {
@@ -147,9 +159,10 @@ fn (s Store) pk_access(op string, auth string, input map[string]string) !string 
 				'handle':    handle
 			})
 		}
-		if op !in ['passkey_register', 'passkey_login'] { return error('invalid_action') }
+		if !verifying && !recovering && op !in ['passkey_register', 'passkey_login'] { return error('invalid_action') }
 		handle := input['handle']
 		scoped := s.pk_scope(handle)!
+		if verifying && s.pk_owner(auth)!.key != scoped.key { return error('identity_mismatch') }
 		client := pk_decode(input['client'], 8192)!
 		info := json.decode[PasskeyClient](client.bytestr())!
 		kind := if register { 'webauthn.create' } else { 'webauthn.get' }
@@ -167,13 +180,30 @@ fn (s Store) pk_access(op string, auth string, input map[string]string) !string 
 		now := time.now().unix()
 		mut db := scoped.open()!
 		if register {
-			if s.pk_owner(auth)!.key != scoped.key { return error('unauthorized') }
+			if (recovering && scoped.workspace!=recovery_id) || (!recovering && s.pk_owner(auth)!.key != scoped.key) { return error('unauthorized') }
 			pubkey := []u8{len: 64}
 			if C.vh_passkey_extract(data.data, data.len, raw_id.data, raw_id.len, pubkey.data) != 1 {
 				return error('invalid_passkey')
 			}
 			cred := Passkey{ id: id, public_key: pk_encode(pubkey), handle: handle, origin: origin, created: now, counter: count }
-			db.update('managed', scoped.key, fn [scoped, auth, cred] (raw string) !string {
+			if recovering {
+                next:=recovery_id+'-'+rand.bytes(24)!.hex()
+                token:=scoped.new_token('login')!
+                db.update('managed',scoped.key,fn [scoped,secret,cred,next,token,now](raw string)!string{
+                    mut a:=scoped.decode_managed(raw)!
+                    if !hmac.equal(a.recovery.bytes(),sha256.hexhash(secret).bytes()){return error('invalid_recovery')}
+                    a.logins=[]
+                    a.passkeys=[cred]
+                    a.social_paused=true
+                    a.enabled_proofs=[]
+                    a.recovery=sha256.hexhash(next)
+                    a.add_login(token,now)
+                    return scoped.encode_managed(a)!
+                })!
+                scoped.audit('owner',op,'ok') or {}
+                return json.encode({'token':token,'recovery':next})
+            }
+            db.update('managed', scoped.key, fn [scoped, auth, cred] (raw string) !string {
 				mut a := scoped.decode_managed(raw)!
 				if a.authenticate(auth) != 'owner' || a.passkeys.len >= 12 || a.passkeys.any(it.id == cred.id) {
 					return error('unauthorized')
@@ -186,7 +216,7 @@ fn (s Store) pk_access(op string, auth string, input map[string]string) !string 
 		}
 		sig := pk_decode(input['signature'], 256)!
 		token := scoped.new_token('login')!
-		db.update('managed', scoped.key, fn [scoped, id, handle, origin, count, sig, data, client, rp, token, now] (raw string) !string {
+		db.update('managed', scoped.key, fn [scoped, id, handle, origin, count, sig, data, client, rp, token, now, verifying, auth] (raw string) !string {
 			mut a := scoped.decode_managed(raw)!
 			for i, p in a.passkeys {
 				if p.id != id || p.origin != origin || p.handle != handle { continue }
@@ -195,11 +225,15 @@ fn (s Store) pk_access(op string, auth string, input map[string]string) !string 
 					return error('unauthorized')
 				}
 				a.passkeys[i] = Passkey{ ...p, counter: count }
-				a.add_login(token, now)
+				if verifying { a.verify_session(auth, now)! } else { a.add_login(token, now) }
 				return scoped.encode_managed(a)!
 			}
 			return error('unauthorized')
 		})!
+		if verifying {
+			if scoped.hosted() { scoped.audit('owner', op, 'ok') or {} }
+			return '{"ok":true}'
+		}
 		if scoped.hosted() { scoped.audit('owner', 'login', 'ok') or {} }
 		return json.encode({
 			'token': token
