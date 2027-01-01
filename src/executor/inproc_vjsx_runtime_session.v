@@ -68,6 +68,12 @@ fn InProcVjsxRuntimeSessionFactory.new_with_routes(config VjsxRuntimeFacadeConfi
 
 	// Keep the RuntimeSession on the heap; lane hosts outlive ensure_lane_host().
 	mut session := session_value
+	$if vjsx_host_profile ? {
+		if C.vh_install_host_probe(session.context().ref_ptr()) < 0 {
+			session.close()
+			return error('vjsx_host_probe_failed')
+		}
+	}
 	// The native fetch deadline is scheduled via setTimeout in both profiles.
 	if config.runtime_profile in ['', 'script'] && config.enable_network {
 		session.context().try_install_timer_globals() or {

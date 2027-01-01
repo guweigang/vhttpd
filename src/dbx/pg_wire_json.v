@@ -61,11 +61,19 @@ $if enable_db ? {
 			return json.encode(Response{ ...base, rows: rows })
 		}
 		offset := at + marker.len
-		mut buf := []u8{cap: header.len + 64 * (if result.rows.len < 16384 {
-			result.rows.len
-		} else {
-			16384
-		})}
+		// A small sample accounts for repeated labels and wide rows without
+		// reserving an unbounded buffer for an atypical first row.
+		n := if result.rows.len < 16 { result.rows.len } else { 16 }
+		mut sample := i64(0)
+		for row in result.rows[..n] {
+			sample += 3
+			for i, key in keys {
+				sample += key.len + row.val(i).len + 3
+			}
+		}
+		estimate := (sample / n + 8) * result.rows.len
+		reserve := if estimate > 8388608 { 8388608 } else { int(estimate) }
+		mut buf := []u8{cap: header.len + reserve + 1}
 		buf << header[..offset].bytes()
 		for j, row in result.rows {
 			if j != 0 { buf << `,` }
@@ -78,6 +86,12 @@ $if enable_db ? {
 			buf << `}`
 		}
 		buf << header[offset..].bytes()
+		$if gcboehm ? {
+			// Transfer this private, GC-owned allocation. No other reference
+			// can mutate the bytes after publication.
+			buf << u8(0)
+			return unsafe { tos(buf.data, buf.len - 1) }
+		}
 		return buf.bytestr()
 	}
 

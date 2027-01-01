@@ -160,6 +160,8 @@ fn (e InProcVjsxExecutor) dispatch_http_once(mut app EmbeddedHost, req HttpLogic
 	dispatcher := host.http_dispatcher or { return error('inproc_vjsx_executor_missing_handler') }
 	request_id := ctx.js_string(req.request_id)
 	defer { request_id.free() }
+	thread_token := begin_vjsx_http_thread()
+	defer { end_vjsx_http_thread(thread_token) }
 	vjsx_started := time.sys_mono_now()
 	defer {
 		execution_ns = i64(time.sys_mono_now() - vjsx_started)

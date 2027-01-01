@@ -31,3 +31,20 @@ fn test_pg_json_preserves_response_contract() {
 		}
 	}
 }
+
+fn test_pg_json_survives_growth_and_collection() ! {
+	$if enable_db ? {
+		mut rows := []pg.Row{}
+		for i in 0 .. 300 {
+			mut row := pg.Row{}
+			row.vals << ?string(if i < 16 { 'a' } else { '"\\\n交接'.repeat(256) })
+			rows << row
+		}
+		body := pg_result_json(pg.Result{cols: {'title': 0}, rows: rows})
+		gc_collect()
+		decoded := json.decode[Response](body)!
+		assert decoded.rows.len == rows.len
+		assert decoded.rows.first()['title'] == 'a'
+		assert decoded.rows.last()['title'] == rows.last().val(0)
+	}
+}
