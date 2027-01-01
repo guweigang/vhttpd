@@ -1185,7 +1185,9 @@ async function vhttpdMcpDispatch(ctx, entry) {
   const tools = app.tools || {};
   if (rpc.method === "tools/list") {
     return result({tools: Object.entries(tools).map(([name, tool]) =>
-      ({name, description: tool.description, inputSchema: tool.inputSchema || {type: "object"}}))});
+      ({name, description: tool.description, inputSchema: tool.inputSchema || {type: "object"},
+        ...(typeof tool.annotations?.readOnlyHint === "boolean"
+          ? {annotations: {readOnlyHint: tool.annotations.readOnlyHint}} : {})}))});
   }
   if (rpc.method !== "tools/call") return fail(-32601, "Method not found");
   const name = rpc.params?.name;
