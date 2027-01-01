@@ -16,6 +16,7 @@ $if gcboehm ? {
 }
 
 struct VjsxDatabaseWork {
+	submitted_at i64
 	database     DatabaseBackend
 	req          DatabaseWireRequest
 	request_json string

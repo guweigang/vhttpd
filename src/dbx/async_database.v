@@ -68,7 +68,10 @@ $if enable_db ? {
 
 pub fn (mut database AsyncDatabase) run_json(request string, cancelled fn () bool) !string {
 	req := json.decode[Request](request)!
-	return json.encode(database.run(req, cancelled)!)
+	mut wire := PgJsonOutput{enabled: true}
+	response := database.run_inner(req, cancelled, mut wire)!
+	if wire.body != '' { return wire.body }
+	return json.encode(response)
 }
 
 fn (mut database AsyncDatabase) has_transactions() bool {
@@ -121,6 +124,11 @@ pub fn (mut database AsyncDatabase) expire_transactions() {
 // logical: an executing SQL statement is not interrupted, and its lease stays
 // reserved until the driver returns. Never retry SQL automatically.
 pub fn (mut database AsyncDatabase) run(req Request, cancelled fn () bool) !Response {
+	mut wire := PgJsonOutput{}
+	return database.run_inner(req, cancelled, mut wire)!
+}
+
+fn (mut database AsyncDatabase) run_inner(req Request, cancelled fn () bool, mut wire PgJsonOutput) !Response {
 	$if enable_db ? {
 		stop := fn [mut database, cancelled] () bool { return cancelled() || database.is_closed() }
 		if stop() { return error('db_cancelled') }
@@ -178,6 +186,7 @@ pub fn (mut database AsyncDatabase) run(req Request, cancelled fn () bool) !Resp
 			return result
 		}
 		if req.op in ['commit', 'rollback'] { return error('missing_transaction') }
+		profile_start := pg_clock()
 		pool_started := if req.timing { time.sys_mono_now() } else { i64(0) }
 		mut owner := database.access.owner
 		owner.ensure(settings, PoolFactory.native())!
@@ -232,6 +241,26 @@ pub fn (mut database AsyncDatabase) run(req Request, cancelled fn () bool) !Resp
 				} }
 			}
 			return Response{ ok: true, driver: settings.driver, session_id: id }
+		}
+		if wire.enabled && !database.access.scoped && settings.driver == 'pgsql' && req.op == 'query' {
+			acquired := pg_clock()
+			raw := lease.pg_result(req) or {
+				if is_connection_lost_error(err.msg()) {
+					async_database_discard(mut lease)
+				} else {
+					lease.release_to_pool()
+				}
+				return err
+			}
+			received := pg_clock()
+			lease.release_to_pool()
+			wire.body = pg_result_json(raw)
+			$if pg_profile ? {
+				if raw.rows.len >= 128 {
+					eprintln('pg_client rows=${raw.rows.len} pool_us=${(acquired-profile_start)/1000} driver_us=${(received-acquired)/1000} convert_us=${(pg_clock()-received)/1000}')
+				}
+			}
+			return Response{ok: true}
 		}
 		result := async_database_query(mut lease, req, settings.driver) or {
 			if is_connection_lost_error(err.msg()) {

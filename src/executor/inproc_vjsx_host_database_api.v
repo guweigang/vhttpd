@@ -138,6 +138,7 @@ fn InProcVjsxHostApi.database_builder(mut state VjsxExecutorState, idx int) vjsx
 				}
 			}
 			bridge.submit(&VjsxDatabaseWork{
+				submitted_at: database_queue_clock()
 				database: database
 				req: req
 				request_json: request_json
@@ -168,9 +169,20 @@ fn (mut bridge VjsxDatabaseBridge) submit(work &VjsxDatabaseWork) {
 	bridge.mu.unlock()
 }
 
+@[inline]
+fn database_queue_clock() i64 {
+	$if pg_profile ? { return time.sys_mono_now() }
+	return 0
+}
+
 fn (mut bridge VjsxDatabaseBridge) serve_database() {
 	for {
 		work := <-bridge.jobs or { return }
+		$if pg_profile ? {
+			if work.req.op == 'query' && work.request_json.contains(' AS OF COMMIT ') {
+				eprintln('pg_queue wait_us=${(database_queue_clock()-work.submitted_at)/1000}')
+			}
+		}
 		run_scoped_database_work(work) or { work.port.reject('database_callback_scope_failed:${err}') }
 		bridge.mu.@lock()
 		bridge.workers--
