@@ -2,12 +2,22 @@ module executor
 
 import config as app_config
 import log
+import os
 import vjsx
 import vjsx.runtimejs
 
 struct InProcVjsxRuntimeSessionFactory {}
 
 struct InProcVjsxRuntimeProfileLog {}
+
+// QuickJS adjusts this trigger after automatic collections. Leave at least
+// half the heap for allocation bursts, even on a small application lane.
+fn vjsx_initial_gc_bytes(setting string, memory_mb int) uint {
+	requested := setting.int()
+	mb := if requested > 4 && requested <= 64 && requested <= memory_mb / 2
+		&& requested.str() == setting { requested } else { 4 }
+	return uint(mb) * 1024 * 1024
+}
 
 // Module preparation needs the TypeScript bridge, not the application's host
 // modules. Native callbacks installed by those modules must not keep a temporary
@@ -67,7 +77,7 @@ fn InProcVjsxRuntimeSessionFactory.new_with_routes(config VjsxRuntimeFacadeConfi
 	}
 	memory_mb := if config.memory_limit_mb > 0 { config.memory_limit_mb } else { 128 }
 	session.configure_engine_limits(
-		gc_threshold_bytes: 4 * 1024 * 1024
+		gc_threshold_bytes: vjsx_initial_gc_bytes(os.getenv('VHTTPD_VJSX_INITIAL_GC_MB'), memory_mb)
 		memory_limit_bytes: uint(memory_mb) * 1024 * 1024
 		default_turn_timeout_ms: if config.execution_timeout_ms > 0 { u64(config.execution_timeout_ms) } else { u64(default_vjsx_timeout_ms) }
 	)
