@@ -94,7 +94,8 @@ class StableReleaseTests(unittest.TestCase):
         renderer.start()
         self.addCleanup(renderer.stop)
         draft = {'id': 123, 'tag_name': self.env['GITHUB_REF_NAME'], 'draft': True,
-                 'target_commitish': 'a' * 40, 'body': '<!-- vhttpd-stable-ci sha=' + 'a' * 40 + ' -->'}
+                 'target_commitish': 'a' * 40, 'body': '## 已审阅的发行说明\n\n'
+                 '<!-- vhttpd-stable-ci sha=' + 'a' * 40 + ' -->'}
         def github(args):
             calls.append(args)
             if args[0] == 'api' and '/git/ref/tags/' in args[1]:
@@ -113,9 +114,8 @@ class StableReleaseTests(unittest.TestCase):
                 assets = [{'name': p.name, 'size': p.stat().st_size} for p in output.iterdir()] if complete else []
                 data = dict(draft, assets=assets)
             elif args[:2] == ['release', 'edit']:
-                notes = Path(args[args.index('--notes-file') + 1]).read_text()
-                self.assertIn('## 本版改进', notes)
-                self.assertIn(draft['body'], notes)
+                self.assertNotIn('--notes-file', args)
+                self.assertNotIn('--notes', args)
                 data = {}
             elif args[0] == 'api':
                 raise AssertionError('Draft must be read by ID, never by tag: ' + repr(args))
@@ -161,9 +161,11 @@ class StableReleaseTests(unittest.TestCase):
         self.assertIn('--latest=true', writes[-1])
         self.assertEqual(sum(a[0] == 'api' and '/git/ref/tags/' in a[1] for a in calls), 2)
 
-    def test_failed_publication_reuses_owned_draft_without_creating_duplicate(self):
+    def test_failed_publication_reuses_owned_draft_and_preserves_reviewed_notes(self):
         calls = []; output = self.root / 'publish'
-        release.publish(self.download, output, self.env, command=self.github_mock(calls, output, existing=True))
+        github = self.github_mock(calls, output, existing=True)
+        with patch.object(release_notes, 'render', side_effect=AssertionError('Draft notes must be preserved')):
+            release.publish(self.download, output, self.env, command=github)
         self.assertEqual([a[1] for a in calls if a[0] == 'release'], ['upload', 'edit'])
 
     def test_resume_reuses_its_owned_draft_without_creating_another(self):

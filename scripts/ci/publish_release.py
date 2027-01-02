@@ -165,7 +165,6 @@ def publish(download, output, env, command=gh):
 
     verify_tag()
     marker = f'<!-- vhttpd-stable-ci sha={sha} -->'
-    notes = output.parent / 'release-notes.txt'
     title = ('vhttpd workbench ' if product == 'desktop' else 'vhttpd ') + version
 
     releases = release_history(repo, command)
@@ -179,15 +178,12 @@ def publish(download, output, env, command=gh):
         return data
 
     existing = matches[0] if matches else None
-    if existing is not None:
-        owned_draft(existing)
-    notes.write_text(release_notes.render(env, releases), encoding='utf-8')
     if existing is None:
         # Use the creation response: a just-created draft can be absent from
         # the releases listing even though creation succeeded.
         payload = output.parent / 'release-draft.json'
         payload.write_text(json.dumps({'tag_name': tag, 'target_commitish': sha,
-            'name': title, 'body': notes.read_text(), 'draft': True,
+            'name': title, 'body': release_notes.render(env, releases), 'draft': True,
             'prerelease': False, 'make_latest': 'false'}))
         existing = json.loads(checked(['api', f'repos/{repo}/releases',
             '--method', 'POST', '--input', str(payload)]))
@@ -200,7 +196,8 @@ def publish(download, output, env, command=gh):
     if sizes != {p.name: p.stat().st_size for p in assets}:
         raise ValueError('Uploaded release assets are incomplete')
     verify_tag()
-    checked(['release', 'edit', tag, '--repo', repo, '--notes-file', str(notes), '--draft=false', '--prerelease=false',
+    # Publishing changes release state only, preserving the reviewed draft body.
+    checked(['release', 'edit', tag, '--repo', repo, '--draft=false', '--prerelease=false',
              '--latest=' + ('true' if product == 'runtime' else 'false')])
 
 
