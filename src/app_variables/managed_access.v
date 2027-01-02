@@ -173,20 +173,26 @@ fn (s Store) local_access(op string, auth string, input map[string]string) !stri
 					a.clients << Grant{ id: new_id, name: name, digest: sha256.hexhash(token), issued: now }
 				}
 			}
-			'revoke', 'rotate' {
+			'revoke', 'rotate', 'delete_grant' {
 				mut index := -1
 				for i, c in a.clients {
-					if c.id == input['id'] && c.revoked == 0 {
+					if c.id == input['id'] {
 						index = i
 						break
 					}
 				}
 				if index < 0 { return error('unknown_client') }
 				old := a.clients[index]
-				a.clients[index] = if op == 'revoke' {
-					Grant{ ...old, revoked: now, digest: '' }
+				if op == 'delete_grant' {
+					if old.revoked == 0 { return error('unknown_client') }
+					a.clients.delete(index)
 				} else {
-					Grant{ ...old, issued: now, digest: sha256.hexhash(token) }
+					if old.revoked != 0 { return error('unknown_client') }
+					a.clients[index] = if op == 'revoke' {
+						Grant{ ...old, revoked: now, digest: '' }
+					} else {
+						Grant{ ...old, issued: now, digest: sha256.hexhash(token) }
+					}
 				}
 			}
 			'settings' {

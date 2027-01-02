@@ -69,10 +69,21 @@ fn test_managed_access_is_scoped_atomic_and_revocable() ! {
 	})!)!
 	assert s.principal(auth) == ''
 	assert s.principal('Bearer ' + rotated['token']) == client['id']
+	target := {'id': client['id']}
+	if _ := s.access('delete_grant', owner, target) { assert false }
+	assert s.principal('Bearer ' + rotated['token']) == client['id']
 	s.access('revoke', owner, {
 		'id': client['id']
 	})!
 	if _ := s.access('rename', owner, change) { assert false }
+	reissued := json.decode[map[string]string](s.access('issue', owner, {'name': 'Mac 助手'})!)!
+	active := 'Bearer ' + reissued['token']
+	if _ := s.access('delete_grant', active, target) { assert false }
+	assert s.access('delete_grant', owner, target)! == '{"ok":true}'
+	if _ := s.access('delete_grant', owner, target) { assert false }
+	assert !s.access('view', owner, {})!.contains(client['id'])
+	assert s.managed_state()!.clients.len == 2
+	assert s.principal(active) == reissued['id']
 	assert s.principal('Bearer ' + rotated['token']) == ''
 	assert s.principal(owner) == 'owner'
 }
