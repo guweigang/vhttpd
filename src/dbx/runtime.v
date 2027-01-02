@@ -1275,6 +1275,10 @@ $if enable_db ? {
 // ══════════════════════════════════════════════════════════════════════
 
 $if !enable_db ? {
+	pub fn (rt Runtime) settings() provider.DbRuntimeSettings {
+		return provider.DbRuntimeSettings{ enabled: false }
+	}
+
 	pub fn Runtime.compiled() bool {
 		return false
 	}

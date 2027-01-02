@@ -351,11 +351,15 @@ $if enable_db ? {
 		if commit {
 			commit_scoped_message(mut tx.lease, message) or {
 				failure := err
-				if tx.scope_mode != '' {
-					tx.lease.rollback() or {
+				// A failed COMMIT can leave a pooled PostgreSQL handle in
+				// an aborted transaction. Clean it before returning the lease.
+				tx.lease.rollback() or {
+					if tx.scope_mode != '' {
 						tx.lease.quarantine()
-						return failure
+					} else {
+						async_database_discard(mut tx.lease)
 					}
+					return failure
 				}
 				async_database_discard(mut tx.lease)
 				return failure
