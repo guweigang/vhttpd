@@ -88,7 +88,7 @@ pub fn (s Store) access(op string, auth string, input map[string]string) !string
 		return scoped.control(op, auth, input)!
 	}
 	if op == 'claim' { scoped.verify_invitation(input['invite'])! }
-	if op !in ['claim', 'login', 'logout', 'settings', 'rotate', 'revoke', 'issue'] {
+	if op !in ['claim', 'login', 'logout', 'settings', 'rotate', 'revoke', 'issue', 'rename'] {
 		return scoped.local_access(op, auth, input)!
 	}
 	result := scoped.local_access(op, auth, input) or {

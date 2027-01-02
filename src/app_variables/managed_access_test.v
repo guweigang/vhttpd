@@ -53,6 +53,17 @@ fn test_managed_access_is_scoped_atomic_and_revocable() ! {
 	assert s.managed_mail()!['smtp_host'] == 'smtp.example.invalid'
 	assert !s.access('view', owner, {})!.contains('secret-value')
 	assert !s.access('view', auth, {})!.contains('secret-value')
+	s.access('issue', owner, {'name': 'other'})!
+	change := {'id': client['id'], 'name': '  Mac 助手  '}
+	if _ := s.access('rename', auth, change) { assert false }
+	for name in ['   ', 'OTHER', 'a\nb', 'a'.repeat(97)] {
+		if _ := s.access('rename', owner, {'id': client['id'], 'name': name}) { assert false }
+	}
+	before := s.managed_state()!.clients[0]
+	assert s.access('rename', owner, change)! == '{"ok":true}'
+	after := s.managed_state()!.clients[0]
+	assert after == Grant{ ...before, name: 'Mac 助手' }
+	assert s.principal(auth) == client['id']
 	rotated := json.decode[map[string]string](s.access('rotate', owner, {
 		'id': client['id']
 	})!)!
@@ -61,6 +72,7 @@ fn test_managed_access_is_scoped_atomic_and_revocable() ! {
 	s.access('revoke', owner, {
 		'id': client['id']
 	})!
+	if _ := s.access('rename', owner, change) { assert false }
 	assert s.principal('Bearer ' + rotated['token']) == ''
 	assert s.principal(owner) == 'owner'
 }

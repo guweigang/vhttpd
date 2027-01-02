@@ -146,15 +146,32 @@ fn (s Store) local_access(op string, auth string, input map[string]string) !stri
 				digest := sha256.hexhash(auth[7..])
 				a.logins = a.logins.filter(it.digest != digest)
 			}
-			'issue' {
+			'issue', 'rename' {
+				mut index := -1
+				if op == 'rename' {
+					for i, c in a.clients {
+						if c.id == input['id'] && c.revoked == 0 {
+							index = i
+							break
+						}
+					}
+					if index < 0 { return error('unknown_client') }
+				}
 				name := input['name'].trim_space()
-				if name == '' || name.len > 96 || name.bytes().any(it < 32) || a.clients.len >= 512 {
+				if name == '' || name.len > 96 || name.bytes().any(it < 32) || (op == 'issue' && a.clients.len >= 512) {
 					return error('invalid_client')
 				}
-				if a.clients.any(it.name.to_lower() == name.to_lower() && it.revoked == 0) {
-					return error('client_exists')
+				for i, c in a.clients {
+					if i != index && c.revoked == 0 && c.name.to_lower() == name.to_lower() {
+						return error('client_exists')
+					}
 				}
-				a.clients << Grant{ id: new_id, name: name, digest: sha256.hexhash(token), issued: now }
+				if op == 'rename' {
+					old := a.clients[index]
+					a.clients[index] = Grant{ ...old, name: name }
+				} else {
+					a.clients << Grant{ id: new_id, name: name, digest: sha256.hexhash(token), issued: now }
+				}
 			}
 			'revoke', 'rotate' {
 				mut index := -1
