@@ -1,0 +1,701 @@
+{
+  "duration_s": 3600,
+  "lanes": 4,
+  "end_seen": true,
+  "start_ms": 1798855866000,
+  "observed_s": 3605,
+  "snapshot": "0b4cc91f01f099a7f4b127e26ea0c7e22879873c93416b75b2d1599884ae143c",
+  "verified": true,
+  "http_queue_502": 280,
+  "queue_ms": {
+    "p50": 1004.478,
+    "p95": 1022.663,
+    "p100": 1354.232
+  },
+  "http_502_before_js": 280,
+  "scheduled": {
+    "failed": 34
+  },
+  "errors": {},
+  "sample_rss_mib": {
+    "p50": 373,
+    "p95": 809,
+    "p100": 888
+  },
+  "foreground": {
+    "total": 24412,
+    "failed": 213,
+    "failed_overlapping_file": 201,
+    "ok_ms": {
+      "p50": 53,
+      "p95": 686,
+      "p100": 4890
+    }
+  },
+  "transfer": {
+    "rounds": 240,
+    "success": 198,
+    "upload_27": 209,
+    "download_27": 198,
+    "worker_timeout_lines": 43,
+    "debug_http500": 5
+  },
+  "reconcile": {
+    "attempts": [
+      "bodytest done - 200 ok 629",
+      "bodytest queued - 200 ok 1",
+      "meetup done - 200 ok 627",
+      "meetup queued - 200 ok 1"
+    ],
+    "logged": 1371,
+    "audit": 1371
+  },
+  "bodytest": {
+    "bundle": "9e4eb7719d0dbd3a96e06d67d1b9b248566c75da1ca249af03d09b342028e2ff",
+    "business": {
+      "ok": 6092,
+      "total": 6143,
+      "ms": {
+        "p50": 58,
+        "p95": 699,
+        "p100": 3964
+      },
+      "errors": {
+        "HTTP 502 non-JSON": 51
+      }
+    },
+    "identity": {
+      "ok": 6009,
+      "total": 6064,
+      "ms": {
+        "p50": 48,
+        "p95": 672,
+        "p100": 3398
+      },
+      "errors": {
+        "HTTP 502 non-JSON": 55
+      }
+    },
+    "file": {
+      "ok": 100,
+      "total": 120,
+      "ms": {
+        "p50": 10927,
+        "p95": 28602,
+        "p100": 34487
+      },
+      "errors": {
+        "HTTP 502 non-JSON": 1,
+        "transfer 504 FUNCTION_TIMEOUT": 14,
+        "transfer 500 FUNCTION_FAILED": 4,
+        "Relay 鉴权失败": 1
+      },
+      "uploads_confirmed": 101,
+      "overflow_and_foreign_denied": 101
+    },
+    "capacity": {
+      "ok": 90,
+      "total": 180,
+      "ms": {
+        "p50": 547,
+        "p95": 2417,
+        "p100": 3325
+      },
+      "errors": {
+        "Expected values to be strictly equal:\n\n0 !== 1": 89,
+        "remove 500 INTERNAL_ERROR": 1
+      }
+    },
+    "burst": {
+      "ok": 193,
+      "total": 215,
+      "ms": {
+        "p50": 3796,
+        "p95": 14638,
+        "p100": 29142
+      },
+      "errors": {
+        "workbench/remote/tasks HTTP 502": 21,
+        "Expected values to be strictly equal:\n\n3 !== 0": 1
+      }
+    },
+    "isolation": {
+      "ok": 228,
+      "total": 240,
+      "ms": {
+        "p50": 107,
+        "p95": 1900,
+        "p100": 3258
+      },
+      "errors": {
+        "HTTP 502 non-JSON": 9,
+        "The input did not match the regular expression /404/. Input:\n\n'Error: workbench/remote/tas": 3
+      }
+    },
+    "cron": {
+      "ok": 385,
+      "total": 400,
+      "ms": {
+        "p50": 21,
+        "p95": 704,
+        "p100": 1426
+      },
+      "errors": {
+        "workbench/remote/tasks HTTP 502": 15
+      }
+    },
+    "contenders": {
+      "accepted": 91,
+      "create 429 DATABASE_CAPACITY_EXCEEDED": 249,
+      "create 500 INTERNAL_ERROR": 4,
+      "HTTP 502 non-JSON": 16
+    },
+    "async": {
+      "total": 629,
+      "states": {
+        "done": 629
+      },
+      "wait_ms": {
+        "p50": 1629,
+        "p95": 49229,
+        "p100": 152444
+      },
+      "duplicate_attempts": 0
+    },
+    "cron_last": {
+      "state": "queued",
+      "attempts": 57,
+      "last_error": ""
+    },
+    "cron_at_stop": {
+      "state": "queued",
+      "attempts": 57
+    },
+    "audit": {
+      "failed": 546,
+      "ok": 2231
+    },
+    "logical_peak_bytes": [
+      36314,
+      10485760
+    ],
+    "object_and_part_bytes": [
+      0,
+      0
+    ],
+    "physical_sample_s": 3605
+  },
+  "meetup": {
+    "bundle": "f7bb513d3512b7a2113e6a0ff69902c7e40b49427a474ac13f2f78f72aac3d3b",
+    "business": {
+      "ok": 6092,
+      "total": 6140,
+      "ms": {
+        "p50": 57,
+        "p95": 704,
+        "p100": 4890
+      },
+      "errors": {
+        "HTTP 502 non-JSON": 48
+      }
+    },
+    "identity": {
+      "ok": 6006,
+      "total": 6065,
+      "ms": {
+        "p50": 48,
+        "p95": 681,
+        "p100": 3973
+      },
+      "errors": {
+        "HTTP 502 non-JSON": 59
+      }
+    },
+    "file": {
+      "ok": 98,
+      "total": 120,
+      "ms": {
+        "p50": 10839,
+        "p95": 27542,
+        "p100": 35653
+      },
+      "errors": {
+        "transfer 504 FUNCTION_TIMEOUT": 12,
+        "transfer 500 FUNCTION_FAILED": 7,
+        "Relay 鉴权失败": 2,
+        "debug/control HTTP 403": 1
+      },
+      "uploads_confirmed": 98,
+      "overflow_and_foreign_denied": 98
+    },
+    "capacity": {
+      "ok": 95,
+      "total": 180,
+      "ms": {
+        "p50": 612,
+        "p95": 3373,
+        "p100": 7477
+      },
+      "errors": {
+        "remove 500 INTERNAL_ERROR": 1,
+        "Expected values to be strictly equal:\n\n0 !== 1": 84
+      }
+    },
+    "burst": {
+      "ok": 195,
+      "total": 218,
+      "ms": {
+        "p50": 3822,
+        "p95": 14404,
+        "p100": 30482
+      },
+      "errors": {
+        "workbench/remote/tasks HTTP 502": 22,
+        "Expected values to be strictly equal:\n\n1 !== 0": 1
+      }
+    },
+    "isolation": {
+      "ok": 224,
+      "total": 240,
+      "ms": {
+        "p50": 93,
+        "p95": 1771,
+        "p100": 2687
+      },
+      "errors": {
+        "HTTP 502 non-JSON": 14,
+        "The input did not match the regular expression /404/. Input:\n\n'Error: workbench/remote/tas": 2
+      }
+    },
+    "cron": {
+      "ok": 383,
+      "total": 400,
+      "ms": {
+        "p50": 20,
+        "p95": 669,
+        "p100": 1588
+      },
+      "errors": {
+        "workbench/remote/tasks HTTP 502": 17
+      }
+    },
+    "contenders": {
+      "accepted": 96,
+      "create 429 DATABASE_CAPACITY_EXCEEDED": 237,
+      "HTTP 502 non-JSON": 27
+    },
+    "async": {
+      "total": 627,
+      "states": {
+        "done": 627
+      },
+      "wait_ms": {
+        "p50": 1287,
+        "p95": 25107,
+        "p100": 99602
+      },
+      "duplicate_attempts": 0
+    },
+    "cron_last": {
+      "state": "queued",
+      "attempts": 58,
+      "last_error": ""
+    },
+    "cron_at_stop": {
+      "state": "queued",
+      "attempts": 58
+    },
+    "audit": {
+      "failed": 536,
+      "ok": 2233
+    },
+    "logical_peak_bytes": [
+      36170,
+      10485760
+    ],
+    "object_and_part_bytes": [
+      0,
+      0
+    ],
+    "physical_sample_s": 3605
+  },
+  "checks": {
+    "check-1800": {
+      "attempts": [
+        "bodytest done - 200 ok 339",
+        "bodytest queued - 200 ok 1",
+        "meetup done - 200 ok 339",
+        "meetup queued - 200 ok 1"
+      ],
+      "logged": 738,
+      "audit": 738
+    },
+    "check-2700": {
+      "attempts": [
+        "bodytest done - 200 ok 501",
+        "bodytest queued - 200 ok 1",
+        "meetup done - - ok 1",
+        "meetup done - 200 ok 501",
+        "meetup queued - - - 1",
+        "meetup queued - 200 ok 1"
+      ],
+      "logged": 1092,
+      "audit": 1093
+    },
+    "check-300": {
+      "attempts": [
+        "bodytest done - 200 ok 57",
+        "bodytest queued - 200 ok 1",
+        "meetup done - 200 ok 57",
+        "meetup queued - 200 ok 1"
+      ],
+      "logged": 124,
+      "audit": 124
+    },
+    "check-3590": {
+      "attempts": [
+        "bodytest done - 200 ok 629",
+        "bodytest queued - 200 ok 1",
+        "meetup done - 200 ok 624",
+        "meetup queued - 200 ok 1"
+      ],
+      "logged": 1366,
+      "audit": 1366
+    },
+    "check-3604": {
+      "attempts": [
+        "bodytest done - 200 ok 629",
+        "bodytest queued - 200 ok 1",
+        "meetup done - 200 ok 627",
+        "meetup queued - 200 ok 1"
+      ],
+      "logged": 1371,
+      "audit": 1371
+    },
+    "check-3611": {
+      "attempts": [
+        "bodytest done - 200 ok 629",
+        "bodytest queued - 200 ok 1",
+        "meetup done - 200 ok 627",
+        "meetup queued - 200 ok 1"
+      ],
+      "logged": 1371,
+      "audit": 1371
+    },
+    "check-900": {
+      "attempts": [
+        "bodytest done - 200 ok 171",
+        "bodytest queued - 200 ok 1",
+        "meetup done - 200 ok 171",
+        "meetup queued - 200 ok 1"
+      ],
+      "logged": 372,
+      "audit": 372
+    }
+  },
+  "sample_errors": 23,
+  "quarters": [
+    [
+      [
+        6441,
+        6445
+      ],
+      [
+        59,
+        60
+      ],
+      [
+        88,
+        90
+      ],
+      [
+        120,
+        120
+      ]
+    ],
+    [
+      [
+        6470,
+        6470
+      ],
+      [
+        60,
+        60
+      ],
+      [
+        90,
+        90
+      ],
+      [
+        120,
+        120
+      ]
+    ],
+    [
+      [
+        6052,
+        6102
+      ],
+      [
+        44,
+        60
+      ],
+      [
+        7,
+        90
+      ],
+      [
+        114,
+        120
+      ]
+    ],
+    [
+      [
+        5236,
+        5395
+      ],
+      [
+        35,
+        60
+      ],
+      [
+        0,
+        90
+      ],
+      [
+        98,
+        120
+      ]
+    ]
+  ],
+  "pressure": {
+    "cores": 8,
+    "buckets": {
+      "normal": {
+        "cron": {
+          "ok": 194,
+          "total": 194,
+          "success_p95_ms": 31
+        },
+        "foreground": {
+          "ok": 6193,
+          "total": 6194,
+          "success_p95_ms": 76
+        },
+        "isolation": {
+          "ok": 112,
+          "total": 114,
+          "success_p95_ms": 71
+        },
+        "capacity": {
+          "ok": 86,
+          "total": 86,
+          "success_p95_ms": 1230
+        },
+        "burst": {
+          "ok": 112,
+          "total": 112,
+          "success_p95_ms": 3943
+        },
+        "file": {
+          "ok": 60,
+          "total": 60,
+          "success_p95_ms": 12401
+        }
+      },
+      "high": {
+        "foreground": {
+          "ok": 16578,
+          "total": 16675,
+          "success_p95_ms": 602
+        },
+        "cron": {
+          "ok": 522,
+          "total": 534,
+          "success_p95_ms": 540
+        },
+        "capacity": {
+          "ok": 99,
+          "total": 242,
+          "success_p95_ms": 3332
+        },
+        "burst": {
+          "ok": 270,
+          "total": 290,
+          "success_p95_ms": 14935
+        },
+        "isolation": {
+          "ok": 314,
+          "total": 324,
+          "success_p95_ms": 1635
+        },
+        "file": {
+          "ok": 137,
+          "total": 158,
+          "success_p95_ms": 29265
+        }
+      },
+      "unobserved": {
+        "foreground": {
+          "ok": 1428,
+          "total": 1543,
+          "success_p95_ms": 1761
+        },
+        "capacity": {
+          "ok": 0,
+          "total": 32
+        },
+        "cron": {
+          "ok": 52,
+          "total": 72,
+          "success_p95_ms": 1295
+        },
+        "burst": {
+          "ok": 6,
+          "total": 31,
+          "success_p95_ms": 28141
+        },
+        "isolation": {
+          "ok": 26,
+          "total": 42,
+          "success_p95_ms": 2978
+        },
+        "file": {
+          "ok": 1,
+          "total": 22,
+          "success_p95_ms": 28028
+        }
+      }
+    },
+    "swap_windows": [
+      [
+        174,
+        185,
+        59680
+      ],
+      [
+        185,
+        196,
+        7724
+      ],
+      [
+        1389,
+        1402,
+        8616
+      ],
+      [
+        1553,
+        1565,
+        35632
+      ],
+      [
+        1565,
+        1576,
+        6168
+      ],
+      [
+        2052,
+        2066,
+        10236
+      ],
+      [
+        2414,
+        2451,
+        12672
+      ],
+      [
+        2483,
+        2497,
+        17272
+      ],
+      [
+        2497,
+        2513,
+        22932
+      ],
+      [
+        2686,
+        2699,
+        3348
+      ],
+      [
+        2699,
+        2715,
+        30436
+      ],
+      [
+        2715,
+        2730,
+        3084
+      ],
+      [
+        2730,
+        2909,
+        229828
+      ],
+      [
+        2909,
+        3030,
+        57660
+      ],
+      [
+        3123,
+        3142,
+        2456
+      ],
+      [
+        3158,
+        3242,
+        27464
+      ],
+      [
+        3242,
+        3263,
+        1552
+      ],
+      [
+        3390,
+        3407,
+        10556
+      ],
+      [
+        3407,
+        3422,
+        27164
+      ],
+      [
+        3422,
+        3439,
+        14528
+      ],
+      [
+        3439,
+        3455,
+        5200
+      ],
+      [
+        3497,
+        3516,
+        2912
+      ],
+      [
+        3516,
+        3530,
+        14436
+      ],
+      [
+        3530,
+        3548,
+        18836
+      ],
+      [
+        3548,
+        3563,
+        12140
+      ]
+    ],
+    "max_load1": 92.80810546875,
+    "journal_last": 0,
+    "journal_peak": 1
+  }
+}

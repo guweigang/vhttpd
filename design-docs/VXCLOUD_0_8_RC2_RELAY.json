@@ -1,0 +1,1418 @@
+[
+  {
+    "duration_s": 3600,
+    "lanes": 4,
+    "end_seen": true,
+    "start_ms": 1798840495989,
+    "observed_s": 3634,
+    "snapshot": "97011af88b1339d675dbb62c3aa27f9de060b06d7f47036d828ae42ef141d848",
+    "verified": true,
+    "http_queue_502": 1708,
+    "queue_ms": {
+      "p50": 1004.067,
+      "p95": 1009.821,
+      "p100": 1252.961
+    },
+    "http_502_before_js": 1708,
+    "scheduled": {
+      "failed": 380
+    },
+    "errors": {
+      "audit": 205,
+      "40001 /workbench/remote/debug.resource": 2,
+      "40001 other": 13
+    },
+    "sample_rss_mib": {
+      "p50": 359,
+      "p95": 804,
+      "p100": 1028
+    },
+    "foreground": {
+      "total": 17392,
+      "failed": 1384,
+      "failed_overlapping_file": 949,
+      "ok_ms": {
+        "p50": 552,
+        "p95": 1640,
+        "p100": 6508
+      }
+    },
+    "transfer": {
+      "rounds": 232,
+      "success": 59,
+      "upload_27": 128,
+      "download_27": 61,
+      "worker_timeout_lines": 0,
+      "debug_http500": 30
+    },
+    "reconcile": {
+      "attempts": [
+        "bodytest done - 200 ok 114",
+        "bodytest queued - - - 143",
+        "bodytest running - 200 pending 51",
+        "bodytest unknown LEASE_EXPIRED 200 failed 9",
+        "meetup done - - ok 1",
+        "meetup done - 200 ok 103",
+        "meetup queued - - - 133",
+        "meetup running - - pending 2",
+        "meetup running - 200 pending 48",
+        "meetup unknown LEASE_EXPIRED 200 failed 12"
+      ],
+      "logged": 350,
+      "audit": 353
+    },
+    "bodytest": {
+      "bundle": "9e4eb7719d0dbd3a96e06d67d1b9b248566c75da1ca249af03d09b342028e2ff",
+      "business": {
+        "ok": 3947,
+        "total": 4291,
+        "ms": {
+          "p50": 563,
+          "p95": 1693,
+          "p100": 4710
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 344
+        }
+      },
+      "identity": {
+        "ok": 4023,
+        "total": 4383,
+        "ms": {
+          "p50": 534,
+          "p95": 1569,
+          "p100": 4784
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 360
+        }
+      },
+      "file": {
+        "ok": 28,
+        "total": 117,
+        "ms": {
+          "p50": 28227,
+          "p95": 42975,
+          "p100": 48718
+        },
+        "errors": {
+          "transfer 500 FUNCTION_FAILED": 38,
+          "HTTP 502 non-JSON": 23,
+          "debug/control HTTP 403": 10,
+          "Relay 鉴权失败": 18
+        },
+        "uploads_confirmed": 44,
+        "overflow_and_foreign_denied": 32
+      },
+      "capacity": {
+        "ok": 19,
+        "total": 180,
+        "ms": {
+          "p50": 1456,
+          "p95": 11881,
+          "p100": 11881
+        },
+        "errors": {
+          "remove 500 INTERNAL_ERROR": 1,
+          "Expected values to be strictly equal:\n\n0 !== 1": 160
+        }
+      },
+      "burst": {
+        "ok": 27,
+        "total": 142,
+        "ms": {
+          "p50": 3958,
+          "p95": 29179,
+          "p100": 55420
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 104,
+          "Expected values to be strictly equal:\n\n3 !== 0": 10,
+          "Expected values to be strictly equal:\n\n2 !== 0": 1
+        }
+      },
+      "isolation": {
+        "ok": 158,
+        "total": 240,
+        "ms": {
+          "p50": 3483,
+          "p95": 9185,
+          "p100": 12355
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 75,
+          "The input did not match the regular expression /404/. Input:\n\n'Error: workbench/remote/tas": 7
+        }
+      },
+      "cron": {
+        "ok": 299,
+        "total": 400,
+        "ms": {
+          "p50": 589,
+          "p95": 1243,
+          "p100": 1539
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 101
+        }
+      },
+      "contenders": {
+        "create 429 DATABASE_CAPACITY_EXCEEDED": 281,
+        "accepted": 20,
+        "HTTP 502 non-JSON": 59
+      },
+      "async": {
+        "total": 316,
+        "states": {
+          "queued": 123,
+          "done": 133,
+          "unknown": 20,
+          "running": 40
+        },
+        "wait_ms": {
+          "p50": 52228,
+          "p95": 1912560,
+          "p100": 1949879
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "unknown",
+        "attempts": 9,
+        "last_error": "LEASE_EXPIRED"
+      },
+      "cron_at_stop": {
+        "state": "unknown",
+        "attempts": 9
+      },
+      "audit": {
+        "failed": 263,
+        "ok": 635,
+        "pending": 422
+      },
+      "logical_peak_bytes": [
+        36314,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        10485760,
+        0
+      ],
+      "physical_sample_s": 3634
+    },
+    "meetup": {
+      "bundle": "f7bb513d3512b7a2113e6a0ff69902c7e40b49427a474ac13f2f78f72aac3d3b",
+      "business": {
+        "ok": 3972,
+        "total": 4304,
+        "ms": {
+          "p50": 564,
+          "p95": 1691,
+          "p100": 6508
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 332
+        }
+      },
+      "identity": {
+        "ok": 4066,
+        "total": 4414,
+        "ms": {
+          "p50": 543,
+          "p95": 1538,
+          "p100": 4474
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 348
+        }
+      },
+      "file": {
+        "ok": 31,
+        "total": 115,
+        "ms": {
+          "p50": 29904,
+          "p95": 46085,
+          "p100": 47191
+        },
+        "errors": {
+          "transfer 500 FUNCTION_FAILED": 30,
+          "Relay 鉴权失败": 17,
+          "HTTP 502 non-JSON": 20,
+          "debug/control HTTP 403": 17
+        },
+        "uploads_confirmed": 39,
+        "overflow_and_foreign_denied": 35
+      },
+      "capacity": {
+        "ok": 15,
+        "total": 180,
+        "ms": {
+          "p50": 952,
+          "p95": 2217,
+          "p100": 2217
+        },
+        "errors": {
+          "remove 500 INTERNAL_ERROR": 1,
+          "Expected values to be strictly equal:\n\n0 !== 1": 164
+        }
+      },
+      "burst": {
+        "ok": 20,
+        "total": 135,
+        "ms": {
+          "p50": 2206,
+          "p95": 13615,
+          "p100": 16688
+        },
+        "errors": {
+          "Expected values to be strictly equal:\n\n1 !== 0": 3,
+          "workbench/remote/tasks HTTP 502": 100,
+          "Expected values to be strictly equal:\n\n3 !== 0": 11,
+          "Expected values to be strictly equal:\n\n2 !== 0": 1
+        }
+      },
+      "isolation": {
+        "ok": 159,
+        "total": 240,
+        "ms": {
+          "p50": 3432,
+          "p95": 8661,
+          "p100": 12229
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 71,
+          "The input did not match the regular expression /404/. Input:\n\n'Error: workbench/remote/tas": 10
+        }
+      },
+      "cron": {
+        "ok": 305,
+        "total": 400,
+        "ms": {
+          "p50": 602,
+          "p95": 1202,
+          "p100": 1885
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 95
+        }
+      },
+      "contenders": {
+        "accepted": 16,
+        "create 429 DATABASE_CAPACITY_EXCEEDED": 268,
+        "HTTP 502 non-JSON": 76
+      },
+      "async": {
+        "total": 298,
+        "states": {
+          "done": 123,
+          "running": 41,
+          "queued": 114,
+          "unknown": 20
+        },
+        "wait_ms": {
+          "p50": 105358,
+          "p95": 1792562,
+          "p100": 1908904
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "unknown",
+        "attempts": 6,
+        "last_error": "LEASE_EXPIRED"
+      },
+      "cron_at_stop": {
+        "state": "unknown",
+        "attempts": 6
+      },
+      "audit": {
+        "failed": 221,
+        "ok": 573,
+        "pending": 447
+      },
+      "logical_peak_bytes": [
+        36169,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        0,
+        0
+      ],
+      "physical_sample_s": 3634
+    },
+    "checks": {
+      "check-1800": {
+        "attempts": [
+          "bodytest done - 200 ok 96",
+          "bodytest queued - - - 56",
+          "bodytest running - 200 pending 26",
+          "bodytest unknown LEASE_EXPIRED 200 failed 4",
+          "meetup done - 200 ok 89",
+          "meetup queued - - - 49",
+          "meetup running - - pending 1",
+          "meetup running - 200 pending 20",
+          "meetup unknown LEASE_EXPIRED 200 failed 7"
+        ],
+        "logged": 255,
+        "audit": 256
+      },
+      "check-2700": {
+        "attempts": [
+          "bodytest done - 200 ok 102",
+          "bodytest queued - - - 92",
+          "bodytest running - 200 pending 40",
+          "bodytest unknown LEASE_EXPIRED 200 failed 5",
+          "meetup done - 200 ok 94",
+          "meetup queued - - - 88",
+          "meetup running - - pending 1",
+          "meetup running - 200 pending 36",
+          "meetup unknown LEASE_EXPIRED 200 failed 8"
+        ],
+        "logged": 298,
+        "audit": 299
+      },
+      "check-300": {
+        "attempts": [
+          "bodytest done - 200 ok 57",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 57",
+          "meetup queued - 200 ok 1"
+        ],
+        "logged": 124,
+        "audit": 124
+      },
+      "check-3590": {
+        "attempts": [
+          "bodytest done - 200 ok 107",
+          "bodytest queued - - - 147",
+          "bodytest running - 200 pending 55",
+          "bodytest unknown LEASE_EXPIRED 200 failed 5",
+          "meetup done - 200 ok 96",
+          "meetup queued - - - 138",
+          "meetup running - - pending 2",
+          "meetup running - 200 pending 51",
+          "meetup unknown LEASE_EXPIRED 200 failed 9"
+        ],
+        "logged": 336,
+        "audit": 338
+      },
+      "check-3604": {
+        "attempts": [
+          "bodytest done - 200 ok 108",
+          "bodytest queued - - - 149",
+          "bodytest running - 200 pending 54",
+          "bodytest unknown LEASE_EXPIRED 200 failed 6",
+          "meetup done - 200 ok 98",
+          "meetup queued - - - 139",
+          "meetup running - - pending 2",
+          "meetup running - 200 pending 51",
+          "meetup unknown LEASE_EXPIRED 200 failed 9"
+        ],
+        "logged": 339,
+        "audit": 341
+      },
+      "check-3611": {
+        "attempts": [
+          "bodytest done - 200 ok 114",
+          "bodytest queued - - - 143",
+          "bodytest running - 200 pending 51",
+          "bodytest unknown LEASE_EXPIRED 200 failed 9",
+          "meetup done - - ok 1",
+          "meetup done - 200 ok 103",
+          "meetup queued - - - 133",
+          "meetup running - - pending 2",
+          "meetup running - 200 pending 48",
+          "meetup unknown LEASE_EXPIRED 200 failed 12"
+        ],
+        "logged": 350,
+        "audit": 353
+      },
+      "check-900": {
+        "attempts": [
+          "bodytest done - 200 ok 93",
+          "bodytest queued - - - 2",
+          "bodytest running - 200 pending 14",
+          "bodytest unknown LEASE_EXPIRED 200 failed 1",
+          "meetup done - 200 ok 84",
+          "meetup queued - - - 3",
+          "meetup running - 200 pending 10",
+          "meetup unknown LEASE_EXPIRED 200 failed 5"
+        ],
+        "logged": 220,
+        "audit": 220
+      }
+    },
+    "sample_errors": 1,
+    "quarters": [
+      [
+        [
+          5358,
+          5513
+        ],
+        [
+          23,
+          60
+        ],
+        [
+          34,
+          90
+        ],
+        [
+          106,
+          120
+        ]
+      ],
+      [
+        [
+          3445,
+          3838
+        ],
+        [
+          5,
+          58
+        ],
+        [
+          0,
+          89
+        ],
+        [
+          68,
+          120
+        ]
+      ],
+      [
+        [
+          3589,
+          4020
+        ],
+        [
+          14,
+          58
+        ],
+        [
+          0,
+          90
+        ],
+        [
+          65,
+          120
+        ]
+      ],
+      [
+        [
+          3616,
+          4021
+        ],
+        [
+          17,
+          56
+        ],
+        [
+          0,
+          91
+        ],
+        [
+          78,
+          120
+        ]
+      ]
+    ]
+  },
+  {
+    "duration_s": 3600,
+    "lanes": 4,
+    "end_seen": true,
+    "start_ms": 1798844186762,
+    "observed_s": 3610,
+    "snapshot": "9c6447f5af2f8afac7348fe9afb93df46f7776b4883a58de9b4e3058f268a058",
+    "verified": true,
+    "http_queue_502": 0,
+    "queue_ms": {},
+    "http_502_before_js": 0,
+    "scheduled": {},
+    "errors": {},
+    "sample_rss_mib": {
+      "p50": 619,
+      "p95": 832,
+      "p100": 910
+    },
+    "foreground": {
+      "total": 25876,
+      "failed": 0,
+      "failed_overlapping_file": 0,
+      "ok_ms": {
+        "p50": 30,
+        "p95": 69,
+        "p100": 1451
+      }
+    },
+    "transfer": {
+      "rounds": 240,
+      "success": 239,
+      "upload_27": 240,
+      "download_27": 239,
+      "worker_timeout_lines": 0,
+      "debug_http500": 0
+    },
+    "reconcile": {
+      "attempts": [
+        "bodytest done - 200 ok 675",
+        "bodytest queued - 200 ok 1",
+        "meetup done - 200 ok 675",
+        "meetup queued - 200 ok 1"
+      ],
+      "logged": 1470,
+      "audit": 1470
+    },
+    "bodytest": {
+      "bundle": "9e4eb7719d0dbd3a96e06d67d1b9b248566c75da1ca249af03d09b342028e2ff",
+      "business": {
+        "ok": 6527,
+        "total": 6527,
+        "ms": {
+          "p50": 31,
+          "p95": 74,
+          "p100": 1015
+        },
+        "errors": {}
+      },
+      "identity": {
+        "ok": 6411,
+        "total": 6411,
+        "ms": {
+          "p50": 29,
+          "p95": 67,
+          "p100": 1430
+        },
+        "errors": {}
+      },
+      "file": {
+        "ok": 119,
+        "total": 120,
+        "ms": {
+          "p50": 5520,
+          "p95": 10269,
+          "p100": 15257
+        },
+        "errors": {
+          "transfer 500 FUNCTION_FAILED": 1
+        },
+        "uploads_confirmed": 119,
+        "overflow_and_foreign_denied": 119
+      },
+      "capacity": {
+        "ok": 180,
+        "total": 180,
+        "ms": {
+          "p50": 453,
+          "p95": 1071,
+          "p100": 2337
+        },
+        "errors": {}
+      },
+      "burst": {
+        "ok": 225,
+        "total": 225,
+        "ms": {
+          "p50": 2009,
+          "p95": 3922,
+          "p100": 6281
+        },
+        "errors": {}
+      },
+      "isolation": {
+        "ok": 240,
+        "total": 240,
+        "ms": {
+          "p50": 42,
+          "p95": 75,
+          "p100": 679
+        },
+        "errors": {}
+      },
+      "cron": {
+        "ok": 400,
+        "total": 400,
+        "ms": {
+          "p50": 11,
+          "p95": 33,
+          "p100": 1405
+        },
+        "errors": {}
+      },
+      "contenders": {
+        "accepted": 180,
+        "create 429 DATABASE_CAPACITY_EXCEEDED": 180
+      },
+      "async": {
+        "total": 675,
+        "states": {
+          "done": 675
+        },
+        "wait_ms": {
+          "p50": 896,
+          "p95": 1841,
+          "p100": 3430
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "queued",
+        "attempts": 60,
+        "last_error": ""
+      },
+      "cron_at_stop": {
+        "state": "queued",
+        "attempts": 60
+      },
+      "audit": {
+        "failed": 599,
+        "ok": 2658
+      },
+      "logical_peak_bytes": [
+        36314,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        0,
+        0
+      ],
+      "physical_sample_s": 3610
+    },
+    "meetup": {
+      "bundle": "f7bb513d3512b7a2113e6a0ff69902c7e40b49427a474ac13f2f78f72aac3d3b",
+      "business": {
+        "ok": 6527,
+        "total": 6527,
+        "ms": {
+          "p50": 31,
+          "p95": 70,
+          "p100": 1019
+        },
+        "errors": {}
+      },
+      "identity": {
+        "ok": 6411,
+        "total": 6411,
+        "ms": {
+          "p50": 28,
+          "p95": 66,
+          "p100": 1451
+        },
+        "errors": {}
+      },
+      "file": {
+        "ok": 120,
+        "total": 120,
+        "ms": {
+          "p50": 5523,
+          "p95": 9741,
+          "p100": 15324
+        },
+        "errors": {},
+        "uploads_confirmed": 120,
+        "overflow_and_foreign_denied": 120
+      },
+      "capacity": {
+        "ok": 180,
+        "total": 180,
+        "ms": {
+          "p50": 456,
+          "p95": 1098,
+          "p100": 2449
+        },
+        "errors": {}
+      },
+      "burst": {
+        "ok": 225,
+        "total": 225,
+        "ms": {
+          "p50": 1959,
+          "p95": 3904,
+          "p100": 4426
+        },
+        "errors": {}
+      },
+      "isolation": {
+        "ok": 240,
+        "total": 240,
+        "ms": {
+          "p50": 41,
+          "p95": 80,
+          "p100": 749
+        },
+        "errors": {}
+      },
+      "cron": {
+        "ok": 400,
+        "total": 400,
+        "ms": {
+          "p50": 11,
+          "p95": 34,
+          "p100": 1399
+        },
+        "errors": {}
+      },
+      "contenders": {
+        "create 429 DATABASE_CAPACITY_EXCEEDED": 180,
+        "accepted": 180
+      },
+      "async": {
+        "total": 675,
+        "states": {
+          "done": 675
+        },
+        "wait_ms": {
+          "p50": 830,
+          "p95": 1747,
+          "p100": 2352
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "queued",
+        "attempts": 60,
+        "last_error": ""
+      },
+      "cron_at_stop": {
+        "state": "queued",
+        "attempts": 60
+      },
+      "audit": {
+        "failed": 599,
+        "ok": 2661
+      },
+      "logical_peak_bytes": [
+        36170,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        0,
+        0
+      ],
+      "physical_sample_s": 3610
+    },
+    "checks": {
+      "check-1800": {
+        "attempts": [
+          "bodytest done - 200 ok 339",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 339",
+          "meetup queued - 200 ok 1"
+        ],
+        "logged": 738,
+        "audit": 738
+      },
+      "check-2700": {
+        "attempts": [
+          "bodytest done - 200 ok 507",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 507",
+          "meetup queued - 200 ok 1"
+        ],
+        "logged": 1104,
+        "audit": 1104
+      },
+      "check-300": {
+        "attempts": [
+          "bodytest done - 200 ok 57",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 57",
+          "meetup queued - 200 ok 1"
+        ],
+        "logged": 124,
+        "audit": 124
+      },
+      "check-3590": {
+        "attempts": [
+          "bodytest done - 200 ok 675",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 675",
+          "meetup queued - 200 ok 1"
+        ],
+        "logged": 1470,
+        "audit": 1470
+      },
+      "check-3604": {
+        "attempts": [
+          "bodytest done - 200 ok 675",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 675",
+          "meetup queued - 200 ok 1"
+        ],
+        "logged": 1470,
+        "audit": 1470
+      },
+      "check-3611": {
+        "attempts": [
+          "bodytest done - 200 ok 675",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 675",
+          "meetup queued - 200 ok 1"
+        ],
+        "logged": 1470,
+        "audit": 1470
+      },
+      "check-900": {
+        "attempts": [
+          "bodytest done - 200 ok 171",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 171",
+          "meetup queued - 200 ok 1"
+        ],
+        "logged": 372,
+        "audit": 372
+      }
+    },
+    "sample_errors": 0,
+    "quarters": [
+      [
+        [
+          6464,
+          6464
+        ],
+        [
+          60,
+          60
+        ],
+        [
+          90,
+          90
+        ],
+        [
+          120,
+          120
+        ]
+      ],
+      [
+        [
+          6470,
+          6470
+        ],
+        [
+          59,
+          60
+        ],
+        [
+          90,
+          90
+        ],
+        [
+          120,
+          120
+        ]
+      ],
+      [
+        [
+          6470,
+          6470
+        ],
+        [
+          60,
+          60
+        ],
+        [
+          90,
+          90
+        ],
+        [
+          120,
+          120
+        ]
+      ],
+      [
+        [
+          6472,
+          6472
+        ],
+        [
+          60,
+          60
+        ],
+        [
+          90,
+          90
+        ],
+        [
+          120,
+          120
+        ]
+      ]
+    ]
+  },
+  {
+    "duration_s": 3600,
+    "lanes": 4,
+    "end_seen": true,
+    "start_ms": 1798851038102,
+    "observed_s": 3612,
+    "snapshot": "9204245148ce67a24ea51a1025eef1d92d470bf4207cada8710e4b51de91a6a0",
+    "verified": true,
+    "http_queue_502": 264,
+    "queue_ms": {
+      "p50": 1004.915,
+      "p95": 1030.93,
+      "p100": 1088.717
+    },
+    "http_502_before_js": 264,
+    "scheduled": {
+      "failed": 8
+    },
+    "errors": {},
+    "sample_rss_mib": {
+      "p50": 526,
+      "p95": 1318,
+      "p100": 1402
+    },
+    "foreground": {
+      "total": 24750,
+      "failed": 212,
+      "failed_overlapping_file": 198,
+      "ok_ms": {
+        "p50": 46,
+        "p95": 576,
+        "p100": 3753
+      }
+    },
+    "transfer": {
+      "rounds": 240,
+      "success": 150,
+      "upload_27": 191,
+      "download_27": 151,
+      "worker_timeout_lines": 48,
+      "debug_http500": 19
+    },
+    "reconcile": {
+      "attempts": [
+        "bodytest done - 200 ok 641",
+        "bodytest queued - 200 ok 1",
+        "meetup done - 200 ok 656",
+        "meetup queued - 200 ok 1",
+        "meetup unknown LEASE_EXPIRED 200 failed 1"
+      ],
+      "logged": 1418,
+      "audit": 1418
+    },
+    "bodytest": {
+      "bundle": "9e4eb7719d0dbd3a96e06d67d1b9b248566c75da1ca249af03d09b342028e2ff",
+      "business": {
+        "ok": 6171,
+        "total": 6214,
+        "ms": {
+          "p50": 50,
+          "p95": 578,
+          "p100": 3735
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 43
+        }
+      },
+      "identity": {
+        "ok": 6091,
+        "total": 6146,
+        "ms": {
+          "p50": 42,
+          "p95": 580,
+          "p100": 3753
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 55
+        }
+      },
+      "file": {
+        "ok": 76,
+        "total": 120,
+        "ms": {
+          "p50": 6408,
+          "p95": 22539,
+          "p100": 30081
+        },
+        "errors": {
+          "transfer 500 FUNCTION_FAILED": 26,
+          "Relay 鉴权失败": 2,
+          "transfer 504 FUNCTION_TIMEOUT": 16
+        },
+        "uploads_confirmed": 77,
+        "overflow_and_foreign_denied": 77
+      },
+      "capacity": {
+        "ok": 83,
+        "total": 180,
+        "ms": {
+          "p50": 655,
+          "p95": 4644,
+          "p100": 10431
+        },
+        "errors": {
+          "Expected values to be strictly equal:\n\n0 !== 1": 96,
+          "remove 500 INTERNAL_ERROR": 1
+        }
+      },
+      "burst": {
+        "ok": 204,
+        "total": 223,
+        "ms": {
+          "p50": 1993,
+          "p95": 12802,
+          "p100": 25823
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 19
+        }
+      },
+      "isolation": {
+        "ok": 232,
+        "total": 240,
+        "ms": {
+          "p50": 100,
+          "p95": 1450,
+          "p100": 3123
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 8
+        }
+      },
+      "cron": {
+        "ok": 391,
+        "total": 400,
+        "ms": {
+          "p50": 17,
+          "p95": 526,
+          "p100": 2217
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 9
+        }
+      },
+      "contenders": {
+        "accepted": 84,
+        "create 429 DATABASE_CAPACITY_EXCEEDED": 249,
+        "create 500 INTERNAL_ERROR": 15,
+        "HTTP 502 non-JSON": 12
+      },
+      "async": {
+        "total": 641,
+        "states": {
+          "done": 641
+        },
+        "wait_ms": {
+          "p50": 780,
+          "p95": 8442,
+          "p100": 49843
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "queued",
+        "attempts": 60,
+        "last_error": ""
+      },
+      "cron_at_stop": {
+        "state": "queued",
+        "attempts": 60
+      },
+      "audit": {
+        "failed": 516,
+        "ok": 2197
+      },
+      "logical_peak_bytes": [
+        36313,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        0,
+        0
+      ],
+      "physical_sample_s": 3612
+    },
+    "meetup": {
+      "bundle": "f7bb513d3512b7a2113e6a0ff69902c7e40b49427a474ac13f2f78f72aac3d3b",
+      "business": {
+        "ok": 6179,
+        "total": 6235,
+        "ms": {
+          "p50": 50,
+          "p95": 589,
+          "p100": 3698
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 56
+        }
+      },
+      "identity": {
+        "ok": 6097,
+        "total": 6155,
+        "ms": {
+          "p50": 41,
+          "p95": 561,
+          "p100": 3153
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 58
+        }
+      },
+      "file": {
+        "ok": 74,
+        "total": 120,
+        "ms": {
+          "p50": 6401,
+          "p95": 20107,
+          "p100": 23031
+        },
+        "errors": {
+          "transfer 500 FUNCTION_FAILED": 21,
+          "Relay 鉴权失败": 3,
+          "transfer 504 FUNCTION_TIMEOUT": 21,
+          "HTTP 502 non-JSON": 1
+        },
+        "uploads_confirmed": 78,
+        "overflow_and_foreign_denied": 78
+      },
+      "capacity": {
+        "ok": 24,
+        "total": 180,
+        "ms": {
+          "p50": 1174,
+          "p95": 3087,
+          "p100": 3171
+        },
+        "errors": {
+          "Expected values to be strictly equal:\n\n0 !== 1": 155,
+          "remove 500 INTERNAL_ERROR": 1
+        }
+      },
+      "burst": {
+        "ok": 206,
+        "total": 222,
+        "ms": {
+          "p50": 2051,
+          "p95": 13673,
+          "p100": 48089
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 16
+        }
+      },
+      "isolation": {
+        "ok": 231,
+        "total": 240,
+        "ms": {
+          "p50": 101,
+          "p95": 1342,
+          "p100": 3629
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 8,
+          "The input did not match the regular expression /404/. Input:\n\n'Error: workbench/remote/tas": 1
+        }
+      },
+      "cron": {
+        "ok": 393,
+        "total": 400,
+        "ms": {
+          "p50": 18,
+          "p95": 508,
+          "p100": 1099
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 7
+        }
+      },
+      "contenders": {
+        "accepted": 25,
+        "create 429 DATABASE_CAPACITY_EXCEEDED": 310,
+        "create 500 INTERNAL_ERROR": 2,
+        "HTTP 502 non-JSON": 23
+      },
+      "async": {
+        "total": 657,
+        "states": {
+          "done": 656,
+          "unknown": 1
+        },
+        "wait_ms": {
+          "p50": 991,
+          "p95": 10016,
+          "p100": 56670
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "queued",
+        "attempts": 60,
+        "last_error": ""
+      },
+      "cron_at_stop": {
+        "state": "queued",
+        "attempts": 60
+      },
+      "audit": {
+        "failed": 504,
+        "ok": 2055,
+        "pending": 2
+      },
+      "logical_peak_bytes": [
+        36170,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        31457280,
+        0
+      ],
+      "physical_sample_s": 3612
+    },
+    "checks": {
+      "check-1800": {
+        "attempts": [
+          "bodytest done - 200 ok 327",
+          "bodytest queued - - - 3",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 331",
+          "meetup queued - - - 1",
+          "meetup queued - 200 ok 1"
+        ],
+        "logged": 718,
+        "audit": 718
+      },
+      "check-2700": {
+        "attempts": [
+          "bodytest done - 200 ok 482",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 494",
+          "meetup queued - 200 ok 1",
+          "meetup running - 200 pending 1"
+        ],
+        "logged": 1067,
+        "audit": 1067
+      },
+      "check-300": {
+        "attempts": [
+          "bodytest done - 200 ok 57",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 57",
+          "meetup queued - 200 ok 1"
+        ],
+        "logged": 124,
+        "audit": 124
+      },
+      "check-3590": {
+        "attempts": [
+          "bodytest done - 200 ok 638",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 656",
+          "meetup queued - 200 ok 1",
+          "meetup unknown LEASE_EXPIRED 200 failed 1"
+        ],
+        "logged": 1415,
+        "audit": 1415
+      },
+      "check-3604": {
+        "attempts": [
+          "bodytest done - 200 ok 641",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 656",
+          "meetup queued - 200 ok 1",
+          "meetup unknown LEASE_EXPIRED 200 failed 1"
+        ],
+        "logged": 1418,
+        "audit": 1418
+      },
+      "check-3611": {
+        "attempts": [
+          "bodytest done - 200 ok 641",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 656",
+          "meetup queued - 200 ok 1",
+          "meetup unknown LEASE_EXPIRED 200 failed 1"
+        ],
+        "logged": 1418,
+        "audit": 1418
+      },
+      "check-900": {
+        "attempts": [
+          "bodytest done - 200 ok 165",
+          "bodytest queued - 200 ok 1",
+          "meetup done - 200 ok 171",
+          "meetup queued - 200 ok 1"
+        ],
+        "logged": 366,
+        "audit": 366
+      }
+    },
+    "sample_errors": 27,
+    "quarters": [
+      [
+        [
+          6316,
+          6335
+        ],
+        [
+          47,
+          60
+        ],
+        [
+          65,
+          90
+        ],
+        [
+          120,
+          120
+        ]
+      ],
+      [
+        [
+          6068,
+          6151
+        ],
+        [
+          46,
+          60
+        ],
+        [
+          40,
+          90
+        ],
+        [
+          116,
+          120
+        ]
+      ],
+      [
+        [
+          6014,
+          6065
+        ],
+        [
+          16,
+          58
+        ],
+        [
+          2,
+          90
+        ],
+        [
+          116,
+          120
+        ]
+      ],
+      [
+        [
+          6140,
+          6199
+        ],
+        [
+          41,
+          62
+        ],
+        [
+          0,
+          90
+        ],
+        [
+          111,
+          120
+        ]
+      ]
+    ]
+  }
+]

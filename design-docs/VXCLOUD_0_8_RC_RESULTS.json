@@ -1,0 +1,992 @@
+[
+  {
+    "duration_s": 600,
+    "lanes": 2,
+    "end_seen": true,
+    "start_ms": 1798793654013,
+    "observed_s": 638,
+    "snapshot": "11536a7ecdb81d42a1c6050b1c070f3809d02d68bb57000d17913db018da9e29",
+    "verified": true,
+    "http_queue_502": 669,
+    "queue_ms": {
+      "p50": 1006.336,
+      "p95": 1010.058,
+      "p100": 1035.219
+    },
+    "http_502_before_js": 669,
+    "scheduled": {
+      "busy": 100,
+      "failed": 44,
+      "at": 1798794294527,
+      "wire40001": 44
+    },
+    "errors": {
+      "40001 /workbench/remote/tasks": 31,
+      "40001 /api/console/resources/read": 15,
+      "audit": 103,
+      "internal": 1,
+      "40001 /api/console/resources/create": 16,
+      "40001 /api/console/resources/remove": 2,
+      "40001 /workbench/remote/debug.resource": 14,
+      "40001 /api/console/resources/download": 4,
+      "40001 /api/console/resources/upload": 2,
+      "40001 other": 4
+    },
+    "sample_rss_mib": {
+      "p50": 286,
+      "p95": 658,
+      "p100": 675
+    },
+    "foreground": {
+      "total": 3746,
+      "failed": 630,
+      "failed_overlapping_file": 630,
+      "ok_ms": {
+        "p50": 56,
+        "p95": 557,
+        "p100": 1207
+      }
+    },
+    "transfer": {
+      "rounds": 40,
+      "success": 12,
+      "upload_27": 40,
+      "download_27": 18,
+      "worker_timeout_lines": 0,
+      "debug_http500": 19
+    },
+    "reconcile": {
+      "attempts": [
+        "bodytest done - - ok 1",
+        "bodytest done - 200 ok 28",
+        "bodytest done - 200 pending 3",
+        "bodytest failed TASK_FAILED - - 2",
+        "bodytest running - - - 2",
+        "bodytest running - 200 ok 1",
+        "bodytest running - 200 pending 3",
+        "bodytest unknown LEASE_EXPIRED 200 ok 1",
+        "bodytest unknown LEASE_EXPIRED 200 pending 1",
+        "meetup done - 200 ok 32",
+        "meetup done - 200 pending 5",
+        "meetup failed TASK_FAILED - - 5",
+        "meetup running - - - 1",
+        "meetup running - 200 ok 1",
+        "meetup running - 200 pending 2",
+        "meetup unknown LEASE_EXPIRED 200 ok 3"
+      ],
+      "logged": 87,
+      "audit": 88
+    },
+    "bodytest": {
+      "bundle": "9e4eb7719d0dbd3a96e06d67d1b9b248566c75da1ca249af03d09b342028e2ff",
+      "business": {
+        "ok": 785,
+        "total": 942,
+        "ms": {
+          "p50": 62,
+          "p95": 579,
+          "p100": 1207
+        },
+        "errors": {
+          "Unexpected end of JSON input": 157
+        }
+      },
+      "identity": {
+        "ok": 775,
+        "total": 931,
+        "ms": {
+          "p50": 49,
+          "p95": 557,
+          "p100": 1040
+        },
+        "errors": {
+          "Unexpected end of JSON input": 156
+        }
+      },
+      "file": {
+        "ok": 7,
+        "total": 20,
+        "ms": {
+          "p50": 11020,
+          "p95": 18922,
+          "p100": 18922
+        },
+        "errors": {
+          "transfer 500 FUNCTION_FAILED": 8,
+          "download 500 INTERNAL_ERROR": 2,
+          "upload 500 INTERNAL_ERROR": 2,
+          "Unexpected end of JSON input": 1
+        },
+        "uploads_confirmed": null,
+        "overflow_and_foreign_denied": null
+      },
+      "capacity": {
+        "ok": 0,
+        "total": 30,
+        "ms": {},
+        "errors": {
+          "remove 500 INTERNAL_ERROR": 1,
+          "Expected values to be strictly equal:\n\n0 !== 1": 29
+        }
+      },
+      "burst": {
+        "ok": 6,
+        "total": 37,
+        "ms": {
+          "p50": 3892,
+          "p95": 8108,
+          "p100": 8108
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 500 INTERNAL_ERROR": 15,
+          "workbench/remote/tasks HTTP 502": 15,
+          "Expected values to be strictly equal:\n\n2 !== 0": 1
+        }
+      },
+      "isolation": {
+        "ok": 28,
+        "total": 40,
+        "ms": {
+          "p50": 132,
+          "p95": 1134,
+          "p100": 2326
+        },
+        "errors": {
+          "read 500 INTERNAL_ERROR": 8,
+          "Unexpected end of JSON input": 3,
+          "The input did not match the regular expression /404/. Input:\n\n'Error: workbench/remote/tas": 1
+        }
+      },
+      "cron": {
+        "ok": 53,
+        "total": 67,
+        "ms": {
+          "p50": 31,
+          "p95": 701,
+          "p100": 764
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 14
+        }
+      },
+      "contenders": {},
+      "async": {
+        "total": 41,
+        "states": {
+          "unknown": 2,
+          "done": 32,
+          "running": 6,
+          "failed": 1
+        },
+        "wait_ms": {
+          "p50": 2418,
+          "p95": 7600,
+          "p100": 9362
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "failed",
+        "attempts": 5,
+        "last_error": "TASK_FAILED"
+      },
+      "cron_at_stop": {
+        "state": "failed",
+        "attempts": 5
+      },
+      "audit": {
+        "failed": 57,
+        "ok": 127,
+        "pending": 40
+      },
+      "logical_peak_bytes": [
+        36312,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        31457280,
+        20971520
+      ],
+      "physical_sample_s": 642
+    },
+    "meetup": {
+      "bundle": "f7bb513d3512b7a2113e6a0ff69902c7e40b49427a474ac13f2f78f72aac3d3b",
+      "business": {
+        "ok": 784,
+        "total": 943,
+        "ms": {
+          "p50": 64,
+          "p95": 552,
+          "p100": 1141
+        },
+        "errors": {
+          "Unexpected end of JSON input": 159
+        }
+      },
+      "identity": {
+        "ok": 772,
+        "total": 930,
+        "ms": {
+          "p50": 48,
+          "p95": 520,
+          "p100": 1088
+        },
+        "errors": {
+          "Unexpected end of JSON input": 158
+        }
+      },
+      "file": {
+        "ok": 5,
+        "total": 20,
+        "ms": {
+          "p50": 16982,
+          "p95": 19696,
+          "p100": 19696
+        },
+        "errors": {
+          "transfer 500 FUNCTION_FAILED": 13,
+          "download 500 INTERNAL_ERROR": 2
+        },
+        "uploads_confirmed": null,
+        "overflow_and_foreign_denied": null
+      },
+      "capacity": {
+        "ok": 2,
+        "total": 30,
+        "ms": {
+          "p50": 310,
+          "p95": 1229,
+          "p100": 1229
+        },
+        "errors": {
+          "Expected values to be strictly equal:\n\n0 !== 1": 27,
+          "remove 500 INTERNAL_ERROR": 1
+        }
+      },
+      "burst": {
+        "ok": 7,
+        "total": 38,
+        "ms": {
+          "p50": 5712,
+          "p95": 9668,
+          "p100": 9668
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 500 INTERNAL_ERROR": 16,
+          "workbench/remote/tasks HTTP 502": 14,
+          "Expected values to be strictly equal:\n\n1 !== 0": 1
+        }
+      },
+      "isolation": {
+        "ok": 29,
+        "total": 40,
+        "ms": {
+          "p50": 161,
+          "p95": 1406,
+          "p100": 2591
+        },
+        "errors": {
+          "read 500 INTERNAL_ERROR": 7,
+          "Unexpected end of JSON input": 3,
+          "The input did not match the regular expression /404/. Input:\n\n'Error: workbench/remote/tas": 1
+        }
+      },
+      "cron": {
+        "ok": 53,
+        "total": 67,
+        "ms": {
+          "p50": 33,
+          "p95": 690,
+          "p100": 717
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 14
+        }
+      },
+      "contenders": {},
+      "async": {
+        "total": 48,
+        "states": {
+          "done": 37,
+          "failed": 4,
+          "unknown": 3,
+          "running": 4
+        },
+        "wait_ms": {
+          "p50": 2388,
+          "p95": 11191,
+          "p100": 13583
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "failed",
+        "attempts": 4,
+        "last_error": "TASK_FAILED"
+      },
+      "cron_at_stop": {
+        "state": "failed",
+        "attempts": 4
+      },
+      "audit": {
+        "failed": 48,
+        "ok": 140,
+        "pending": 63
+      },
+      "logical_peak_bytes": [
+        36169,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        125829120,
+        115343360
+      ],
+      "physical_sample_s": 642
+    },
+    "profile": "内存库，2 线程"
+  },
+  {
+    "duration_s": 180,
+    "lanes": 4,
+    "end_seen": true,
+    "start_ms": 1798793819486,
+    "observed_s": 219,
+    "snapshot": "11536a7ecdb81d42a1c6050b1c070f3809d02d68bb57000d17913db018da9e29",
+    "verified": true,
+    "http_queue_502": 0,
+    "queue_ms": {},
+    "http_502_before_js": 0,
+    "scheduled": {
+      "failed": 21,
+      "at": 1798794053983,
+      "wire40001": 21
+    },
+    "errors": {
+      "40001 /workbench/remote/tasks": 8,
+      "40001 /api/console/resources/create": 22,
+      "audit": 18,
+      "40001 /api/console/resources/download": 2,
+      "40001 /api/console/resources/read": 12,
+      "40001 /workbench/remote/debug.resource": 5,
+      "40001 other": 2,
+      "40001 /api/console/resources/remove": 1
+    },
+    "sample_rss_mib": {
+      "p50": 396,
+      "p95": 555,
+      "p100": 664
+    },
+    "foreground": {
+      "total": 1296,
+      "failed": 0,
+      "failed_overlapping_file": 0,
+      "ok_ms": {
+        "p50": 67,
+        "p95": 161,
+        "p100": 580
+      }
+    },
+    "transfer": {
+      "rounds": 12,
+      "success": 4,
+      "upload_27": 12,
+      "download_27": 4,
+      "worker_timeout_lines": 0,
+      "debug_http500": 5
+    },
+    "reconcile": {
+      "attempts": [
+        "bodytest done - 200 ok 13",
+        "bodytest done - 200 pending 1",
+        "bodytest queued - 200 ok 1",
+        "bodytest running - 200 ok 1",
+        "meetup done - 200 ok 9",
+        "meetup done - 200 pending 1",
+        "meetup queued - 200 ok 1",
+        "meetup running - 200 ok 2",
+        "meetup running - 200 pending 1"
+      ],
+      "logged": 34,
+      "audit": 34
+    },
+    "bodytest": {
+      "bundle": "9e4eb7719d0dbd3a96e06d67d1b9b248566c75da1ca249af03d09b342028e2ff",
+      "business": {
+        "ok": 327,
+        "total": 327,
+        "ms": {
+          "p50": 79,
+          "p95": 183,
+          "p100": 420
+        },
+        "errors": {}
+      },
+      "identity": {
+        "ok": 321,
+        "total": 321,
+        "ms": {
+          "p50": 58,
+          "p95": 149,
+          "p100": 332
+        },
+        "errors": {}
+      },
+      "file": {
+        "ok": 2,
+        "total": 6,
+        "ms": {
+          "p50": 9399,
+          "p95": 19003,
+          "p100": 19003
+        },
+        "errors": {
+          "download 500 INTERNAL_ERROR": 1,
+          "transfer 500 FUNCTION_FAILED": 3
+        },
+        "uploads_confirmed": 4,
+        "overflow_and_foreign_denied": 3
+      },
+      "capacity": {
+        "ok": 0,
+        "total": 9,
+        "ms": {},
+        "errors": {
+          "Expected values to be strictly equal:\n\n0 !== 1": 8,
+          "read 500 INTERNAL_ERROR": 1
+        }
+      },
+      "burst": {
+        "ok": 4,
+        "total": 10,
+        "ms": {
+          "p50": 5768,
+          "p95": 7686,
+          "p100": 7686
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 500 INTERNAL_ERROR": 5,
+          "Expected values to be strictly equal:\n\n1 !== 0": 1
+        }
+      },
+      "isolation": {
+        "ok": 7,
+        "total": 12,
+        "ms": {
+          "p50": 85,
+          "p95": 119,
+          "p100": 119
+        },
+        "errors": {
+          "read 500 INTERNAL_ERROR": 5
+        }
+      },
+      "cron": {
+        "ok": 20,
+        "total": 20,
+        "ms": {
+          "p50": 17,
+          "p95": 42,
+          "p100": 93
+        },
+        "errors": {}
+      },
+      "contenders": {
+        "create 500 INTERNAL_ERROR": 8,
+        "accepted": 1,
+        "create 429 DATABASE_CAPACITY_EXCEEDED": 9
+      },
+      "async": {
+        "total": 16,
+        "states": {
+          "done": 15,
+          "running": 1
+        },
+        "wait_ms": {
+          "p50": 2929,
+          "p95": 5853,
+          "p100": 5853
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "queued",
+        "attempts": 4,
+        "last_error": ""
+      },
+      "cron_at_stop": {
+        "state": "queued",
+        "attempts": 4
+      },
+      "audit": {
+        "failed": 16,
+        "ok": 55,
+        "pending": 9
+      },
+      "logical_peak_bytes": [
+        36312,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        20971520,
+        20971520
+      ],
+      "physical_sample_s": 219
+    },
+    "meetup": {
+      "bundle": "f7bb513d3512b7a2113e6a0ff69902c7e40b49427a474ac13f2f78f72aac3d3b",
+      "business": {
+        "ok": 327,
+        "total": 327,
+        "ms": {
+          "p50": 74,
+          "p95": 154,
+          "p100": 298
+        },
+        "errors": {}
+      },
+      "identity": {
+        "ok": 321,
+        "total": 321,
+        "ms": {
+          "p50": 60,
+          "p95": 146,
+          "p100": 580
+        },
+        "errors": {}
+      },
+      "file": {
+        "ok": 2,
+        "total": 6,
+        "ms": {
+          "p50": 16247,
+          "p95": 19201,
+          "p100": 19201
+        },
+        "errors": {
+          "download 500 INTERNAL_ERROR": 1,
+          "transfer 500 FUNCTION_FAILED": 3
+        },
+        "uploads_confirmed": 3,
+        "overflow_and_foreign_denied": 2
+      },
+      "capacity": {
+        "ok": 3,
+        "total": 10,
+        "ms": {
+          "p50": 660,
+          "p95": 720,
+          "p100": 720
+        },
+        "errors": {
+          "Expected values to be strictly equal:\n\n0 !== 1": 6,
+          "remove 500 INTERNAL_ERROR": 1
+        }
+      },
+      "burst": {
+        "ok": 2,
+        "total": 8,
+        "ms": {
+          "p50": 3878,
+          "p95": 7487,
+          "p100": 7487
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 500 INTERNAL_ERROR": 3,
+          "Expected values to be strictly equal:\n\n1 !== 0": 2,
+          "Expected values to be strictly equal:\n\n2 !== 0": 1
+        }
+      },
+      "isolation": {
+        "ok": 6,
+        "total": 12,
+        "ms": {
+          "p50": 68,
+          "p95": 90,
+          "p100": 90
+        },
+        "errors": {
+          "read 500 INTERNAL_ERROR": 6
+        }
+      },
+      "cron": {
+        "ok": 20,
+        "total": 20,
+        "ms": {
+          "p50": 19,
+          "p95": 70,
+          "p100": 93
+        },
+        "errors": {}
+      },
+      "contenders": {
+        "create 500 INTERNAL_ERROR": 14,
+        "accepted": 4,
+        "create 429 DATABASE_CAPACITY_EXCEEDED": 2
+      },
+      "async": {
+        "total": 16,
+        "states": {
+          "done": 12,
+          "running": 4
+        },
+        "wait_ms": {
+          "p50": 3063,
+          "p95": 6322,
+          "p100": 6322
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "queued",
+        "attempts": 4,
+        "last_error": ""
+      },
+      "cron_at_stop": {
+        "state": "queued",
+        "attempts": 4
+      },
+      "audit": {
+        "failed": 21,
+        "ok": 63,
+        "pending": 9
+      },
+      "logical_peak_bytes": [
+        36168,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        31457280,
+        31457280
+      ],
+      "physical_sample_s": 219
+    },
+    "profile": "内存库，4 线程"
+  },
+  {
+    "duration_s": 180,
+    "lanes": 2,
+    "end_seen": true,
+    "start_ms": 1798794026766,
+    "observed_s": 196,
+    "snapshot": "11536a7ecdb81d42a1c6050b1c070f3809d02d68bb57000d17913db018da9e29",
+    "verified": true,
+    "http_queue_502": 169,
+    "queue_ms": {
+      "p50": 1006.514,
+      "p95": 1010.176,
+      "p100": 1014.636
+    },
+    "http_502_before_js": 169,
+    "scheduled": {
+      "failed": 15,
+      "busy": 25
+    },
+    "errors": {
+      "audit": 20,
+      "40001 /api/console/resources/create": 12,
+      "40001 /api/console/resources/read": 6,
+      "40001 /workbench/remote/debug.resource": 7,
+      "40001 /workbench/remote/tasks": 13,
+      "serialize": 1,
+      "40001 /api/console/resources/upload": 1
+    },
+    "sample_rss_mib": {
+      "p50": 238,
+      "p95": 566,
+      "p100": 636
+    },
+    "foreground": {
+      "total": 1156,
+      "failed": 161,
+      "failed_overlapping_file": 161,
+      "ok_ms": {
+        "p50": 81,
+        "p95": 279,
+        "p100": 1018
+      }
+    },
+    "transfer": {
+      "rounds": 12,
+      "success": 4,
+      "upload_27": 12,
+      "download_27": 5,
+      "worker_timeout_lines": 0,
+      "debug_http500": 7
+    },
+    "reconcile": {
+      "attempts": [
+        "bodytest done - 200 ok 10",
+        "bodytest failed TASK_FAILED - - 4",
+        "bodytest queued - - - 3",
+        "meetup done - 200 ok 10",
+        "meetup done - 200 pending 1",
+        "meetup running - 200 pending 1"
+      ],
+      "logged": 23,
+      "audit": 23
+    },
+    "bodytest": {
+      "bundle": "9e4eb7719d0dbd3a96e06d67d1b9b248566c75da1ca249af03d09b342028e2ff",
+      "business": {
+        "ok": 253,
+        "total": 292,
+        "ms": {
+          "p50": 86,
+          "p95": 302,
+          "p100": 1018
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 39
+        }
+      },
+      "identity": {
+        "ok": 245,
+        "total": 286,
+        "ms": {
+          "p50": 78,
+          "p95": 251,
+          "p100": 961
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 41
+        }
+      },
+      "file": {
+        "ok": 3,
+        "total": 6,
+        "ms": {
+          "p50": 9885,
+          "p95": 10143,
+          "p100": 10143
+        },
+        "errors": {
+          "transfer 500 FUNCTION_FAILED": 3
+        },
+        "uploads_confirmed": 4,
+        "overflow_and_foreign_denied": 4
+      },
+      "capacity": {
+        "ok": 0,
+        "total": 9,
+        "ms": {},
+        "errors": {
+          "read 500 INTERNAL_ERROR": 1,
+          "Expected values to be strictly equal:\n\n0 !== 1": 8
+        }
+      },
+      "burst": {
+        "ok": 2,
+        "total": 12,
+        "ms": {
+          "p50": 4282,
+          "p95": 9936,
+          "p100": 9936
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 4,
+          "workbench/remote/tasks HTTP 500 INTERNAL_ERROR": 6
+        }
+      },
+      "isolation": {
+        "ok": 10,
+        "total": 12,
+        "ms": {
+          "p50": 161,
+          "p95": 318,
+          "p100": 318
+        },
+        "errors": {
+          "read 500 INTERNAL_ERROR": 2
+        }
+      },
+      "cron": {
+        "ok": 16,
+        "total": 20,
+        "ms": {
+          "p50": 22,
+          "p95": 236,
+          "p100": 236
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 4
+        }
+      },
+      "contenders": {
+        "accepted": 1,
+        "create 500 INTERNAL_ERROR": 4,
+        "create 429 DATABASE_CAPACITY_EXCEEDED": 9,
+        "HTTP 502 non-JSON": 4
+      },
+      "async": {
+        "total": 16,
+        "states": {
+          "done": 13,
+          "failed": 3
+        },
+        "wait_ms": {
+          "p50": 3605,
+          "p95": 13561,
+          "p100": 13561
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "failed",
+        "attempts": 2,
+        "last_error": "TASK_FAILED"
+      },
+      "cron_at_stop": {
+        "state": "failed",
+        "attempts": 2
+      },
+      "audit": {
+        "failed": 15,
+        "ok": 51,
+        "pending": 12
+      },
+      "logical_peak_bytes": [
+        36312,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        31457280,
+        20971520
+      ],
+      "physical_sample_s": 196
+    },
+    "meetup": {
+      "bundle": "f7bb513d3512b7a2113e6a0ff69902c7e40b49427a474ac13f2f78f72aac3d3b",
+      "business": {
+        "ok": 250,
+        "total": 291,
+        "ms": {
+          "p50": 88,
+          "p95": 262,
+          "p100": 905
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 41
+        }
+      },
+      "identity": {
+        "ok": 247,
+        "total": 287,
+        "ms": {
+          "p50": 72,
+          "p95": 300,
+          "p100": 952
+        },
+        "errors": {
+          "HTTP 502 non-JSON": 40
+        }
+      },
+      "file": {
+        "ok": 1,
+        "total": 6,
+        "ms": {
+          "p50": 9000,
+          "p95": 9000,
+          "p100": 9000
+        },
+        "errors": {
+          "transfer 500 FUNCTION_FAILED": 4,
+          "upload 500 INTERNAL_ERROR": 1
+        },
+        "uploads_confirmed": 2,
+        "overflow_and_foreign_denied": 1
+      },
+      "capacity": {
+        "ok": 3,
+        "total": 9,
+        "ms": {
+          "p50": 637,
+          "p95": 705,
+          "p100": 705
+        },
+        "errors": {
+          "create 500 INTERNAL_ERROR": 1,
+          "Expected values to be strictly equal:\n\n0 !== 1": 5
+        }
+      },
+      "burst": {
+        "ok": 2,
+        "total": 12,
+        "ms": {
+          "p50": 3850,
+          "p95": 5736,
+          "p100": 5736
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 3,
+          "workbench/remote/tasks HTTP 500 INTERNAL_ERROR": 7
+        }
+      },
+      "isolation": {
+        "ok": 9,
+        "total": 12,
+        "ms": {
+          "p50": 219,
+          "p95": 368,
+          "p100": 368
+        },
+        "errors": {
+          "read 500 INTERNAL_ERROR": 3
+        }
+      },
+      "cron": {
+        "ok": 16,
+        "total": 20,
+        "ms": {
+          "p50": 23,
+          "p95": 225,
+          "p100": 225
+        },
+        "errors": {
+          "workbench/remote/tasks HTTP 502": 4
+        }
+      },
+      "contenders": {
+        "create 500 INTERNAL_ERROR": 8,
+        "accepted": 4,
+        "create 429 DATABASE_CAPACITY_EXCEEDED": 2,
+        "HTTP 502 non-JSON": 4
+      },
+      "async": {
+        "total": 11,
+        "states": {
+          "done": 11
+        },
+        "wait_ms": {
+          "p50": 3015,
+          "p95": 14495,
+          "p100": 14495
+        },
+        "duplicate_attempts": 0
+      },
+      "cron_last": {
+        "state": "running",
+        "attempts": 1,
+        "last_error": ""
+      },
+      "cron_at_stop": {
+        "state": "running",
+        "attempts": 1
+      },
+      "audit": {
+        "failed": 19,
+        "ok": 52,
+        "pending": 8
+      },
+      "logical_peak_bytes": [
+        141,
+        10485760
+      ],
+      "object_and_part_bytes": [
+        41943040,
+        41943040
+      ],
+      "physical_sample_s": 196
+    },
+    "profile": "文件库，2 线程"
+  }
+]
