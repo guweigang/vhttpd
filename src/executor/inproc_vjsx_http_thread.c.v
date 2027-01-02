@@ -16,23 +16,24 @@ $if vjsx_host_profile ? {
 	fn C.vh_qos_delta(int)
 }
 
-fn begin_vjsx_http_thread() voidptr {
+fn begin_vjsx_http_thread() ?voidptr {
 	$if macos {
 		if os.getenv('VHTTPD_VJSX_HTTP_QOS') == 'user_initiated' {
 			token := C.vhttpd_http_override()
+			if isnil(token) { return none }
 			$if vjsx_host_profile ? {
-				if token != unsafe { nil } { C.vh_qos_delta(1) }
+				C.vh_qos_delta(1)
 			}
 			return token
 		}
 	}
-	return unsafe { nil }
+	return none
 }
 
-fn end_vjsx_http_thread(token voidptr) {
+fn end_vjsx_http_thread(token ?voidptr) {
 	$if macos {
-		if token != unsafe { nil } {
-			C.vhttpd_http_restore(token)
+		if handle := token {
+			C.vhttpd_http_restore(handle)
 			$if vjsx_host_profile ? { C.vh_qos_delta(-1) }
 		}
 	}

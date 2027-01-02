@@ -15,7 +15,7 @@ fn test_host_probe_accounts_for_collection_and_releases_override() ! {
 		gc_collect()
 		middle := ctx.eval('globalThis.midHost = __vhttpdHostSample(); midHost[5]')!
 		end_vjsx_http_thread(token)
-		assert middle.to_bool() == (token != unsafe { nil })
+		assert middle.to_bool() == (token != none)
 		middle.free()
 		check := ctx.eval('const a = beforeHost, b = midHost, c = __vhttpdHostSample(); b[0] > a[0] && b[1] >= a[1] && b[2] === a[2] && b[3] > a[3] && b[4] > a[4] && c[5] === 0')!
 		defer { check.free() }
