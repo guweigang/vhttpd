@@ -60,7 +60,11 @@ fn relay_websocket_message_cb(mut ws_client websocket.Client, msg &websocket.Mes
 		return
 	}
 	// Probe uses ping, never hello: older servers ignore it without binding a carrier.
+	// Keep the validated frame through authentication and routing. A large
+	// workbench request must not be parsed again while holding carrier_mu.
+	mut decoded := ?relay.WireFrame(none)
 	if probe := relay.decode_frame(payload) {
+		decoded = probe
 		if probe.kind == .ping && probe.metadata['purpose'] == 'connection-test-v1' {
 			mut ack := relay.WireFrame{}
 			if state.descriptor.auth_adapter != '' {
@@ -128,7 +132,7 @@ fn relay_websocket_message_cb(mut ws_client websocket.Client, msg &websocket.Mes
 			state.carrier_mu.unlock()
 		}
 	}
-	outcome := relay_websocket_receive(mut state, opcode, payload)
+	outcome := relay_websocket_receive(mut state, opcode, payload, decoded)
 	log.info('[vhttpd] relay websocket message action=${outcome.action} path=${state.path} relay_id=${state.descriptor.id} carrier_id=${state.conn_id} frame_id=${outcome.frame_id} trace_id=${outcome.trace_id} request_id=${state.request_id}')
 	state.emit_fn('relay.inbound', relay_websocket_event_fields(relay.inbound_event_fields(outcome),
 		state))
@@ -241,14 +245,22 @@ fn relay_websocket_finalize(mut state RelayWebSocketBridgeState) {
 
 // Serialize publication with finalization so a close cannot miss a newly
 // acquired binding. Registry cleanup itself compares exact binding identity.
-fn relay_websocket_receive(mut state RelayWebSocketBridgeState, opcode string, payload string) relay.InboundOutcome {
+fn relay_websocket_receive(mut state RelayWebSocketBridgeState, opcode string, payload string, decoded ?relay.WireFrame) relay.InboundOutcome {
 	state.carrier_mu.@lock()
 	defer { state.carrier_mu.unlock() }
 	if !state.lifecycle.can_process_messages() {
 		return relay.InboundOutcome{ action: .ignored, carrier_id: state.conn_id }
 	}
 	pre_auth := state.descriptor.auth_adapter != '' && state.auth_identity.authenticated
-	outcome := ws.receive_relay_websocket_payload_with_auth(mut state.relay_runtime, state.conn_id, opcode, payload, state.descriptor.channel_buffer, state.descriptor.id, pre_auth)
+	outcome := if frame := decoded {
+		if opcode in ['', 'text'] {
+			ws.receive_relay_websocket_frame_with_auth(mut state.relay_runtime, state.conn_id, frame, state.descriptor.channel_buffer, state.descriptor.id, pre_auth)
+		} else {
+			relay.InboundOutcome{ action: .rejected, carrier_id: state.conn_id, error: 'relay_websocket_unsupported_opcode:${opcode}' }
+		}
+	} else {
+		ws.receive_relay_websocket_payload_with_auth(mut state.relay_runtime, state.conn_id, opcode, payload, state.descriptor.channel_buffer, state.descriptor.id, pre_auth)
+	}
 	if binding := outcome.carrier_binding { state.carrier_binding = binding }
 	return outcome
 }
