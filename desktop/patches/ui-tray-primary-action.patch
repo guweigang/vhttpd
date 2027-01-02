@@ -19,7 +19,7 @@
  	// bar_ids and tray_ids map an NSMenuItem — or the status item's button — to
  	// the id it emits. The menu owns the item, so the pointer identifies it for
  	// as long as it can be chosen.
-@@ -135,8 +136,15 @@
+@@ -207,8 +208,15 @@
  		// hold it, or it leaves the menu bar as soon as the pool drains.
  		st.status_item = macos.retain(item)
  	}
@@ -36,7 +36,7 @@
  		menu := macos_build_menu(cfg.title, cfg.menu, mut ids)
  		macos.msg_void1(st.status_item, 'setMenu:', menu)
  		macos.release(menu)
-@@ -148,12 +156,15 @@
+@@ -220,12 +228,15 @@
  		macos.msg_void1(status_button, 'setTitle:', macos.nsstring(cfg.title))
  		macos.msg_void1(status_button, 'setToolTip:', macos.nsstring(cfg.tooltip))
  		macos.msg_void1(status_button, 'setImage:', macos_status_image(cfg.icon))
@@ -56,7 +56,7 @@
  		} else {
  			macos.msg_void1(status_button, 'setTarget:', macos.Id(unsafe { nil }))
  			macos.msg_void1(status_button, 'setAction:', macos.Id(unsafe { nil }))
-@@ -173,6 +184,10 @@
+@@ -245,12 +256,18 @@
  	}
  	macos.release(st.status_item)
  	st.status_item = macos.Id(unsafe { nil })
@@ -67,7 +67,30 @@
  	st.tray_ids = map[u64]string{}
  }
  
-@@ -316,5 +331,21 @@
+ // macos_status_image resolves an SF Symbol name or an image file into an icon
+ // the status bar can draw, sized to the menu bar's height.
+-fn macos_status_image(icon string) macos.Id {
++fn macos_status_image(icon_spec string) macos.Id {
++	template := icon_spec.starts_with('template:')
++	icon := if template { icon_spec['template:'.len..] } else { icon_spec }
+ 	if icon.len == 0 {
+ 		return macos.Id(unsafe { nil })
+ 	}
+@@ -273,11 +290,8 @@
+ 	}
+ 	sized := macos.msg_id(macos.msg_id(source, 'copy'), 'autorelease')
+ 	darwin_msg_void_point(sized, 'setSize:', darwin_point(macos_status_image_size, macos_status_image_size))
+-	// Carry the source's own template flag rather than forcing one: a template
+-	// image is recolored by the system, which is what keeps an SF Symbol
+-	// legible in both the light and the dark menu bar, while an icon the app
+-	// drew in color stays the color it drew.
+-	macos.msg_void_bool(sized, 'setTemplate:', macos.msg_bool(source, 'isTemplate'))
++	// AppKit tints explicit templates and existing template images such as SF Symbols.
++	macos.msg_void_bool(sized, 'setTemplate:', template || macos.msg_bool(source, 'isTemplate'))
+ 	return sized
+ }
+ 
+@@ -388,5 +402,21 @@
  fn ui2_menu_item_chosen(_self voidptr, _cmd voidptr, sender voidptr) {
  	st := macos_menu_state()
  	pointer := u64(sender)
