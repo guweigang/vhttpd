@@ -8943,6 +8943,9 @@ Timeout --&gt; |否| Sleep["sleep 固定周期"] --&gt; TryPick</code></pre>
 </tr>
 </tbody>
 </table>
+<p>按 UID 增量收取时，首次调用 <code>mail.list({uid_after:0,limit:200})</code>。此模式不可与 <code>unseen_only:true</code> 合用。返回对象包含升序的 <code>items</code>、邮箱世代 <code>uid_validity</code>、本轮固定上界 <code>uid_until</code> 以及本页安全处理后可保存的 <code>uid_after</code>。正文用 <code>mail.read(uid,{uid_validity})</code> 读取，邮箱世代变化时会拒绝旧 UID。</p>
+<p>下一页传入上次的三个 UID 字段。两端相等表示本轮完成，下轮只传 <code>uid_after</code> 和 <code>uid_validity</code>，让宿主重新获取上界。世代变更时宿主从头扫描，应用需按返回的世代隔离检查点并按 Message-ID 核对重复邮件。缺少 <code>UIDVALIDITY</code>、搜索失败或抓取不完整时请求失败，不能推进检查点。旧版不传 <code>uid_after</code> 的调用仍返回降序数组。</p>
+<p>通常宿主以 <code>EXAMINE</code> 返回的 <code>UIDNEXT - 1</code> 为本轮上界。如果 <code>UIDNEXT</code> 缺失或为 0，宿主在本轮第一页通过 <code>UID SEARCH UID &lt;下一编号&gt;:*</code> 查找比检查点更新的邮件，取其中最大 UID 作为上界，并复用搜索结果读取第一页。后续页沿用已保存的 <code>uid_until</code>，期间新增的邮件留给下一轮。若没有更新的 UID，即使旧邮件已删除，也保持当前检查点。</p>
 <p>附件功能需要 <code>enable_fs = true</code> 和 app.json 变量声明 <code>"mail_attachments":{"default":"true"}</code>。发送和收信还需要网络权限。以下接口由受信任的应用代码调用，应用必须先验证文件归属和访问权限，不应允许外部调用方直接指定存储摘要。</p>
 <table>
 <thead>

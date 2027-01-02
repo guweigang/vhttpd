@@ -8811,6 +8811,8 @@ InProcVjsxExecutor --&gt; VjsxHostSignature : "计算签名"</code></pre>
 <span class="n">memory_limit_mb</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">128</span>
 <span class="n">max_requests</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span>
 </code></pre></div>
+<p>在 macOS 上，可在启动 vhttpd 前设置 <code>VHTTPD_VJSX_HTTP_QOS=user_initiated</code>，为正在执行 VJSX HTTP 回调的线程申请临时调度优先级。请求执行结束或报错时撤销。排队、定时任务和后台线程不主动申请此优先级。默认不启用，其他平台或系统拒绝申请时沿用原调度。此选项会影响进程内所有 VJSX HTTP 应用。请结合并发写入、后台任务延迟和系统负载评估，不能保证实时执行。</p>
+<p>大批量读请求可在启动 vhttpd 前设置进程环境变量 <code>VHTTPD_VJSX_INITIAL_GC_MB=32</code>。它只调整新建应用运行时的 QuickJS 初次自动循环回收阈值，单位为 MiB。可选值为 5 到 64 的十进制整数，不能超过该运行时内存上限的一半。未设置或无效时保持 4 MiB。后续自动回收由 QuickJS 自行调整，定期维护、请求超时和内存上限照常生效。多 lane 部署请同时观察进程峰值内存和首请求延迟。</p>
 <p>省略字段或填 0 使用示例中的默认限制。两个超时按阶段分别计时，外层任务取消仍可提前终止执行。同步 JavaScript、启动时的模块执行和 HTTP 响应属性读取受执行期限约束。返回的 Promise 和模块顶层 <code>await</code> 使用 Promise 等待期限。等待期间 Lane 继续处理定时器、微任务和宿主异步事件。</p>
 <p>每个 QuickJS Runtime 的内存上限单位为 MiB，可设置为 1 至 4095。应为应用初始化预留空间。进程内存还包括编译器、宿主资源、网络缓冲区等。同步原生调用需要单独配置 I/O 超时，QuickJS 只能在取回控制权后中断。</p>
 <p>执行超时、Promise 超时和未捕获的内存耗尽分别记录为 <code>inproc_vjsx_executor_execution_timeout</code>、<code>inproc_vjsx_executor_promise_timeout</code> 和 <code>inproc_vjsx_executor_memory_limit</code>。执行器释放异常 Runtime，下一次使用该 Lane 时重新加载入口并执行 Lane 启动钩子。失败请求不会自动重放。需要跨重建保留的数据应放在 JS 全局变量之外。</p>
