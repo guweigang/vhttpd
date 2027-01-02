@@ -87,6 +87,7 @@ struct MailFakeImapOptions {
 	login_fail        bool
 	login_error_text  string
 	examine_fail      bool
+	uid_codes         string = '* OK [UIDVALIDITY 1] ok\r\n* OK [UIDNEXT 200] next\r\n'
 	search_fail       bool
 	search_all        string = '101 102 103'
 	search_unseen     string = '102'
@@ -372,7 +373,7 @@ fn mail_fake_imap_start(opts MailFakeImapOptions) (int, chan MailFakeImapResult)
 					if opts.examine_fail {
 						conn.write_string('${tag} NO EXAMINE failed\r\n') or {}
 					} else {
-						conn.write_string('* 3 EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 1] ok\r\n* OK [UIDNEXT 200] next\r\n${tag} OK [READ-ONLY] EXAMINE completed\r\n') or {}
+						conn.write_string('* 3 EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n${opts.uid_codes}${tag} OK [READ-ONLY] EXAMINE completed\r\n') or {}
 					}
 				} else if rest.starts_with('UID SEARCH ') {
 					query := rest.all_after('UID SEARCH ').trim_space()
@@ -386,7 +387,8 @@ fn mail_fake_imap_start(opts MailFakeImapOptions) (int, chan MailFakeImapResult)
 						} else {
 							opts.search_other
 						}
-						conn.write_string('* SEARCH ${numbers}\r\n${tag} OK SEARCH completed\r\n') or {}
+						hits := if numbers == '' { '' } else { ' ' + numbers }
+						conn.write_string('* SEARCH${hits}\r\n${tag} OK SEARCH completed\r\n') or {}
 					}
 				} else if rest.starts_with('UID FETCH ') {
 					after := rest.all_after('UID FETCH ')
@@ -881,6 +883,69 @@ fn test_mail_uid_page_keeps_upper_bound_and_rejects_stale_reads() ! {
 	result := mail_fake_imap_wait(done)
 	assert mail_host_test_transcript_has(result.transcript, 'UID SEARCH UID 103:199')
 	assert !mail_host_test_transcript_has(result.transcript, 'BODY.PEEK')
+}
+
+fn test_mail_uid_page_without_uidnext_freezes_search_and_resumes() ! {
+	root := mail_host_test_root()
+	defer { os.rmdir_all(root) or {} }
+	store := mail_host_test_store(root)
+	imap_port, done := mail_fake_imap_start(MailFakeImapOptions{
+		connections: 5
+		uid_codes: '* OK [UIDVALIDITY 1] ok\r\n'
+		search_other: '101 102 103'
+		messages: mail_host_test_summary_messages()
+	})
+	mail_host_test_set_many(store, mail_host_test_full_config('s3cr3t-pass', imap_port, 2525))
+	mut fixture := mail_host_test_fixture(store, true)
+	defer { fixture.close() }
+	first := json.decode[VjsxMailPage](fixture.call_json('vhttpdHost.mail.list({uid_after:0,limit:2})'))!
+	assert first.uid_validity == 1 && first.uid_until == 103 && first.uid_after == 102
+	assert first.items.map(it.uid) == [u32(101), 102]
+	next := json.decode[VjsxMailPage](fixture.call_json('vhttpdHost.mail.list({uid_after:102,uid_until:103,uid_validity:1})'))!
+	assert next.items.map(it.uid) == [u32(103)]
+	assert next.uid_until == 103 && next.uid_after == 103
+	// The server also returns 103, which arrived outside this older snapshot.
+	last := json.decode[VjsxMailPage](fixture.call_json('vhttpdHost.mail.list({uid_after:101,uid_until:102,uid_validity:1})'))!
+	assert last.items.map(it.uid) == [u32(102)]
+	assert last.uid_after == 102 && last.uid_until == 102
+	idle := json.decode[VjsxMailPage](fixture.call_json('vhttpdHost.mail.list({uid_after:110,uid_validity:1})'))!
+	assert idle.items.len == 0 && idle.uid_until == 110 && idle.uid_after == 110
+	reset := json.decode[VjsxMailPage](fixture.call_json('vhttpdHost.mail.list({uid_after:110,uid_until:120,uid_validity:2})'))!
+	assert reset.uid_validity == 1 && reset.uid_after == 103 && reset.uid_until == 103
+	assert reset.items.len == 3
+	result := mail_fake_imap_wait(done)
+	assert result.transcript.filter(it.contains('UID SEARCH ')).len == 5
+	assert mail_host_test_transcript_has(result.transcript, 'UID SEARCH UID 1:*')
+	assert mail_host_test_transcript_has(result.transcript, 'UID SEARCH UID 102:102')
+	assert mail_host_test_transcript_has(result.transcript, 'UID SEARCH UID 111:*')
+	assert !mail_host_test_transcript_has(result.transcript, 'BODY.PEEK')
+}
+
+fn test_mail_uid_page_without_uidnext_empty_and_errors() ! {
+	root := mail_host_test_root()
+	defer { os.rmdir_all(root) or {} }
+	store := mail_host_test_store(root)
+	for i, options in [
+		MailFakeImapOptions{uid_codes: '* OK [UIDVALIDITY 1] ok\r\n* OK [UIDNEXT 0] next\r\n', search_other: ''},
+		MailFakeImapOptions{uid_codes: ''},
+		MailFakeImapOptions{uid_codes: '* OK [UIDVALIDITY 1] ok\r\n', search_fail: true},
+		MailFakeImapOptions{uid_codes: '* OK [UIDVALIDITY 1] ok\r\n', search_other: '102'},
+	] {
+		imap_port, done := mail_fake_imap_start(options)
+		mail_host_test_set_many(store, mail_host_test_full_config('s3cr3t-pass', imap_port, 2525))
+		mut fixture := mail_host_test_fixture(store, true)
+		defer { fixture.close() }
+		js := 'vhttpdHost.mail.list({uid_after:0})'
+		if i == 0 {
+			page := json.decode[VjsxMailPage](fixture.call_json(js))!
+			assert page.uid_validity == 1 && page.uid_after == 0 && page.uid_until == 0
+			assert page.items.len == 0
+		} else {
+			fixture.expect_error(js, 'mail_imap_failed')
+		}
+		result := mail_fake_imap_wait(done)
+		if i == 1 { assert !mail_host_test_transcript_has(result.transcript, 'UID SEARCH') }
+	}
 }
 
 fn test_mail_read_imap_full_message_uses_body_peek() {

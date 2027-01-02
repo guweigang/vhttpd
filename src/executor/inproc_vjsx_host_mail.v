@@ -1154,32 +1154,46 @@ fn mail_imap_client(cfg VjsxMailConfig) !&imap.Client {
 	return client
 }
 
-// Freeze the high UID at EXAMINE. SEARCH may include holes or a server's
-// out-of-range result. Only advance past UIDs whose envelopes were fetched.
+// Freeze the high UID at EXAMINE or, without UIDNEXT, at the first SEARCH.
+// Reuse that search for page one and keep the same bound on subsequent pages.
 fn mail_uid_page(cfg VjsxMailConfig, opts VjsxMailImapOptions) !VjsxMailPage {
 	mut client := mail_imap_client(cfg)!
 	defer {
 		client.close() or {}
 	}
 	box := client.examine_mailbox('INBOX') or { return error(mail_imap_failed) }
-	if box.uid_validity == 0 || box.uid_next == 0 {
+	if box.uid_validity == 0 {
 		return error(mail_imap_failed)
 	}
 	reset := box.uid_validity != opts.uid_validity
 	after := if reset { u32(0) } else { opts.uid_after }
-	upper := if reset || opts.uid_until == 0 { box.uid_next - 1 } else { opts.uid_until }
-	if upper >= box.uid_next || after > upper {
+	mut upper := if reset { u32(0) } else { opts.uid_until }
+	discover := upper == 0 && box.uid_next == 0
+	if upper == 0 && box.uid_next != 0 {
+		upper = box.uid_next - 1
+	}
+	if (box.uid_next != 0 && upper >= box.uid_next) || (!discover && after > upper) {
 		return error(mail_imap_failed)
 	}
-	if after == upper {
-		return VjsxMailPage{uid_validity: box.uid_validity, uid_until: upper, uid_after: upper}
+	if (!discover && after == upper) || after == max_u32 {
+		return VjsxMailPage{uid_validity: box.uid_validity, uid_until: after, uid_after: after}
 	}
-	set := client.uid_search('UID ${after + 1}:${upper}') or { return error(mail_imap_failed) }
+	end := if discover { '*' } else { upper.str() }
+	set := client.uid_search('UID ${after + 1}:${end}') or { return error(mail_imap_failed) }
+	if discover {
+		// n:* can include the last existing UID even when it is below n.
+		// Expunges and empty mailboxes must never move the checkpoint back.
+		upper = after
+		for r in set.ranges {
+			if r.stop > upper { upper = r.stop }
+		}
+	}
 	mut uids := []u32{}
 	for r in set.ranges {
 		mut uid := if r.start <= after { after + 1 } else { r.start }
 		for uid <= r.stop && uid <= upper && uids.len <= opts.limit {
 			uids << uid
+			if uid == upper { break }
 			uid++
 		}
 		if uids.len > opts.limit { break }

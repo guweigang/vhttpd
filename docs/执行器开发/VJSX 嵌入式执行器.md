@@ -363,7 +363,9 @@ export function mcp(ctx) {
 
 按 UID 增量收取时，首次调用 `mail.list({uid_after:0,limit:200})`。此模式不可与 `unseen_only:true` 合用。返回对象包含升序的 `items`、邮箱世代 `uid_validity`、本轮固定上界 `uid_until` 以及本页安全处理后可保存的 `uid_after`。正文用 `mail.read(uid,{uid_validity})` 读取，邮箱世代变化时会拒绝旧 UID。
 
-下一页传入上次的三个 UID 字段。两端相等表示本轮完成，下轮只传 `uid_after` 和 `uid_validity`，让宿主重新获取上界。世代变更时宿主从头扫描，应用需按返回的世代隔离检查点并按 Message-ID 核对重复邮件。缺少 UIDNEXT、UIDVALIDITY 或抓取不完整时请求失败，不能推进检查点。旧版不传 `uid_after` 的调用仍返回降序数组。
+下一页传入上次的三个 UID 字段。两端相等表示本轮完成，下轮只传 `uid_after` 和 `uid_validity`，让宿主重新获取上界。世代变更时宿主从头扫描，应用需按返回的世代隔离检查点并按 Message-ID 核对重复邮件。缺少 `UIDVALIDITY`、搜索失败或抓取不完整时请求失败，不能推进检查点。旧版不传 `uid_after` 的调用仍返回降序数组。
+
+通常宿主以 `EXAMINE` 返回的 `UIDNEXT - 1` 为本轮上界。如果 `UIDNEXT` 缺失或为 0，宿主在本轮第一页通过 `UID SEARCH UID <下一编号>:*` 查找比检查点更新的邮件，取其中最大 UID 作为上界，并复用搜索结果读取第一页。后续页沿用已保存的 `uid_until`，期间新增的邮件留给下一轮。若没有更新的 UID，即使旧邮件已删除，也保持当前检查点。
 
 附件功能需要 `enable_fs = true` 和 app.json 变量声明 `"mail_attachments":{"default":"true"}`。发送和收信还需要网络权限。以下接口由受信任的应用代码调用，应用必须先验证文件归属和访问权限，不应允许外部调用方直接指定存储摘要。
 
