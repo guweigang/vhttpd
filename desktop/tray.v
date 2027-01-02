@@ -6,6 +6,9 @@ import ui
 fn configure_workbench_tray(brand_mark string, root string) {
 	if !ui.tray_supported() { return }
 	mut icon := if os.is_file(brand_mark) { brand_mark } else { 'symbol:server.rack' }
+	$if macos {
+		if os.is_file(brand_mark) { icon = 'template:' + brand_mark }
+	}
 	$if windows {
 		icon = os.join_path(os.dir(brand_mark), 'vhttpd-tray.ico')
 		if !os.is_file(icon) {
