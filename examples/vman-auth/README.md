@@ -24,7 +24,7 @@ VMan Auth 0.3.0、AgentMail 0.13.0 和微信云 0.4.0 需先部署包含 `identi
 昵称可独立修改，无需先设用户名。查看设备、日常登录和读取任务不触发验证。单机版和没有绑定 VMan 的旧工作区仍使用原有本地身份路径。扫码登录没有初始敏感权限。
 
 - vhttpd 在当前会话内写入验证截止时间，最长 300 秒，受原会话到期时间限制。普通读取、重试和票据兑换均不续期。扫码来源标记保留。通行密钥验证使用独立的、绑定当前会话的挑战。第三方回调按已有身份映射验证，错误账号不会自动绑定。第三方可复用已有登录态，不保证每次都要求重新输入密码。
-- VJSX 的 `sdk/vjsx/step-up.mjs` 调用主机认证能力。两款产品内嵌 `sdk/vjsx/step-up-browser.js`，更新共享脚本后同步两个页面并运行 UI 测试。服务端先返回 403，浏览器尝试静默获取一次性授权码，无法取得时用弹窗引导验证，再提交原请求一次。产品表单留在原窗口内。取消、网络异常和账号不符时不自动重试。
+- VJSX 的 `sdk/vjsx/auth.mjs` 通过 `auth.session.requireRecent()` 检查当前会话。两款产品内嵌 `sdk/vjsx/step-up-browser.js`，更新共享脚本后同步两个页面并运行 UI 测试。服务端先返回 403，浏览器尝试静默获取一次性授权码，无法取得时用弹窗引导验证，再提交原请求一次。产品表单留在原窗口内。取消、网络异常和账号不符时不自动重试。
 - 产品使用专用 stepup 授权码，按产品、用途和 PKCE 校验，最长有效 60 秒且不超过验证截止时间。兑换在服务端进行，产品校验当前账号绑定后才允许写入。授权码和 verifier 不得记入日志。保留认证站单写入通道，避免并发兑换。
 
 ## 部署和恢复
@@ -50,3 +50,9 @@ CHROME_BIN=/path/to/chromium VHTTPD_BIN=/path/to/vhttpd bash tests/device.sh
 ```
 
 server.mjs 为实际 HTTP 实现，使用 Better Auth 1.7.1 的 Google 和 GitHub 模块，结合 vhttpd 原生会话与 Passkey。production.sh 用模拟上游响应验证实际处理器。auth.mjs 和 tests/social.mjs 保留完整 Better Auth OAuth Provider 的兼容性测试，使用内存数据库，测试中的客户端和自动同意配置不用于生产。产品换票是当前两个第一方应用间的专用协议，不提供通用 OIDC 发行服务。
+
+## 0.4.0 升级
+
+先更新 vhttpd，确认运行时提供 [Auth Host API](../../design-docs/AUTH_HOST_API.md)，再原位更新组件。保持安装 ID、域名、工作区目录、主密钥与 VMAN_ROOT 不变。不要重新初始化身份库。原有 Cookie、外部账号映射、公钥及计数器继续使用。旧运行时不能直接运行 0.4.0。
+
+服务端使用 [Auth SDK](../../sdk/vjsx/auth.mjs)，浏览器使用 [WebAuthn 模块](../../sdk/vjsx/auth-browser.mjs)。修改浏览器模块后执行 sh build.sh，同步内嵌脚本和服务端包。产品授权、协议同意、外部身份校验及最后一枚凭据的删除限制由本应用负责。

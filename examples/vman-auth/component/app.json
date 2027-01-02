@@ -4,7 +4,7 @@
   "name": "vmanauth",
   "display_name": "VMan 微客部落 · 统一登录",
   "description": "VMan 统一登录与通行密钥管理",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "entry": "component.toml",
   "variables": {
     "mcp_managed_access": {"default":"true"},

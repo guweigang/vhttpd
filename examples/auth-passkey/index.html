@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<title>独立通行密钥示例</title>
+<main>
+  <h1>通行密钥</h1>
+  <button id="register">创建账号</button>
+  <button id="login">登录</button>
+  <button id="logout">退出</button>
+  <p role="status"></p>
+</main>
+<script type="module">
+/* SDK */
+const status = document.querySelector('[role=status]')
+async function call(op,input) {
+  const response = await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({op,input})})
+  if (!response.ok) throw Error('操作失败')
+  return response.json()
+}
+async function refresh() {
+  const {account} = await call('status')
+  status.textContent = account ? '当前账号 ' + account : '未登录'
+  for (const button of document.querySelectorAll('button'))
+    button.hidden = (button.id === 'logout') !== Boolean(account)
+}
+for (const button of document.querySelectorAll('button')) {
+  button.onclick = async () => {
+    button.disabled = true
+    try {
+      if (button.id === 'logout') await call('logout')
+      else {
+        const register = button.id === 'register'
+        const result = await passkeyCredential(await call(button.id),{register})
+        await call(register?'registered':'authenticated', result)
+      }
+      await refresh()
+    } catch { status.textContent = '操作取消或失败，请重试。' }
+    finally { button.disabled = false }
+  }
+}
+refresh()
+</script>
+</html>

@@ -52,6 +52,20 @@ async function main(){
  await cmd('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}})
  await cmd('Emulation.setDeviceMetricsOverride',{width:1024,height:800,deviceScaleFactor:1,mobile:false})
  await cmd('Page.navigate',{url:base+'/'})
+ if(['standalone','legacy'].includes(process.argv[2])){
+   const state="document.querySelector('[role=status]')?.textContent"
+   await until(state+"==='未登录'")
+   await run("document.querySelector('#register').click()")
+   await until(state+"?.startsWith('当前账号 ')")
+   const account=await run(state)
+   await run("document.querySelector('#logout').click()")
+   await until(state+"==='未登录'")
+   await run("document.querySelector('#login').click()")
+   await until(state+"?.startsWith('当前账号 ')")
+   if(await run(state)!==account)throw Error('account changed')
+   console.log('PASS',process.argv[2],'enrollment, logout and same-account login via auth')
+   return
+ }
  await until("typeof pendingPair!=='undefined' && document.querySelector('#pairBox canvas')!=null")
  await run("stopPair();$('agree').checked=true;ceremony(true)")
  const sub=await run("manage('status').then(x=>x.sub)")

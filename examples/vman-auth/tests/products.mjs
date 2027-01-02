@@ -29,6 +29,10 @@ globalThis.fixtureAccess=(op,bearer,raw)=>{
  }
  throw Error(op)
 }
+globalThis.vhttpdHost.auth={session:{
+ current:({token})=>({workspace_id:(token==="other"?"e":"f").repeat(24)}),
+ requireRecent:()=>({verified_until:Math.floor(Date.now()/1000)+300})
+}}
 const ctx=(path,headers,input)=>({path,method:'POST',setHeader(){},header:k=>headers[k],
  jsonBody:()=>input,json:(body,status)=>({body,status})})
 const verifier='a'.repeat(64)

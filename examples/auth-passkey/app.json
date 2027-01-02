@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "9e96e166-683e-461e-8cc4-77a0a947281d",
+  "name": "passkeydemo",
+  "display_name": "Passkey Demo",
+  "description": "独立通行密钥示例",
+  "version": "0.1.0",
+  "entry": "component.toml",
+  "variables": {
+    "mcp_managed_access": {"default":"true"},
+    "managed_passkeys": {"default":"true"},
+    "managed_workspaces": {"default":"true"},
+    "managed_identity_issuer": {"default":"true"},
+    "managed_federation": {"default":"true"},
+    "managed_public_host": {"default":"identity.example.test"},
+    "managed_request_limit": {"default":"180"},
+    "managed_sensitive_path": {"default":"/api"},
+    "managed_sensitive_limit": {"default":"45"}
+  }
+}

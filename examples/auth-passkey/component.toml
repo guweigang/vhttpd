@@ -1,0 +1,29 @@
+version = 2
+
+[listeners.passkeydemo]
+protocol = "http"
+transport = "tcp"
+host = "127.0.0.1"
+port = 18957
+
+[engines.passkeydemo]
+kind = "vjsx"
+entry = "app.mts"
+module_root = "."
+runtime_profile = "node"
+thread_count = 1
+enable_fs = true
+enable_network = false
+promise_timeout_ms = 30000
+signature_include = ["app.mts", "app.json", "index.html", "auth-browser.mjs"]
+
+[adapters.passkeydemo]
+kind = "http-handler"
+engine = "engine:passkeydemo"
+
+[[pipelines]]
+id = "passkeydemo.http"
+group = "passkeydemo"
+ingress = "listener:passkeydemo"
+match.paths = ["*"]
+egress = "adapter:passkeydemo"

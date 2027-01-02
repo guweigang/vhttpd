@@ -224,12 +224,34 @@ async function request(op,payload){
  if(op==='logout')activeSub=''
  return data
 }
-function b64(bytes){
- return btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+/* auth-browser:start */
+// Browser entry. Transport, UI, consent and cancellation belong to the caller.
+function encodeCredential(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 }
-function decode64(value){
- return Uint8Array.from(atob(value.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+
+async function passkeyCredential(options, {register=false, name, signal}={}) {
+  const challenge = Uint8Array.from(atob(options.challenge.replaceAll('-','+').replaceAll('_','/')), c=>c.charCodeAt(0))
+  const base = {challenge, timeout:90000, userVerification:'required'}
+  const label = name || options.rp
+  const account = label + ' · ' + options.handle.slice(0,8)
+  const cred = register ? await navigator.credentials.create({signal, publicKey:{
+    challenge, timeout:base.timeout, rp:{id:options.rp,name:label},
+    user:{id:new TextEncoder().encode(options.handle),name:account,displayName:account},
+    pubKeyCredParams:[{alg:-7,type:'public-key'}],attestation:'none',
+    authenticatorSelection:{residentKey:'required',requireResidentKey:true,userVerification:'required'}
+  }}) : await navigator.credentials.get({signal,publicKey:{...base,rpId:options.rp}})
+  if (!cred || cred.type !== 'public-key') throw Error('invalid_credential')
+  const r = cred.response
+  const result = {
+    id:encodeCredential(cred.rawId),client:encodeCredential(r.clientDataJSON),
+    data:encodeCredential(register?r.getAuthenticatorData():r.authenticatorData),
+    handle:register?options.handle:new TextDecoder().decode(r.userHandle)
+  }
+  if (!register) result.signature=encodeCredential(r.signature)
+  return result
 }
+/* auth-browser:end */
 function passkeyError(e){
  if(e.name==='NotAllowedError'||e.name==='AbortError')return '已取消或未找到通行密钥。'
  if(e.name==='InvalidStateError')return '这台设备已有通行密钥。'
@@ -239,19 +261,8 @@ function passkeyError(e){
 async function ceremony(register,recovery='',verify=false){
  const gen=epoch
  const options=await manage(verify?'passkey_verify_begin':recovery?'passkey_recover_begin':register?'passkey_enroll':'passkey_begin',{recovery,accepted:$('agree').checked})
- const base={challenge:decode64(options.challenge),timeout:90000}
- const cred=register?await navigator.credentials.create({publicKey:{
-   ...base,rp:{id:options.rp,name:'VMan 微客部落'},
-   user:{id:new TextEncoder().encode(options.handle),name:'VMan · '+options.handle.slice(0,8),displayName:'VMan '+options.handle.slice(0,8)},
-   pubKeyCredParams:[{alg:-7,type:'public-key'}],attestation:'none',
-   authenticatorSelection:{residentKey:'required',requireResidentKey:true,userVerification:'required'}
- }}):await navigator.credentials.get({publicKey:{...base,rpId:options.rp,userVerification:'required'}})
- if(gen!==epoch||!cred||cred.type!=='public-key')throw Error('操作已结束')
- const r=cred.response
- const request={id:b64(cred.rawId),client:b64(r.clientDataJSON),
-  data:b64(register?r.getAuthenticatorData():r.authenticatorData),
-  handle:register?options.handle:new TextDecoder().decode(r.userHandle)}
- if(!register)request.signature=b64(r.signature)
+ const request=await passkeyCredential(options,{register,name:'VMan 微客部落'})
+ if(gen!==epoch)throw Error('操作已结束')
  return manage(verify?'passkey_verify_finish':recovery?'passkey_recover_finish':register?'passkey_register':'passkey_login',{...request,recovery})
 }
 // Resume the original product flow in this tab. Never redirect to a supplied URL.
@@ -485,7 +496,7 @@ function verifyHere(){
    if(!popup)throw Error('请允许弹出身份验证窗口。')
    waiting(true)
    popup.focus()
-   nonce=b64(crypto.getRandomValues(new Uint8Array(24)))
+   nonce=encodeCredential(crypto.getRandomValues(new Uint8Array(24)))
    window.addEventListener('message',receive)
    const end=Date.now()+600000
    timer=setInterval(()=>{if(popup.closed||Date.now()>end)reset('验证未完成，请重试。')},700)

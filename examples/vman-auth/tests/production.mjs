@@ -3,24 +3,24 @@
 import {http} from '../server.mjs'
 const accounts = new Map()
 let counter = 0
-globalThis.vhttpdHost = {managedAccess(op,auth,raw) {
-  const {proof}=JSON.parse(raw)
-  if(op==='view') return JSON.stringify({owner:true,workspace_id:auth.slice(7)})
-  if(op==='identity_create')return JSON.stringify({token:'dummy-'+(++counter)})
-  if(op==='identity_verify'){
-    if(accounts.get(proof)!==auth.slice(7))throw Error('identity_mismatch')
-    return '{"ok":true}'
+globalThis.vhttpdHost = {auth:{
+  session:{current:({token})=>({workspace_id:token})},
+  identity:{
+    create:()=>({token:'dummy-'+(++counter)}),
+    verify({proof,token}){
+      if(accounts.get(proof)!==token)throw Error('identity_mismatch')
+      return {ok:true}
+    },
+    login({proof}){
+      if(!accounts.has(proof))throw Error('identity_unlinked')
+      return {token:accounts.get(proof)}
+    },
+    bind({token,proof}){
+      if(accounts.has(proof))throw Error('identity_conflict')
+      accounts.set(proof,token)
+      return {ok:true}
+    }
   }
-  if(op==='identity_login'){
-    if(!accounts.has(proof))throw Error('identity_unlinked')
-    return JSON.stringify({token:accounts.get(proof)})
-  }
-  if(op==='identity_bind'){
-    if(accounts.has(proof))throw Error('identity_conflict')
-    accounts.set(proof,auth.slice(7))
-    return '{"ok":true}'
-  }
-  throw Error('unexpected operation')
 }}
 const check=(ok,label)=>{if(!ok)throw Error(label)}
 const requests=[]

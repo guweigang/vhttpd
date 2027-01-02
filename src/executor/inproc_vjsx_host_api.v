@@ -54,6 +54,9 @@ fn InProcVjsxHostApi.builder(mut state VjsxExecutorState, idx int, mut cache con
 		name: 'mcpEvent'
 		value: state.mcp_signals.builder()
 	}, vjsx.HostObjectField{
+		name:  'auth'
+		value: auth_builder(state.facade.config.variables)
+	}, vjsx.HostObjectField{
 		name: 'managedAccess'
 		value: InProcVjsxHostApi.access_builder(state.facade.config.variables)
 	}, vjsx.HostObjectField{
