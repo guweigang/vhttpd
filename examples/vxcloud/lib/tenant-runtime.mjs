@@ -1,3 +1,7 @@
+import {admit} from './monitoring.mjs';
+import {collectionAccess} from './collection-access.mjs';
+import {createWechatGateway} from './wechat-openapi.mjs';
+import {debugGrant} from './debug-resources.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -10,13 +14,13 @@ import {createStorageService} from './cloud/storage.mjs';
 
 const FUNC_ROUTE_RE = /^\/functions\/([A-Za-z][A-Za-z0-9_-]{0,63})$/;
 
-async function defaultExchangeWechatCode(code, appId, appSecret, signal) {
+export async function defaultExchangeWechatCode(code, appId, appSecret, signal) {
   const query = 'appid=' + encodeURIComponent(appId)
     + '&secret=' + encodeURIComponent(appSecret)
     + '&js_code=' + encodeURIComponent(code)
     + '&grant_type=authorization_code';
   try {
-    const response = await fetch('https://api.weixin.qq.com/sns/jscode2session?' + query, {signal});
+    const response = await fetch('https://api.weixin.qq.com/sns/jscode2session?' + query, {signal,redirect:'error'});
     if (response.status !== 200) throw new Error('exchange failed');
     const text = await response.text();
     if (text.length > 8192) throw new Error('oversize response');
@@ -61,11 +65,23 @@ class LruCache {
   }
 }
 
-export function createTenantRuntime(config, {exchangeCode = defaultExchangeWechatCode} = {}) {
+export function createTenantRuntime(config, {exchangeCode = defaultExchangeWechatCode, wechatRequest = fetch, applicationFor} = {}) {
   const releaseCache = new LruCache(config.releaseCacheSize);
   const storageCache = new LruCache(config.releaseCacheSize);
 
+  const gateways = new LruCache(config.releaseCacheSize);
+  function openApiForEnvironment(env) {
+    const key = env.envId + ':' + sha256Hex(JSON.stringify([env.projectId,env.wxAppId,env.wxAppSecret]));
+    let gateway = gateways.get(key);
+    if (!gateway) {
+      gateway = createWechatGateway(env, wechatRequest);
+      gateways.set(key, gateway);
+    }
+    return gateway;
+  }
+
   function invalidateEnv(envId) {
+    gateways.deletePrefix(envId + ':');
     releaseCache.deletePrefix(envId + ':');
   }
 
@@ -82,6 +98,7 @@ export function createTenantRuntime(config, {exchangeCode = defaultExchangeWecha
     const service = createStorageService({
       root,
       publicBaseURL: `${config.publicBaseURL}/v1/${env.envId}`,
+      capacityBytes:config.storageBytes,
       maxFileBytes: config.storageMaxFileBytes,
       urlTTLSeconds: config.storageURLTTLSeconds,
     });
@@ -214,11 +231,19 @@ export function createTenantRuntime(config, {exchangeCode = defaultExchangeWecha
       return await storage.http.authenticated(subCtx, body, identity);
     }
 
+    // Host-only integration. Select by server-resolved partition, never by event data.
+    const application = applicationFor?.(env.projectId, env.envId, env.wxAppId);
+    if (subPath === '/realtime/ticket' && application?.ticket) {
+      const actor = await authenticateMiniProgram(ctx, env);
+      return application.ticket(ctx, actor);
+    }
     const match = FUNC_ROUTE_RE.exec(subPath);
     if (!match) throw new VxCloudError('FUNCTION_NOT_FOUND', 404);
     const functionName = match[1];
     const identity = await authenticateMiniProgram(ctx, env);
     const event = parseJsonBody(ctx, config.bodyLimitBytes);
+
+    await application?.authorize?.(ctx.runtime, identity, functionName, event);
 
     // Authenticated remote-to-local takeover (isolated by env_id + OPENID + carrier_id).
     if (typeof ctx.runtime.takeover === 'function') {
@@ -230,7 +255,10 @@ export function createTenantRuntime(config, {exchangeCode = defaultExchangeWecha
           method: ctx.method,
           path: subPath,
           body: JSON.stringify(event),
-          headers: {authorization: ctx.headers?.authorization || ''},
+          headers: {
+            authorization: ctx.headers?.authorization || '',
+            'x-vxcloud-grant': debugGrant(config,env,identity,requestId),
+          },
         });
       } catch (_) {
         throw new VxCloudError('DEBUG_RESULT_UNKNOWN', 502);
@@ -241,28 +269,58 @@ export function createTenantRuntime(config, {exchangeCode = defaultExchangeWecha
       }
     }
 
+    return invokePublished(ctx, env, functionName, event, identity, application);
+  }
+
+  async function testFunction(ctx, {env_id, release_id, name, event}) {
+    const env = await resolveEnv(ctx.runtime.db, env_id);
+    if (env.activeReleaseId !== release_id) throw new VxCloudError('RELEASE_CHANGED', 409);
+    const identity = Object.freeze({
+      APPID: env.wxAppId || env.projectId, PROJECT_ID: env.projectId,
+      OPENID: 'console:' + env.envId, UNIONID: '', userId: 'console:' + env.envId,
+    });
+    return invokePublished(ctx, env, name, event, identity);
+  }
+
+  async function invokePublished(ctx, env, functionName, event, identity, application) {
+    const requestId = ctx.runtime.requestId;
     const release = getReleaseInvoker(env);
     if (!Object.prototype.hasOwnProperty.call(release.factories, functionName)) {
       throw new VxCloudError('FUNCTION_NOT_FOUND', 404);
     }
-    const invokeConfig = Object.freeze({
-      driver: config.driver,
-      functionTimeoutMs: config.functionTimeoutMs,
-      databaseTimeoutMs: config.databaseTimeoutMs,
-      bodyLimitBytes: config.bodyLimitBytes,
-      documentLimitBytes: config.documentLimitBytes,
-      resultLimitBytes: config.resultLimitBytes,
-      partitionAppId: env.projectId,
-    });
     const started = Date.now();
+    const trace = {release:env.activeReleaseId,started_ms:started,
+      source:ctx.runtime.task?'task':identity.OPENID==='console:'+env.envId?'console':'client',
+      task:ctx.runtime.task,children:[],omitted:0};
     try {
+      await admit(ctx.runtime.db,[env.projectId,env.envId],Buffer.byteLength(JSON.stringify(event)),config);
+      trace.admission_ms=Date.now()-started;
+      const invokeConfig = Object.freeze({
+        trace,
+        collectionAccess: await collectionAccess(ctx.runtime.db,env.projectId,env.envId,config),
+        openApi: openApiForEnvironment(env),
+        retryableTransaction: application?.retryableTransaction,
+        driver: config.driver,
+        functionTimeoutMs: config.functionTimeoutMs,
+        databaseTimeoutMs: config.databaseTimeoutMs,
+        bodyLimitBytes: config.bodyLimitBytes,
+        databaseBytes:config.databaseBytes,
+        documentLimitBytes: config.documentLimitBytes,
+        resultLimitBytes: config.resultLimitBytes,
+        partitionAppId: env.projectId,
+      });
+      trace.setup_ms=Date.now()-started-trace.admission_ms;
       const result = await release.invoke(functionName, event, identity, ctx.runtime, invokeConfig);
+      if (application?.publish) {
+        try { await application.publish({name:functionName,event,result,identity,runtime:ctx.runtime}); }
+        catch { console.warn('Post-commit notification failed',requestId); }
+      }
       await recordFunctionLog(ctx.runtime.db, {
         envId: env.envId,
         functionName,
         requestId,
         openId: identity.OPENID,
-        status: 200,
+        trace, status: 200,
         durationMs: Date.now() - started,
       }, config);
       return ctx.json({result: result === undefined ? null : result, requestId}, 200);
@@ -274,7 +332,7 @@ export function createTenantRuntime(config, {exchangeCode = defaultExchangeWecha
         functionName,
         requestId,
         openId: identity.OPENID,
-        status,
+        trace, status,
         durationMs: Date.now() - started,
         errorCode: code,
         message: String(error?.message || code),
@@ -283,5 +341,21 @@ export function createTenantRuntime(config, {exchangeCode = defaultExchangeWecha
     }
   }
 
-  return Object.freeze({handleRequest, invalidateEnv});
+  async function runTask(runtime,requestId,job,row,event) {
+    const env=await resolveEnv(runtime.db,job.env_id);
+    if(env.projectId!==job.project_id)throw new VxCloudError('ENV_NOT_FOUND',404);
+    if(env.activeReleaseId!==row.release_id)throw new VxCloudError('RELEASE_CHANGED',409);
+    const actor='task:'+env.envId;
+    const identity=Object.freeze({APPID:env.wxAppId||env.projectId,PROJECT_ID:env.projectId,
+      OPENID:actor,UNIONID:'',userId:actor});
+    // Background work never uses a phone session or a Workbench takeover.
+    const task=Object.freeze({id:job.task_id,scheduledMs:Number(row.scheduled_ms)||Number(row.due_ms),
+      retryCount:Number(row.retry_count||0)});
+    const ctx={runtime:{db:runtime.db,requestId,laneId:runtime.laneId,task},json:()=>undefined};
+    await invokePublished(ctx,env,row.function_name,event,identity);
+  }
+
+  return Object.freeze({runTask,handleRequest, invalidateEnv, testFunction, openApiForEnvironment,
+    storageForEnvironment: (projectId, envId) => getEnvStorage({projectId, envId}).service,
+  });
 }

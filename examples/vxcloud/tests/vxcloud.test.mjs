@@ -1,3 +1,4 @@
+import {debugGrant} from '../lib/debug-resources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,6 +30,7 @@ function createMockPgDb() {
     const q = sql.replace(/\s+/g, ' ').trim();
     if (q.startsWith('SET TRANSACTION ISOLATION')) return {rows: [], affectedRows: 0};
 
+    if (q.startsWith('INSERT INTO wcp_operation_audit') || q.startsWith('UPDATE wcp_operation_audit')) return {affectedRows:1};
     if (q.startsWith('INSERT INTO wcp_invite_codes')) {
       tables.wcp_invite_codes.set(params[0], {
         code: params[0], max_uses: Number(params[1]), used_count: 0,
@@ -154,10 +156,16 @@ function createMockPgDb() {
       if (e) { e.wx_app_id = params[0]; e.wx_app_secret_enc = params[1]; e.updated_ms = Number(params[2]); }
       return {rows: [], affectedRows: e ? 1 : 0};
     }
+    if (q.startsWith('SELECT collection_name,access_mode,revision FROM wcp_collection_access')) return {rows:[]};
+    if (q.startsWith('SELECT active_release_id FROM wcp_envs')) {
+      return {rows: [tables.wcp_envs.get(params[0])]};
+    }
     if (q.startsWith('UPDATE wcp_envs SET active_release_id')) {
       const e = tables.wcp_envs.get(params[2]);
+      if (params.length===5 && (e?.project_id!==params[3] || e.active_release_id!==params[4])) return {rows:[]};
+      if (params.length === 4 && e?.active_release_id !== params[3]) return {affectedRows: 0};
       if (e) { e.active_release_id = params[0]; e.updated_ms = Number(params[1]); }
-      return {rows: [], affectedRows: e ? 1 : 0};
+      return {rows: params.length===5&&e?[e]:[], affectedRows: e ? 1 : 0};
     }
     if (q.startsWith('UPDATE wcp_envs SET updated_ms')) {
       const e = tables.wcp_envs.get(params[1]);
@@ -191,7 +199,7 @@ function createMockPgDb() {
       const r = tables.wcp_releases.get(params[0]);
       return {rows: r && r.env_id === params[1] ? [r] : []};
     }
-    if (q.startsWith('SELECT release_id FROM wcp_releases')) {
+    if (q.startsWith('SELECT artifact_sha256,manifest_json FROM wcp_releases')) {
       const r = tables.wcp_releases.get(params[0]);
       return {rows: r && r.env_id === params[1] ? [r] : []};
     }
@@ -344,7 +352,7 @@ async function runTests() {
 
     // 3. Alice & Bob create projects, environments, and PAT tokens
     const stepHeaders=id=>({'x-vman-code':id.repeat(64),'x-vman-verifier':'d'.repeat(64)})
-    for(const path of ['tokens','tokens/revoke','envs','envs/credentials']){
+    for(const path of ['tokens','tokens/revoke','envs','envs/credentials','functions/publish','functions/invoke']){
       for(const wrong of [false,true]){
         const refused=await app(makeCtx(db,'POST','/api/console/'+path,{headers:{authorization:'Bearer '+aliceReg.body.token,...(wrong?stepHeaders('b'):{})},body:{}}))
         assert.equal(refused.body.error.code,wrong?'IDENTITY_MISMATCH':'STEPUP_REQUIRED')
@@ -410,6 +418,17 @@ async function runTests() {
     const envsResp = await app(makeCtx(db, 'POST', '/workbench/remote/envs.list', {headers: aliceRelayHeaders}));
     assert.equal(envsResp.body.environments.length, 1);
     assert.equal(envsResp.body.environments[0].env_id, aliceEnvId);
+
+    const ticket = debugGrant(config,{envId:aliceEnvId,projectId:alicePrj.body.project.projectId},
+      {OPENID:'alice',APPID:'wx_alice',UNIONID:''},'request-one');
+    const proxyCall = (headers,overrides={}) => app(makeCtx(db,'POST','/workbench/remote/debug.resource',{
+      headers,body:{env_id:aliceEnvId,grant:ticket,operation:{type:'database',steps:[['collection','users'],['query',''] ]},...overrides}
+    }));
+    assert.equal((await proxyCall(aliceRelayHeaders,{grant:ticket+'0'})).status,403);
+    assert.equal((await proxyCall(aliceRelayHeaders,{env_id:'env_elsewhere'})).status,403);
+    assert.equal((await proxyCall(bobRelayHeaders)).status,404);
+    assert.equal((await proxyCall({...aliceRelayHeaders,'x-vhttpd-relay-scopes':'logs'})).status,403);
+    assert.equal((await proxyCall(aliceRelayHeaders)).status,400);
 
     // 6. Cross-tenant authorization check: Bob cannot deploy or takeover Alice's env
     const bobCrossDeploy = await app(makeCtx(db, 'POST', '/workbench/remote/deploy.prepare', {
@@ -505,6 +524,18 @@ exports.main = async event => {
     }));
     assert.equal(call2.body.result.ver, 'v2');
 
+    const targetFile=path.join(config.releasesRoot,aliceEnvId,relV1,'cloudfunctions/hello/index.js');
+    const original=fs.readFileSync(targetFile);
+    const preflight=()=>app(makeCtx(db,'POST','/workbench/remote/deploy.rollback.preview',{
+      headers:aliceRelayHeaders,body:{env_id:aliceEnvId,release_id:relV1}
+    }));
+    fs.writeFileSync(targetFile,'tampered');
+    assert.equal((await preflight()).status,409);
+    fs.writeFileSync(targetFile,original);
+    fs.writeFileSync(targetFile+'.extra','unlisted');
+    assert.equal((await preflight()).status,409);
+    fs.unlinkSync(targetFile+'.extra');
+    assert.equal((await preflight()).status,200);
     const rb = await app(makeCtx(db, 'POST', '/workbench/remote/deploy.rollback', {
       headers: aliceRelayHeaders,
       body: {env_id: aliceEnvId, release_id: relV1},
@@ -524,6 +555,77 @@ exports.main = async event => {
     assert.equal(logs.status, 200);
     assert.ok(logs.body.logs.length >= 3);
 
+    // Browser and Workbench operate on the same immutable releases.
+    const web = (op, data) => app(makeCtx(db, 'POST', '/api/console/functions/' + op, {
+      headers: {...stepHeaders('a'), authorization: 'Bearer ' + aliceReg.body.token},
+      body: {env_id: aliceEnvId, release_id: relV1, name: 'hello', ...data},
+    }));
+    for (const op of ['list', 'read', 'invoke', 'publish']) {
+      assert.equal((await web(op, {env_id: bobEnvId})).status, 404);
+    }
+    assert.deepEqual((await web('list')).body.functions, ['hello']);
+    assert.equal((await web('read')).body.source, fnV1);
+    assert.equal((await web('read', {name: '../hello'})).status, 400);
+    assert.equal((await web('publish', {source: 'exports.main = ('})).status, 400);
+    const added = await web('publish', {name: 'echo', source: 'exports.main = e => e.OPENID'});
+    assert.equal(added.status, 200, JSON.stringify(added.body));
+    assert.deepEqual(added.body.functions, ['echo', 'hello']);
+    const current = {release_id: added.body.release_id};
+    assert.equal((await web('read', current)).body.source, fnV1);
+    assert.equal((await web('publish', {source: fnV1})).status, 409);
+    assert.equal((await web('invoke', {event: {}})).status, 409);
+    assert.equal((await web('invoke', {...current, event: []})).status, 400);
+    const echo = await web('invoke', {...current, name: 'echo', event: {OPENID: 'forged'}});
+    assert.equal(echo.body.result, 'console:' + aliceEnvId);
+    const publishFiles = changes => web('publish', {...current, changes});
+    for (const path of ['../echo/index.js', '/index.js', 'lib/../../a.js', 'a\\b.js', '.env.js', 'node_modules/x.js', 'foo.txt']) {
+      assert.equal((await publishFiles([{path, source:'42'}])).status, 400, path);
+      assert.equal((await web('read', {...current, path})).status, 400, path);
+    }
+    for (const changes of [
+      [{path:'index.js', source:null}],
+      [{path:'lib/a.js', source:'{}'}, {path:'lib/a.js', source:'{}'}],
+      [{path:'bad.json', source:'{'}],
+      [{path:'lib/bad.js', source:'exports. ='}],
+      [{path:'index.js/bad.js', source:'42'}],
+    ]) assert.equal((await publishFiles(changes)).status, 400);
+    const multi = await publishFiles([
+      {path:'index.js', source:"exports.main = () => require('./lib/greeting')"},
+      {path:'lib/greeting.js', source:"module.exports = require('../data.json').text"},
+      {path:'data.json', source:'{"text":"多文件"}'},
+    ]);
+    assert.equal(multi.status, 200);
+    current.release_id = multi.body.release_id;
+    assert.equal((await web('invoke', {...current, event:{}})).body.result, '多文件');
+    assert.deepEqual((await web('read', current)).body.files, ['data.json','index.js','lib/greeting.js']);
+    const renamed = await publishFiles([
+      {path:'lib/greeting.js', source:null},
+      {path:'lib/hello.cjs', source:"module.exports = require('../data.json').text"},
+      {path:'index.js', source:"exports.main = () => require('./lib/hello.cjs')"},
+    ]);
+    current.release_id = renamed.body.release_id;
+    assert.equal((await web('read', {...current,path:'lib/greeting.js'})).status,404);
+    assert.equal((await web('invoke', {...current,event:{}})).body.result,'多文件');
+    assert.equal((await web('invoke', {...current,name:'echo',event:{}})).body.result,'console:' + aliceEnvId);
+    const fresh = await app(makeCtx(db, 'POST', '/api/console/envs', {
+      headers: {...stepHeaders('a'), authorization: 'Bearer ' + aliceReg.body.token},
+      body: {projectId: alicePrj.body.project.projectId, name: 'dev'},
+    }));
+    const dev = {env_id: fresh.body.environment.envId, release_id: ''};
+    assert.deepEqual((await web('list', dev)).body.functions, []);
+    const first = await web('publish', {...dev, source: 'exports.main = e => e.name'});
+    assert.equal(first.status, 200);
+    dev.release_id = first.body.release_id;
+    assert.equal((await web('invoke', {...dev, event: {name: '你好'}})).body.result, '你好');
+    const changed = await web('publish', {...dev, source: 'exports.main = () => {throw Error("test")}'});
+    dev.release_id = changed.body.release_id;
+    const failed = await web('invoke', {...dev, event: {}});
+    assert.equal(failed.status, 500);
+    const history = await app(makeCtx(db, 'POST', '/api/console/logs', {
+      headers: {authorization: 'Bearer ' + aliceReg.body.token}, body: dev,
+    }));
+    assert.deepEqual(history.body.logs.map(l => l.status), [500, 200]);
+    assert.equal(history.body.logs[0].request_id, failed.body.requestId);
     console.log('vxcloud tests passed');
   } finally {
     globalThis.fetch=previousFetch

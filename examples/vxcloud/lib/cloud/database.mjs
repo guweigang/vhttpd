@@ -1,7 +1,10 @@
+import {metadataTransaction} from './serialization.mjs';
+import {beginCapacity} from './capacity.mjs';
 import {randomUUID} from 'node:crypto';
-import {CloudError, invalid, unsupported, record, name, jsonValue, encode} from './errors.mjs';
+import {CloudError, invalid, unsupported, record, name, jsonValue, encode, fullDocument} from './errors.mjs';
 
 const operations = new WeakMap();
+export const describeCommand = value => operations.get(value);
 class Command {
   constructor(kind, value) { operations.set(this, {kind, value}); Object.freeze(this); }
   and(other) { return new Command('and', [this, other]); }
@@ -75,7 +78,12 @@ class SQL {
     const clauses = ['app_id = ' + this.bind(scope.appId), 'env_id = ' + this.bind(scope.env),
       'collection_name = ' + this.bind(collection)];
     if (id !== undefined) clauses.push('doc_id = ' + this.bind(id));
-    for (const condition of conditions) clauses.push(this.condition(condition));
+    for (const condition of conditions) {
+      if (this.driver==='pgsql' && record(condition) && Object.keys(condition).length===1
+          && Object.hasOwn(condition,'_id') && typeof condition._id==='string') {
+        clauses.push('doc_id = '+this.bind(condition._id));
+      } else clauses.push(this.condition(condition));
+    }
     return clauses.join(' AND ');
   }
   patch(data) {
@@ -161,12 +169,29 @@ export function createDatabase(scope, {throwOnNotFound = true} = {}) {
     const result = await execute(scope, 'query', sql, builder);
     return result.rows;
   };
+  const guarded = work => async tx=>{
+    const verify=await beginCapacity(tx,[scope.appId,scope.env],'database',scope.databaseBytes);
+    const result=await work(tx);
+    await verify?.();
+    return result;
+  };
+  const transaction = work => scope.transaction(guarded(work));
+  const writeRows = async (sql,builder,insert=false) => {
+    const issue=tx=>tx.query(sql,builder.params,insert && !tx.inTransaction);
+    const result=scope.databaseBytes && !scope.inTransaction ? await metadataTransaction(scope,guarded(issue)) : await issue(scope);
+    return result.rows;
+  };
+  function checkAccess(collection,write) {
+    if (!scope.collectionAccess) return;
+    const mode=scope.collectionAccess(collection);
+    if (mode!=='write' && (write || mode!=='read')) throw new CloudError('COLLECTION_FORBIDDEN');
+  }
   class Reference {
     constructor(collection, id, conditions = [], orders = [], max = 100, offset = 0) {
       Object.assign(this, {collectionName: collection, id, conditions, orders, max, offset});
     }
     where(condition) {
-      if (this.id !== undefined || scope.inTransaction) unsupported('where in document/transaction');
+      if (this.id !== undefined) unsupported('where on document');
       // Validate immediately; the expression is compiled again for execution.
       new SQL(driver).condition(condition);
       return new Reference(this.collectionName, this.id, [...this.conditions, condition], this.orders, this.max, this.offset);
@@ -183,7 +208,9 @@ export function createDatabase(scope, {throwOnNotFound = true} = {}) {
       return new Reference(this.collectionName, name(id, 'document id'));
     }
     async get() {
-      if (scope.inTransaction && this.id === undefined) unsupported('collection query in transaction');
+      checkAccess(this.collectionName,false);
+      // Collection reads share the transaction session and the same locking
+      // policy as document reads. Writes still require a document ID.
       const b = new SQL(driver), where = b.scope(scope, this.collectionName, this.id, this.conditions);
       const orders = this.orders.map(([key, direction]) => b.field(key) + ' ' + direction.toUpperCase());
       orders.push('doc_id ASC');
@@ -196,14 +223,16 @@ export function createDatabase(scope, {throwOnNotFound = true} = {}) {
       return {data: this.id === undefined ? data : (data[0] || null), errMsg: (this.id === undefined ? 'collection' : 'document') + '.get:ok'};
     }
     async count() {
+      checkAccess(this.collectionName,false);
       if (scope.inTransaction || this.id !== undefined) unsupported('document/transaction count');
       const b = new SQL(driver), where = b.scope(scope, this.collectionName, this.id, this.conditions);
       const rows = await run((driver === 'mysql' ? 'SELECT CAST(count(*) AS CHAR) AS total FROM wcf_documents WHERE ' : 'SELECT count(*)::text AS total FROM wcf_documents WHERE ') + where, b);
       return {total: Number(rows[0].total), errMsg: 'collection.count:ok'};
     }
     async add(options) {
+      checkAccess(this.collectionName,true);
       if (this.id !== undefined || this.conditions.length || this.orders.length || this.offset || this.max !== 100) invalid('add must follow collection');
-      const data = optionsData(options), id = name(data._id === undefined ? randomUUID() : data._id, 'document id');
+      const data = fullDocument(optionsData(options)), id = name(data._id === undefined ? randomUUID() : data._id, 'document id');
       const b = new SQL(driver);
       const values = [scope.appId, scope.env, this.collectionName, id, encode({...data, _id: id}, scope.documentLimitBytes)].map(value => b.bind(value));
       if (driver === 'mysql') {
@@ -211,38 +240,42 @@ export function createDatabase(scope, {throwOnNotFound = true} = {}) {
           + values.slice(0, 4).join(',') + ',CAST(' + values[4] + ' AS JSON))', b);
         return {_id: id, errMsg: 'collection.add:ok'};
       }
-      await run('INSERT INTO wcf_documents (app_id, env_id, collection_name, doc_id, body) VALUES ('
-        + values.slice(0, 4).join(',') + ',' + values[4] + '::jsonb) RETURNING doc_id', b);
+      // Keep the same document ID and encoded body across confirmed aborts.
+      await writeRows('INSERT INTO wcf_documents (app_id, env_id, collection_name, doc_id, body) VALUES ('
+        + values.slice(0, 4).join(',') + ',' + values[4] + '::jsonb) RETURNING doc_id', b, true);
       return {_id: id, errMsg: 'collection.add:ok'};
     }
     async set(options) {
+      checkAccess(this.collectionName,true);
       if (this.id === undefined) invalid('set requires doc');
-      const data = optionsData(options);
+      const data = fullDocument(optionsData(options));
       if (Object.prototype.hasOwnProperty.call(data, '_id')) invalid('_id cannot be set');
       if (driver === 'mysql') return mysqlWrite(this, 'set', data);
       const b = new SQL(driver), values = [scope.appId, scope.env, this.collectionName, this.id, encode({...data, _id: this.id}, scope.documentLimitBytes)].map(value => b.bind(value));
-      const rows = await run('INSERT INTO wcf_documents (app_id, env_id, collection_name, doc_id, body) VALUES ('
+      const rows = await writeRows('INSERT INTO wcf_documents (app_id, env_id, collection_name, doc_id, body) VALUES ('
         + values.slice(0, 4).join(',') + ',' + values[4] + '::jsonb) ON CONFLICT (app_id, env_id, collection_name, doc_id)'
         + ' DO UPDATE SET body = EXCLUDED.body RETURNING (xmax = 0)::text AS created', b);
       const created = rows[0].created === 'true' || rows[0].created === 't';
       return {_id: this.id, stats: {created: created ? 1 : 0, updated: created ? 0 : 1}, errMsg: 'document.set:ok'};
     }
     async update(options) {
+      checkAccess(this.collectionName,true);
       this.checkMutation();
       const data = optionsData(options);
       if (driver === 'mysql') return mysqlWrite(this, 'update', data);
       const b = new SQL(driver), expression = b.patch(data);
       const where = b.scope(scope, this.collectionName, this.id, this.conditions);
-      const rows = await run('WITH changed AS (UPDATE wcf_documents SET body = ' + expression + ' WHERE ' + where
+      const rows = await writeRows('WITH changed AS (UPDATE wcf_documents SET body = ' + expression + ' WHERE ' + where
         + ' RETURNING 1) SELECT count(*)::text AS affected FROM changed', b);
       return {stats: {updated: Number(rows[0].affected)}, errMsg: (this.id === undefined ? 'collection' : 'document') + '.update:ok'};
     }
     async remove(options = {}) {
+      checkAccess(this.collectionName,true);
       if (!record(options) || Object.keys(options).length) unsupported('remove options');
       this.checkMutation();
       if (driver === 'mysql') return mysqlWrite(this, 'remove');
       const b = new SQL(driver), where = b.scope(scope, this.collectionName, this.id, this.conditions);
-      const rows = await run('WITH changed AS (DELETE FROM wcf_documents WHERE ' + where
+      const rows = await writeRows('WITH changed AS (DELETE FROM wcf_documents WHERE ' + where
         + ' RETURNING 1) SELECT count(*)::text AS affected FROM changed', b);
       return {stats: {removed: Number(rows[0].affected)}, errMsg: (this.id === undefined ? 'collection' : 'document') + '.remove:ok'};
     }
@@ -291,10 +324,10 @@ export function createDatabase(scope, {throwOnNotFound = true} = {}) {
     runTransaction: callback => {
       if (scope.inTransaction) unsupported('nested transaction');
       if (typeof callback !== 'function') invalid('transaction callback required');
-      return scope.transaction(txScope => callback(createDatabase(txScope, {throwOnNotFound})));
+      return transaction(txScope => callback(createDatabase(txScope, {throwOnNotFound})));
     },
     startTransaction() { unsupported('startTransaction; use runTransaction'); },
-    serverDate() { unsupported('serverDate'); },
+    serverDate(options) { scope.check(); if (options!==undefined) unsupported('serverDate options'); return new Date(); },
     createCollection() { unsupported('createCollection; collections are implicit'); },
   };
   return Object.freeze(database);
@@ -339,4 +372,18 @@ function applyPatch(document, data) {
     } else node[leaf] = jsonValue(op ? op.value : value);
   }
   return document;
+}
+
+// Console queries share SDK field validation, JSON typing and parameter binding.
+export function documentSearch(params, filter) {
+  if (filter == null) return '';
+  if (!record(filter) || !['eq','neq','gt','gte','lt','lte','exists'].includes(filter.op)) invalid('invalid filter');
+  if (filter.field==='_id' && filter.op==='eq' && typeof filter.value==='string') {
+    params.push(filter.value);
+    return ' AND doc_id = $'+params.length;
+  }
+  const builder = new SQL();
+  builder.params = params;
+  const field = builder.field(filter.field);
+  return ' AND ' + builder.condition(command[filter.op](filter.value), field);
 }

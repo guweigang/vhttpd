@@ -649,7 +649,83 @@ html[data-auth="guest"] #authShell{display:grid}
 dialog.vm-verify{box-sizing:border-box;width:min(416px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:clamp(20px,5vw,30px);border:0;border-radius:20px;background:white;color:#192441;box-shadow:0 18px 64px #0e164033}
 dialog.vm-verify h2{font-weight:700;margin:0;font-size:22px;line-height:1.4}
 dialog.vm-verify::backdrop{background:#11193680;backdrop-filter:blur(3px)}
-</style>
+    main.workspace.coding { max-width:1660px; margin:16px auto; grid-template-columns:minmax(0,1fr) }
+    #tabFunctions { display:grid; gap:12px; min-width:0; grid-template-columns:minmax(0,1fr) }
+    .fn-head h1,.fn-guide strong { flex:1; overflow-wrap:anywhere }
+    .fn-guide { padding:14px 18px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:12px }
+    .fn-guide ol { display:flex; gap:12px 36px; flex-wrap:wrap; margin:6px 0; padding-left:20px }
+    .fn-guide .done { color:#047857; text-decoration:line-through }
+    #fnPanel { display:grid; grid-template-columns: minmax(190px,18%) minmax(0,1fr) minmax(302px,28%); border:1px solid var(--line); border-radius:14px; background:white; box-shadow:var(--shadow-sm); overflow:hidden }
+    #fnPanel > * { min-width:0; overflow:auto; max-height:max(620px,calc(100dvh - 205px)) }
+    #fnPanel article { display:grid; grid-template-rows:auto minmax(420px,1fr) auto; border-inline:1px solid var(--line) }
+    .fn-bar { display:flex; gap:6px; align-items:center; min-height:52px; padding:9px 14px; border-block:1px solid var(--line); background:var(--surface-soft) }
+    .fn-bar > :first-child { flex:1; overflow-wrap:anywhere; font-size:13px }
+    .fn-pad { padding:12px; display:grid; gap:8px; min-width:0 }
+    #fnFiles button,#fnHistory button { display:block; width:100%; text-align:left; background:none; padding:9px 14px; border:0; color:var(--ink-2); font-size:13px; cursor:pointer; overflow-wrap:anywhere }
+    #fnHistory button { padding:9px 0; border-bottom:1px solid var(--line) }
+    #fnFiles button.active,#fnFiles button:hover,#fnHistory button:hover { background:#eaf6ff; color:#0369a1 }
+    #fnPanel button:disabled { opacity:.5; cursor:default }
+    #fnSource { min-height:0; overflow:auto }
+    #fnPanel .cm-editor { font-size:14px; height:100% }
+    #fnSource .cm-scroller { min-height:100% }
+    #fnEvent { height:116px }
+    #fnStatus { color:var(--muted); font-size:13px; overflow-wrap:anywhere }
+    #fnStatus.error { color:var(--err-fg) }
+    #fnResult { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; min-height:95px; max-height:240px; overflow:auto; font:13px/1.6 ui-monospace,monospace }
+    #fnResult details { padding-left:10px }
+    #fnPanel[inert] { opacity:.65 }
+    @media(max-width:1050px) {
+      #fnPanel { grid-template-columns:190px minmax(0,1fr) }
+      #fnPanel aside:last-child { grid-column:1/-1; max-height:none }
+    }
+    @media(max-width:680px) {
+      #fnPanel { display:block }
+      #fnPanel article { grid-template-rows:auto 340px auto }
+      #fnFiles { max-height:160px; overflow:auto }
+      .fn-head h1 { flex-basis:100%; order:-1 }
+    }
+    #tabResources { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; min-width:0 }
+    #tabResources .card { min-width:0; overflow:hidden }
+    #resHeading { flex:1; font-size:17px; overflow-wrap:anywhere }
+    #resTools,#resPages { margin-top:12px }
+    #resPages { justify-content:flex-end }
+    #resMessage { margin-top:8px; color:var(--muted); overflow-wrap:anywhere }
+    #resMessage.error,#resError { color:var(--err-fg) }
+    #freeze { width:auto; max-width:180px; padding:5px }
+    #sheet.tabulator { margin-top:12px; border:1px solid var(--line); border-radius:10px; background:white; font:13px/1.5 inherit; max-height:60vh }
+    #sheet .tabulator-header,#sheet .tabulator-col { background:var(--surface-soft); border-color:var(--line); color:var(--muted) }
+    #sheet .tabulator-col button,#sheet .blobCell button { max-width:100%; cursor:pointer; color:var(--ink-2); background:none; border:0; text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+    #sheet .tabulator-col small,#sheet .tabulator-col b { font-size:10px; margin-left:6px; color:var(--muted) }
+    #sheet .tabulator-row { background:white }
+    #sheet .tabulator-row:hover { background:#f0f9ff }
+    #sheet .tabulator-cell { padding:10px 12px; border-color:var(--line); border-bottom:1px solid var(--line) }
+    #sheet .blobCell button { color:#0369a1; font-weight:600; text-decoration:underline; text-underline-offset:3px }
+    #sheet.limitFreeze .tabulator-frozen { position:static!important }
+    #resEditor { border:1px solid var(--line); border-radius:10px; overflow:hidden; margin:12px 0 }
+    #resEditor .cm-editor { min-height:180px; max-height:42vh; font-size:14px }
+    #resDetails { overflow-wrap:anywhere }
+    #resDetails img { display:block; max-width:100%; max-height:32vh; margin:auto }
+    #resDelete { color:var(--err-fg) }
+    #resTree { max-height:32vh; overflow:auto; overflow-wrap:anywhere }
+    #resTree details { padding-left:12px }
+    #resSearch { margin:12px 0 }
+    #resSearch input { flex:1; min-width:150px }
+    #resSearch select { width:auto }
+    #batchPreview { max-height:25vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
+    #backupList { max-height:34vh; overflow:auto; margin-top:12px }
+    #backupList .row { border-top:1px solid var(--line); padding:10px 0 }
+    #backupList span { flex:1; min-width:160px; overflow-wrap:anywhere; font-size:13px }
+    #backupPlan button { margin:3px 6px 3px 0 }
+    #resHealth, #resUsage { display:grid; grid-template-columns:repeat(auto-fit,minmax(204px,1fr)); gap:10px; margin-bottom:6px }
+    #auditChannel { width:auto }
+    #auditDetail { display:grid; grid-template-columns:80px minmax(0,1fr); gap:10px }
+    #auditDetail dt { color:var(--muted) }
+    #auditDetail dd { margin:0; overflow-wrap:anywhere }
+    #backupRule { padding:14px; border:1px solid var(--line); background:var(--surface-soft); border-radius:12px; margin-bottom:12px }
+    #backupRule label { flex:1; margin:0; min-width:110px }
+    #backupRule input,#backupRule select { margin-top:5px }
+    #ruleStatus { font-size:13px; overflow-wrap:anywhere }
+  </style>
 </head>
 <body>
   <div id="toast"></div>
@@ -732,6 +808,99 @@ dialog.vm-verify::backdrop{background:#11193680;backdrop-filter:blur(3px)}
     </header>
 
     <main class="workspace">
+      <section id="tabResources" class="hidden" aria-label="数据管理">
+        <div class="row fn-head">
+          <button class="btn ghost sm" onclick="switchTab('envs')">← 项目与环境</button>
+          <h1 class="section-title" id="resTitle"></h1>
+          <button class="btn ghost sm" id="resBackup">备份与恢复</button>
+          <button class="btn sm" id="resDocs">云数据库</button>
+          <button class="btn sm" id="resFiles">云存储</button>
+          <button class="btn sm" id="resOps">用量与审计</button>
+        </div>
+        <div id="usageArea" class="hidden">
+          <button class="btn ghost sm" id="resNotify">开启本页桌面通知</button>
+          <span class="muted" id="notifyState">仅当前环境，离开运维页即停止</span>
+          <div id="resHealth" aria-live="polite"></div><div id="resUsage"></div><small class="muted" id="usageStamp"></small>
+        </div>
+        <article class="card">
+          <div class="row">
+            <button class="btn sm ghost hidden" id="resBack">所有集合</button>
+            <h2 class="section-title" id="resHeading"></h2>
+            <select class="hidden" id="auditChannel" aria-label="审计来源">
+              <option value="">全部来源</option><option value="console">控制台</option>
+              <option value="relay">Workbench</option><option value="scheduler">自动任务</option>
+            </select>
+            <button class="btn ghost sm hidden" id="resAccess">权限与索引</button>
+            <button class="btn ghost sm" id="resBatch">批量导入</button>
+            <button class="btn ghost sm" id="resExportAll">批量导出</button>
+            <button class="btn ghost sm" id="resRefresh">刷新</button>
+            <button class="btn sm" id="resNew"></button>
+          </div>
+          <p class="section-desc" id="resHint"></p>
+          <form class="row hidden" id="resSearch">
+            <input id="searchField" aria-label="字段路径" placeholder="字段，如 meta.price" required>
+            <select id="searchOp" aria-label="检索条件">
+              <option value="eq">等于</option><option value="neq">不等于</option>
+              <option value="gt">大于</option><option value="gte">大于等于</option>
+              <option value="lt">小于</option><option value="lte">小于等于</option>
+              <option value="exists">字段存在</option><option value="missing">字段不存在</option>
+            </select>
+            <input id="searchValue" aria-label="字段值" placeholder='文本或 JSON，如 10、true、"010"'>
+            <button class="btn sm">检索</button>
+            <button type="button" class="btn sm ghost" id="searchClear">清除</button>
+          </form>
+          <div id="resMessage" role="status"></div>
+          <div class="row" id="resTools">
+            <select id="freeze" aria-label="冻结列"></select>
+            <button id="resetGrid" class="btn ghost sm">重置列宽</button>
+            <small class="muted">点击列头对本页排序</small>
+          </div>
+          <div id="sheet" hidden></div>
+          <div class="row" id="resPages">
+            <button class="btn ghost sm" id="resPrev">上一页</button>
+            <span class="muted" id="resCount"></span>
+            <button class="btn ghost sm" id="resNext">下一页</button>
+          </div>
+        </article>
+      </section>
+      <section id="tabFunctions" class="hidden" aria-label="云函数工作空间">
+        <div class="row fn-head">
+          <button class="btn ghost sm" onclick="switchTab('envs')">← 项目与环境</button>
+          <h1 class="section-title" id="fnTitle"></h1>
+          <button id="fnHelp" class="btn ghost sm">快速入门</button>
+          <button id="fnLogs" class="btn ghost sm">运行日志</button>
+        </div>
+        <div id="fnGuide" class="fn-guide hidden">
+          <div class="row"><strong>第一次发布云函数</strong><button class="btn ghost sm" id="fnHide">收起</button></div>
+          <ol><li>查看 hello 示例，或创建自己的函数</li><li>发布到当前环境</li><li>编辑 JSON 参数，测试并查看结果</li></ol>
+          <small>无需微信凭据。测试以模拟用户执行已发布代码，可能写入真实数据。</small>
+        </div>
+        <div id="fnStatus" role="status"></div>
+        <div id="fnPanel">
+          <aside>
+            <div class="fn-bar"><strong>云函数</strong><button id="fnNew" class="btn sm ghost">＋ 新建</button></div>
+            <div class="fn-pad"><select id="fnSelect" aria-label="选择云函数"></select>
+            <input id="fnName" aria-label="新函数名" placeholder="新函数名" maxlength="64"></div>
+            <div class="fn-bar"><strong>文件</strong><button class="btn ghost sm" id="fnAdd">＋ 文件</button></div>
+            <div id="fnFiles"></div>
+            <div class="fn-pad muted"><small>支持 .js、.cjs 和 .json<br>其他文件随版本保留</small></div>
+          </aside>
+          <article>
+            <div class="fn-bar"><strong id="fnPath"></strong><button id="fnRename" class="btn ghost sm">重命名</button><button id="fnDelete" class="btn ghost sm">删除</button></div>
+            <div id="fnSource"></div>
+            <div class="fn-bar"><small id="fnVersion" class="muted"></small><button id="fnPublish" class="btn">发布新版本</button></div>
+          </article>
+          <aside>
+            <div class="fn-bar"><strong>测试参数</strong><button class="btn ghost sm" id="fnFormat">格式化</button></div>
+            <div id="fnEvent"></div>
+            <div class="fn-pad"><button id="fnInvoke" class="btn">测试已发布版本</button><small class="muted">模拟用户 · 可能写入真实数据</small></div>
+            <div class="fn-bar"><strong>测试结果</strong><button id="fnTree" class="btn ghost sm">树形视图</button></div>
+            <pre id="fnResult" aria-live="polite"></pre>
+            <div class="fn-bar"><strong>测试历史</strong><button id="fnClear" class="btn ghost sm">清空</button></div>
+            <div class="fn-pad"><small class="muted">本标签页保存最近 15 次参数和结果，请勿输入密钥。点击恢复，不自动执行。</small><div id="fnHistory"></div></div>
+          </aside>
+        </div>
+      </section>
       <section id="tabAccount" class="hidden" aria-labelledby="accountTitle">
         <h1 class="section-title" id="accountTitle">账号设置</h1>
         <article class="card">
@@ -826,7 +995,8 @@ dialog.vm-verify::backdrop{background:#11193680;backdrop-filter:blur(3px)}
             </div>
             <div class="row">
               <input id="tokName" placeholder="令牌备注（如 MacBook Pro）" style="width:220px; padding:8px 11px" />
-              <button id="createTokenBtn" class="btn" onclick="createToken()">+ 生成新令牌</button>
+              <label><input type="checkbox" id="tokTasks"> 仅管理后台任务</label>
+              <button id="createTokenBtn"  class="btn" onclick="createToken()">+ 生成新令牌</button>
             </div>
           </div>
 
@@ -863,6 +1033,9 @@ dialog.vm-verify::backdrop{background:#11193680;backdrop-filter:blur(3px)}
     </div>
   </div>
 
+<script src="/functions.js?v=2"></script>
+<script src="/tasks.js?v=3"></script>
+<script src="/resources.js?v=6"></script>
 <script>
 const $ = id => document.getElementById(id);
 const consoleFooter=document.querySelector('.console-footer')
@@ -1134,6 +1307,7 @@ async function api(path, method = 'GET', body, ticket=null) {
       resetConsole(data.error.code==='SESSION_CHANGED'?'登录状态已改变，请刷新页面。':'登录已过期，请重新登录。');
     }
     const err = new Error(data?.error?.message || data?.error?.code || ('HTTP ' + res.status));
+    err.requestId = data.requestId;
     err.status = res.status;
     err.code = data?.error?.code || '';
     throw err;
@@ -1220,10 +1394,15 @@ $('rotate').onclick=async()=>{
  }
 }
 function switchTab(tab) {
+  if (!leaveFunctions()) return false;
+  leaveResources();
+  $('tabResources').classList.toggle('hidden',tab!=='resources');
+  $('tabFunctions').classList.toggle('hidden', tab !== 'functions');
+  document.querySelector('main.workspace').classList.toggle('coding', tab === 'functions');
   ++bindingRequest
   $('bindingError').textContent=''
   $('tabAccount').classList.toggle('hidden',tab!=='account')
-  document.querySelector('.stats-row').classList.toggle('hidden',tab==='account')
+  document.querySelector('.stats-row').classList.toggle('hidden',tab==='account'||tab==='functions'||tab==='resources')
   if(tab==='account')loadBinding()
   state.tab = tab;
   $('tabEnvs').classList.toggle('hidden', tab !== 'envs');
@@ -1231,6 +1410,7 @@ function switchTab(tab) {
   $('tabBtnEnvs').classList.toggle('active', tab === 'envs');
   $('tabBtnTokens').classList.toggle('active', tab === 'tokens');
   history.replaceState(null, '', '#'+tab);
+  return true;
 }
 
 function openModal(title, html, { wide = false } = {}) {
@@ -1240,7 +1420,9 @@ function openModal(title, html, { wide = false } = {}) {
   $('modalBackdrop').classList.remove('hidden');
 }
 
-function closeModal() {
+function closeModal(force = false) {
+  if (!closeResourceDialog(force)) return;
+  $('modalBody').inert = false;
   $('modalBackdrop').classList.add('hidden');
   $('modalBody').innerHTML = '';
 }
@@ -1272,6 +1454,9 @@ async function doRegister(ev) {
 }
 
 function resetConsole(notice='') {
+  leaveFunctions(true);
+  leaveResources();
+  clearTestSessions();
   ++bindingRequest;bindingVersion='';previousGrant=null;$('rotate').textContent='更换 VMan 账号';
   $('developerInfo').textContent=$('accountName').textContent=$('accountNote').textContent='';
   ++epoch;
@@ -1291,6 +1476,7 @@ function resetConsole(notice='') {
 }
 
 async function logout() {
+  if (activeWorkspace && !activeWorkspace.discard()) return;
   if(!session){resetConsole();return}
   ++epoch;
   setAuthState('checking');
@@ -1310,7 +1496,11 @@ async function enterConsole(result){
   session=result.session;
   ++epoch;
   await loadConsoleData();
-  switchTab(hasVman&&location.hash==='#account'?'account':location.hash==='#tokens'?'tokens':'envs');
+  const workspaceEnv = state.environments.find(e => location.hash === '#functions/' + e.env_id);
+  const resourceEnv = state.environments.find(e => ['#database/'+e.env_id,'#storage/'+e.env_id,'#operations/'+e.env_id].includes(location.hash));
+  if (resourceEnv) openResources(resourceEnv.env_id, location.hash.startsWith('#storage/'),location.hash.startsWith('#operations/'));
+  else if (workspaceEnv) openFunctions(workspaceEnv.env_id);
+  else switchTab(hasVman&&location.hash==='#account'?'account':location.hash==='#tokens'?'tokens':'envs');
   setAuthState('authed');
 }
 
@@ -1359,7 +1549,7 @@ function renderProjectsAndEnvs() {
     box.innerHTML = `
       <div class="empty-box">
         <h3>还没有小程序项目</h3>
-        <p>先创建一个小程序项目，再为它创建 dev / prod 托管云环境。</p>
+        <p>① 创建项目　② 添加 dev 环境　③ 打开云函数，发布并测试 hello。无需微信凭据。</p>
         <button class="btn" onclick="openProjectModal()">+ 创建第一个项目</button>
       </div>`;
     return;
@@ -1401,13 +1591,19 @@ function renderProjectsAndEnvs() {
           </div>
         </div>
         <div class="env-actions">
+          <button class="btn ghost sm" onclick="openResources('${escapeHtml(e.env_id)}',false,true)">用量与审计</button>
+          <button class="btn ghost sm" onclick="openResources('${escapeHtml(e.env_id)}',false)">云数据库</button>
+          <button class="btn ghost sm" onclick="openResources('${escapeHtml(e.env_id)}',true)">云存储</button>
+          <button class="btn sm" onclick="openFunctions('${escapeHtml(e.env_id)}')">云函数</button>
+          <button class="btn ghost sm" onclick="openDeveloper('${escapeHtml(e.env_id)}')">SDK 与联调</button>
           <button class="btn ghost sm" onclick="openCredentialsModal('${escapeHtml(e.env_id)}')">微信凭据</button>
           <button class="btn ghost sm" onclick="openVarsModal('${escapeHtml(e.env_id)}')">环境变量</button>
+          <button class="btn ghost sm" onclick="openTasks('${escapeHtml(e.env_id)}')">后台任务</button>
           <button class="btn ghost sm" onclick="openReleasesModal('${escapeHtml(e.env_id)}')">版本与回滚</button>
           <button class="btn ghost sm" onclick="openLogsModal('${escapeHtml(e.env_id)}')">运行日志</button>
         </div>
       </div>`).join('')
-      : `<div class="muted" style="grid-column:1/-1; padding:8px 0">该项目还没有云环境，点击右上角「+ 添加云环境」即可创建。</div>`;
+      : `<div class="muted" style="grid-column:1/-1; padding:8px 0">下一步，添加 dev 云环境。微信凭据可稍后填写，然后打开「云函数」运行示例。</div>`;
 
     return `
       <div class="project-group">
@@ -1471,13 +1667,15 @@ async function submitProject(ev) {
   const btn = $('mPrjSubmit');
   btn.disabled = true;
   try {
-    await api('/api/console/projects', 'POST', {
+    const firstProject = !state.projects.length;
+    const created = await api('/api/console/projects', 'POST', {
       name: $('mPrjName').value.trim(),
       description: $('mPrjDesc').value.trim(),
     });
     closeModal();
     await loadConsoleData();
     toast('项目已创建');
+    if (firstProject) openEnvModal(created.project.projectId);
   } catch (e) {
     toast(e.message, 'err');
     btn.disabled = false;
@@ -1498,7 +1696,7 @@ function openEnvModal(presetProjectId = '') {
       <label for="mEnvProject">所属项目</label>
       <select id="mEnvProject">${opts}</select>
       <label for="mEnvName">环境标识（小写字母/数字/短横线，如 dev / prod）</label>
-      <input id="mEnvName" value="prod" pattern="[a-z0-9][a-z0-9_-]{0,31}" required />
+      <input id="mEnvName" value="${state.environments.length ? 'prod' : 'dev'}" pattern="[a-z0-9][a-z0-9_-]{0,31}" required />
       <label for="mEnvWxAppId">微信小程序 AppID（可选，稍后也可配置）</label>
       <input id="mEnvWxAppId" placeholder="wx..." />
       <label for="mEnvWxSecret">微信小程序 AppSecret（AES-256-GCM 加密保存）</label>
@@ -1516,7 +1714,8 @@ async function submitEnv(ev) {
   const btn = $('mEnvSubmit');
   btn.disabled = true;
   try {
-    await api('/api/console/envs', 'POST', {
+    const firstEnv = !state.environments.length;
+    const created = await api('/api/console/envs', 'POST', {
       projectId: $('mEnvProject').value,
       name: $('mEnvName').value.trim(),
       wxAppId: $('mEnvWxAppId').value.trim(),
@@ -1525,6 +1724,7 @@ async function submitEnv(ev) {
     closeModal();
     await loadConsoleData();
     toast('云环境已创建');
+    if (firstEnv) openFunctions(created.environment.envId);
   } catch (e) {
     toast(e.message, 'err');
     btn.disabled = false;
@@ -1652,7 +1852,7 @@ async function openReleasesModal(envId) {
       </tr>`).join('');
     $('modalBody').innerHTML = rels.length
       ? `<table class="tbl"><thead><tr><th>Release</th><th>云函数</th><th>备注</th><th>发布时间</th><th style="text-align:right">操作</th></tr></thead><tbody>${rows}</tbody></table>`
-      : '<p class="muted">暂无发布记录，请在 vhttpd Workbench 中连接 Relay 首次发布云函数目录。</p>';
+      : '<p class="muted">暂无发布记录。可从环境卡片打开「云函数」发布示例。</p>';
   } catch (e) {
     $('modalBody').innerHTML = `<p class="msg err" style="display:block">${escapeHtml(e.message)}</p>`;
   }
@@ -1660,33 +1860,86 @@ async function openReleasesModal(envId) {
 
 async function doRollback(envId, releaseId) {
   try {
-    await api('/api/console/rollback', 'POST', { env_id: envId, release_id: releaseId });
-    toast(`已零停机回滚至 ${releaseId}`);
+    const body={env_id:envId,release_id:releaseId};
+    const plan=await api('/api/console/rollback/preview','POST',body);
+    const env=state.environments.find(e=>e.env_id===envId);
+    if(!env || !confirm(`确认回滚 ${env.project_name} / ${env.env_name}？\n${plan.previous_release_id} → ${releaseId}\n已校验 ${plan.files} 个文件，目标版本包含 ${plan.functions.length} 个函数。\n仅切换代码，数据库、文件、权限和变量保持不变。`))return;
+    await api('/api/console/rollback','POST',{...body,expected_release_id:plan.previous_release_id});
+    toast(`已回滚至 ${releaseId}`);
     await loadConsoleData();
     await openReleasesModal(envId);
   } catch (e) { toast(e.message, 'err'); }
 }
 
 /* Modal: Function Logs */
-async function openLogsModal(envId, fnFilter = '') {
+function openDeveloper(envId, account = '') {
+  const env = state.environments.find(e => e.env_id === envId);
+  if (!env) return;
+  const endpoint = env.public_base_url.replace(/\/v1\/[^/]+\/?$/, '');
+  const sdk = "const cloud = require('@vman/vxcloud')\ncloud.init(" +
+    JSON.stringify({env:envId,endpoint},null,2) + ")\ncloud.callFunction({name:'hello', data:{}}).then(console.log)";
+  const cli = 'export VXCLOUD_RELAY_URL=' + "'" + state.relayURL.replaceAll("'", "'\\''") + "'\n" +
+    'export VXCLOUD_ENV=' + envId + '\nvxcloud envs\nvxcloud inspect\nvxcloud run --function hello --data \'{}\'\nvxcloud deploy';
+  const debug = 'vxcloud debug --openid ' + (account || 'YOUR_OPENID') + ' --ttl 600';
+  const block = (id, text) => '<pre style="white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:var(--bg)"><code id="'+id+'">'+
+    escapeHtml(text)+'</code></pre><button class="btn ghost sm" id="'+id+'Copy">复制</button>';
+  openModal('SDK 与真机联调 · ' + env.project_name + ' / ' + env.env_name, `
+    <strong>1 · 接入小程序</strong>
+    <p class="muted">在项目中安装 @vman/vxcloud 并构建 npm。配置微信凭据和合法域名，替换示例函数名。</p>
+    ${block('devSdk',sdk)}
+    ${env.env_name==='dev'?'<h3>2 · 微信开发者工具预览</h3><p class="muted" id="devNative">在微信开发者工具中打开小程序，确认开发配置指向当前 dev 环境，点击「预览」后用微信扫码。手机无法访问电脑的 127.0.0.1，请使用可达的开发地址。调用后到运行日志核对请求 ID 和 OPENID。</p>':''}
+    <h3>可选 · 本地试跑与发布预检</h3>
+    <p class="muted">安装 @vman/vxcloud-cli，在终端通过 VXCLOUD_TOKEN 注入接入令牌。请勿写入小程序。项目根目录执行以下命令只预检，发布需加 --apply。</p>
+    ${block('devCli',cli)}
+    <h3>可选 · 通过 Workbench 接管一个测试账号</h3>
+    <p class="muted">用运行日志中的请求 ID 核对测试账号。${account ? '已填入该次调用的 OPENID。' : '点击对应记录的「联调」自动填入 OPENID。'}该账号的云函数将在本地执行，保存代码后下次调用生效。10 分钟后或断线恢复云端，Ctrl+C 可提前停止。</p>
+    <label><input type="checkbox" id="devResources"> 允许读写当前环境的真实云数据库和云存储</label>
+    <p class="muted">默认关闭。开启后写入会保留，结束联调不会回滚。事务限时 5 秒，文件最大 10 MiB。传输中断后重新接管并再次调用同一文件操作即可续传。已有 HTTP 服务可用 --port 8787。</p>
+    ${block('devDebug',debug)}
+    <button class="btn sm" id="devLogs">查看运行日志</button>
+  `,{wide:true});
+  for (const key of ['devSdk','devCli','devDebug']) $(key+'Copy').onclick = () => copyText($(key).textContent,'接入示例');
+  $('devResources').onchange = () => {
+    $('devDebug').textContent = debug + ($('devResources').checked ? ' --resources' : '');
+  };
+  $('devLogs').onclick = () => openLogsModal(envId);
+  if (account) $('devDebug').scrollIntoView({block:'nearest'});
+}
+
+function renderTrace(t) {
+  if (!t) return '';
+  const source = {client:'小程序',console:'控制台',task:'后台任务'}[t.source] || '云函数';
+  const lines = ['版本 ' + t.release, '开始 ' + fmtTime(t.started_ms)];
+  if (t.admission_ms != null) lines.push('限额检查 '+t.admission_ms+' ms · 初始化 '+t.setup_ms+' ms');
+  if (t.task) lines.push('任务 '+t.task.id+' · 重试 '+t.task.retryCount+' 次');
+  for (const child of t.children) {
+    lines.push(child.name+' · '+(child.ok?'成功':'失败')+' · '+child.duration_ms+' ms',child.parent+' → '+child.id);
+  }
+  if (t.omitted) lines.push('另有 '+t.omitted+' 次嵌套调用未展开');
+  return '<details><summary>'+source+' · '+t.children.length+' 次子调用</summary><div style="overflow-wrap:anywhere;max-width:360px">'+lines.map(escapeHtml).join('<br>')+'</div></details>';
+}
+
+async function openLogsModal(envId, fnFilter = '', request = '') {
   const env = state.environments.find(e => e.env_id === envId);
   openModal(`云函数运行日志 · ${env ? env.project_name + ' / ' + env.env_name : envId}`, '<p class="muted">正在加载日志…</p>', { wide: true });
   try {
-    const r = await api('/api/console/logs', 'POST', { env_id: envId, function_name: fnFilter, limit: 50 });
+    const r = await api('/api/console/logs', 'POST', { env_id: envId, function_name: fnFilter, request_id:request, limit: 50 });
     const logs = r.logs || [];
-    const rows = logs.map(l => `
+    const rows = logs.map((l,i) => `
       <tr>
         <td class="muted" style="white-space:nowrap">${fmtTime(l.created_at)}</td>
-        <td><code>${escapeHtml(l.function_name)}</code></td>
+        <td><code>${escapeHtml(l.function_name)}</code><br><small class="muted">${escapeHtml(l.request_id)}</small>
+          ${/^[\w-]{1,128}$/.test(l.open_id || '') ? `<button class="btn ghost sm" data-debug-row="${i}">联调</button>` : ''}</td>
         <td><span class="badge ${l.status >= 400 ? 'err' : ''}">${escapeHtml(l.status)}</span></td>
         <td class="muted">${escapeHtml(l.duration_ms)} ms</td>
-        <td>${l.error_code ? `<code>${escapeHtml(l.error_code)}</code> ${escapeHtml(l.message || '')}` : '<span class="muted">OK</span>'}</td>
+        <td>${l.error_code ? `<code>${escapeHtml(l.error_code)}</code> ${escapeHtml(l.message || '')}` : '<span class="muted">OK</span>'}${renderTrace(l.trace)}</td>
       </tr>`).join('');
     $('modalBody').innerHTML = `
       <div class="row" style="justify-content:space-between; margin-bottom:6px">
         <div class="row">
           <input id="mLogFilter" value="${escapeHtml(fnFilter)}" placeholder="按函数名筛选（留空全部）" style="width:220px; padding:7px 10px" />
-          <button class="btn ghost sm" onclick="openLogsModal('${escapeHtml(envId)}', $('mLogFilter').value.trim())">刷新</button>
+          <input id="mLogRequest" maxlength="128" value="${escapeHtml(request)}" placeholder="精确请求 ID" aria-label="精确请求 ID" />
+          <button class="btn ghost sm" onclick="openLogsModal('${escapeHtml(envId)}', $('mLogFilter').value.trim(), $('mLogRequest').value.trim())">查询</button>
         </div>
         <span class="muted">最近 ${logs.length} 条</span>
       </div>
@@ -1695,6 +1948,9 @@ async function openLogsModal(envId, fnFilter = '') {
         <tbody>${rows || '<tr><td colspan="5" class="muted">暂无调用日志</td></tr>'}</tbody>
       </table>
     `;
+    for (const button of $('modalBody').querySelectorAll('[data-debug-row]')) {
+      button.onclick = () => openDeveloper(envId,logs[button.dataset.debugRow].open_id);
+    }
   } catch (e) {
     $('modalBody').innerHTML = `<p class="msg err" style="display:block">${escapeHtml(e.message)}</p>`;
   }
@@ -1705,8 +1961,9 @@ async function createToken() {
   const btn = $('createTokenBtn');
   btn.disabled = true;
   try {
-    const r = await api('/api/console/tokens', 'POST', { name: $('tokName').value.trim() || 'workbench' });
+    const r = await api('/api/console/tokens', 'POST', { name: $('tokName').value.trim() || 'workbench',...($('tokTasks').checked?{scopes:'tasks'}:{}) });
     $('tokName').value = '';
+    $('tokTasks').checked=false;
     $('newRelayUrl').textContent = r.relayURL || state.relayURL;
     $('newTokenValue').textContent = r.token;
     $('newTokenBox').classList.remove('hidden');

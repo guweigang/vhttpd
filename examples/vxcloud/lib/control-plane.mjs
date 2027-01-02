@@ -1,3 +1,4 @@
+import {insertWithRetry, serializationAbort} from './cloud/serialization.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {decryptSecret, encryptSecret, randomHex, sha256Hex} from './crypto.mjs';
@@ -407,7 +408,7 @@ function copyTree(src, dst) {
   }
 }
 
-export async function commitDeployment(db, userId, {env_id: envId, deployment_id: deploymentId, note = ''}, config) {
+export async function commitDeployment(db, userId, {env_id: envId, deployment_id: deploymentId, note = ''}, config, expectedRelease) {
   await requireOwnedEnv(db, userId, envId, config);
   assertIdentifier(deploymentId, 'deployment_id');
   const stageDir = path.join(config.stagingRoot, envId, deploymentId);
@@ -435,12 +436,27 @@ export async function commitDeployment(db, userId, {env_id: envId, deployment_id
       [releaseId, envId, meta.artifact_sha256, JSON.stringify(manifest), String(note || '').slice(0, 256), userId, String(now)],
       {timeoutMs: config.databaseTimeoutMs},
     );
+    const guarded = expectedRelease !== undefined;
     await tx.execute(
-      'UPDATE wcp_envs SET active_release_id = $1, updated_ms = $2 WHERE env_id = $3',
-      [releaseId, String(now), envId],
+      'UPDATE wcp_envs SET active_release_id = $1, updated_ms = $2 WHERE env_id = $3'
+        + (guarded ? ' AND active_release_id = $4' : ''),
+      guarded ? [releaseId, String(now), envId, expectedRelease] : [releaseId, String(now), envId],
       {timeoutMs: config.databaseTimeoutMs},
     );
-  }, {timeoutMs: config.databaseTimeoutMs});
+    // dbx pgsql counts returned rows, not matched rows. Verify inside the
+    // same transaction so a stale edit rolls back the release insert too.
+    if (guarded) {
+      const updated = await tx.query('SELECT active_release_id FROM wcp_envs WHERE env_id = $1',
+        [envId], {timeoutMs: config.databaseTimeoutMs});
+      if (updated.rows[0]?.active_release_id !== releaseId) throw new VxCloudError('RELEASE_CHANGED', 409);
+    }
+  }, {timeoutMs: config.databaseTimeoutMs}).catch(error => {
+    if (error.code === 'RELEASE_CHANGED') {
+      try { fs.rmSync(releaseDir, {recursive: true, force: true}); } catch (_) {}
+      try { fs.rmSync(stageDir, {recursive: true, force: true}); } catch (_) {}
+    }
+    throw error;
+  });
 
   try { fs.rmSync(stageDir, {recursive: true, force: true}); } catch (_) {}
   return {
@@ -479,31 +495,61 @@ export async function listReleases(db, userId, envId, limit = 20, config) {
   });
 }
 
-export async function rollbackRelease(db, userId, {env_id: envId, release_id: releaseId}, config) {
-  await requireOwnedEnv(db, userId, envId, config);
-  assertIdentifier(releaseId, 'release_id');
-  const res = await db.query(
-    'SELECT release_id FROM wcp_releases WHERE release_id = $1 AND env_id = $2',
-    [releaseId, envId],
-    {timeoutMs: config.databaseTimeoutMs},
-  );
-  if (res.rows.length !== 1) throw new VxCloudError('RELEASE_NOT_FOUND', 404);
-  const releaseDir = path.join(config.releasesRoot, envId, releaseId);
-  if (!fs.existsSync(releaseDir)) throw new VxCloudError('RELEASE_ARTIFACT_MISSING', 410);
-  const now = Date.now();
-  await db.execute(
-    'UPDATE wcp_envs SET active_release_id = $1, updated_ms = $2 WHERE env_id = $3',
-    [releaseId, String(now), envId],
-    {timeoutMs: config.databaseTimeoutMs},
-  );
-  return {env_id: envId, release_id: releaseId, active_release_id: releaseId, status: 'completed', updated_at: now};
+export async function rollbackRelease(db, userId, body, config, preview=false) {
+  const {env_id:envId,release_id:releaseId,expected_release_id:expected}=body;
+  const env=await requireOwnedEnv(db,userId,envId,config);
+  if(env.status!=='active') throw new VxCloudError('ENV_NOT_FOUND',404);
+  assertIdentifier(releaseId,'release_id');
+  const previous=env.active_release_id;
+  const options={timeoutMs:config.databaseTimeoutMs};
+  const res=await db.query(
+    "SELECT artifact_sha256,manifest_json FROM wcp_releases WHERE release_id=$1 AND env_id=$2 AND status='ready'",
+    [releaseId,envId],options);
+  if(!res.rows.length) throw new VxCloudError('RELEASE_NOT_FOUND',404);
+  if(expected!==undefined && previous!==expected) throw new VxCloudError('RELEASE_CHANGED',409);
+  const target=res.rows[0], manifest=parseJsonColumn(target.manifest_json);
+  const root=path.join(config.releasesRoot,envId,releaseId);
+  if(!fs.existsSync(root)) throw new VxCloudError('RELEASE_ARTIFACT_MISSING',410);
+  // Inspect the actual tree, including unexpected files. Do not follow symlinks.
+  const invalid=()=>{throw new VxCloudError('RELEASE_ARTIFACT_INVALID',409)};
+  const files=manifest.files || {}, paths=Object.keys(files).sort((a,b)=>a.localeCompare(b));
+  if(!paths.length || paths.length>config.maxBundleFiles ||
+     sha256Hex(paths.map(key=>key+':'+files[key].sha256).join('\n'))!==target.artifact_sha256) invalid();
+  let count=0,bytes=0;
+  const fileInfo=file=>fs.lstatSync ? fs.lstatSync(file) : fs.lstat(file);
+  async function verify(dir,prefix=''){
+    const stat=await fileInfo(dir);
+    if(stat.isSymbolicLink()||!stat.isDirectory()) invalid();
+    for(const part of fs.readdirSync(dir)){
+      const key=prefix+part, full=path.join(dir,part);
+      const info=await fileInfo(full);
+      if(info.isSymbolicLink()||key.length>512) invalid();
+      if(info.isDirectory()){await verify(full,key+'/');continue}
+      if(!info.isFile()||!Object.hasOwn(files,key)||normalizeBundlePath(key)!==key) invalid();
+      const data=fs.readFileSync(full);
+      bytes+=data.length;
+      if(bytes>config.maxBundleBytes||sha256Hex(data)!==files[key].sha256) invalid();
+      count++;
+    }
+  }
+  await verify(root);
+  if(count!==paths.length) invalid();
+  const plan={env_id:envId,release_id:releaseId,previous_release_id:previous,
+    artifact_sha256:target.artifact_sha256,files:count,bytes,functions:manifest.functions};
+  if(preview) return plan;
+  const now=Date.now();
+  const result=await db.query(`UPDATE wcp_envs SET active_release_id=$1,updated_ms=$2
+    WHERE env_id=$3 AND project_id=$4 AND active_release_id=$5 AND status='active' RETURNING active_release_id`,
+    [releaseId,String(now),envId,env.project_id,previous],options);
+  if(result.rows[0]?.active_release_id!==releaseId) throw new VxCloudError('RELEASE_CHANGED',409);
+  return {...plan,active_release_id:releaseId,status:'completed',updated_at:now};
 }
 
 export async function recordFunctionLog(db, entry, config) {
   const logId = 'log_' + randomHex(10);
-  await db.execute(
-    `INSERT INTO wcp_function_logs (log_id, env_id, function_name, request_id, open_id, status, duration_ms, error_code, message, created_ms)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+  const write = () => db.execute(
+    `INSERT INTO wcp_function_logs (log_id, env_id, function_name, request_id, open_id, status, duration_ms, error_code, message, created_ms, trace_json)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
     [
       logId,
       String(entry.envId || ''),
@@ -514,17 +560,26 @@ export async function recordFunctionLog(db, entry, config) {
       String(Math.max(0, Math.round(entry.durationMs || 0))),
       String(entry.errorCode || '').slice(0, 64),
       String(entry.message || '').slice(0, 2000),
-      String(Date.now()),
+      String(Date.now()), JSON.stringify(entry.trace || null),
     ],
     {timeoutMs: config.databaseTimeoutMs},
-  ).catch(() => {});
+  );
+  try { await insertWithRetry(write); }
+  catch (error) {
+    console.warn('Function log write failed', entry.requestId, serializationAbort(error) ? '40001' : 'DB_ERROR');
+  }
 }
 
-export async function queryFunctionLogs(db, userId, {env_id: envId, function_name: fnName = '', limit = 50, since_ms: sinceMs = 0}, config) {
+export async function queryFunctionLogs(db, userId, {env_id: envId, function_name: fnName = '', request_id: request = '', limit = 50, since_ms: sinceMs = 0}, config) {
   await requireOwnedEnv(db, userId, envId, config);
   const lim = Math.max(1, Math.min(Number(limit || 50), 200));
   const params = [envId];
   const where = ['env_id = $1'];
+  if (request !== '') {
+    if (typeof request !== 'string' || request.length>128) throw new VxCloudError('INVALID_REQUEST_ID',400);
+    params.push(request);
+    where.push('request_id = $2');
+  }
   if (fnName) {
     params.push(String(fnName));
     where.push(`function_name = $${params.length}`);
@@ -535,7 +590,7 @@ export async function queryFunctionLogs(db, userId, {env_id: envId, function_nam
   }
   params.push(String(lim));
   const res = await db.query(
-    `SELECT log_id, env_id, function_name, request_id, open_id, status, duration_ms, error_code, message, created_ms
+    `SELECT log_id, env_id, function_name, request_id, open_id, status, duration_ms, error_code, message, created_ms, trace_json
      FROM wcp_function_logs
      WHERE ${where.join(' AND ')}
      ORDER BY created_ms DESC
@@ -548,6 +603,7 @@ export async function queryFunctionLogs(db, userId, {env_id: envId, function_nam
     env_id: r.env_id,
     function_name: r.function_name,
     request_id: r.request_id,
+    trace: r.trace_json ? JSON.parse(r.trace_json) : null,
     open_id: r.open_id,
     status: Number(r.status || 0),
     duration_ms: Number(r.duration_ms || 0),
@@ -555,4 +611,100 @@ export async function queryFunctionLogs(db, userId, {env_id: envId, function_nam
     message: r.message || '',
     created_at: Number(r.created_ms || 0),
   }));
+}
+
+// Workbench and the browser share immutable release bundles. Only entry files
+// are editable in the browser. Paths always come from the server manifest.
+export async function consoleFunction(db, userId, action, body, config) {
+  const {env_id: envId, name, source, event} = body;
+  const env = await requireOwnedEnv(db, userId, envId, config);
+  const releaseId = env.active_release_id || '';
+  if (action !== 'list') {
+    if (typeof name !== 'string' || !FUNC_NAME_RE.test(name)) throw new VxCloudError('INVALID_FUNCTION_NAME');
+    if (body.release_id !== releaseId) throw new VxCloudError('RELEASE_CHANGED', 409);
+  }
+  if (action === 'invoke') {
+    if (!event || typeof event !== 'object' || Array.isArray(event)) throw new VxCloudError('INVALID_EVENT');
+    return;
+  }
+
+  let files = {};
+  if (releaseId) {
+    const res = await db.query('SELECT manifest_json FROM wcp_releases WHERE release_id = $1 AND env_id = $2',
+      [releaseId, envId], {timeoutMs: config.databaseTimeoutMs});
+    files = parseJsonColumn(res.rows[0]?.manifest_json, {}).files;
+    if (!files || !Object.keys(files).length) throw new VxCloudError('RELEASE_MANIFEST_MISSING', 503);
+  }
+  const paths = Object.keys(files);
+  const {functions, functionsRoot} = detectFunctionsFromPaths(paths);
+  if (action === 'list') return {release_id: releaseId, functions};
+  const prefix = (!releaseId || functionsRoot === 'cloudfunctions' ? 'cloudfunctions/' : '') + name + '/';
+  function filePath(relative) {
+    if (typeof relative !== 'string' || !/^(?:[\w.-]+\/)*[\w.-]+\.(?:js|cjs|json)$/.test(relative)
+        || relative.split('/').some(part => part.startsWith('.'))) {
+      throw new VxCloudError('INVALID_SOURCE_PATH');
+    }
+    return normalizeBundlePath(prefix + relative);
+  }
+  const members = paths.filter(p => p.startsWith(prefix)).map(p => p.slice(prefix.length)).sort();
+  function read(relative) {
+    const file = path.join(config.releasesRoot, envId, releaseId, normalizeBundlePath(relative));
+    if (!fs.existsSync(file)) throw new VxCloudError('RELEASE_ARTIFACT_MISSING', 503);
+    const bytes = fs.readFileSync(file);
+    if (sha256Hex(bytes) !== files[relative].sha256) throw new VxCloudError('RELEASE_ARTIFACT_CHANGED', 409);
+    return bytes;
+  }
+  if (action === 'read') {
+    const relative = body.path ?? 'index.js';
+    const key = filePath(relative);
+    if (!functions.includes(name) || !members.includes(relative)) throw new VxCloudError('FILE_NOT_FOUND', 404);
+    const data = read(key);
+    const text = data.toString('utf8');
+    if (sha256Hex(Buffer.from(text)) !== files[key].sha256) throw new VxCloudError('INVALID_UTF8');
+    return {source:text, path:relative, files:members, release_id:releaseId};
+  }
+  // Keep the single-entry API compatible. Null deletes a non-entry file.
+  const changes = body.changes === undefined ? [{path:'index.js', source}] : body.changes;
+  if (action !== 'publish' || !Array.isArray(changes) || !changes.length || changes.length > config.maxBundleFiles) {
+    throw new VxCloudError('INVALID_CHANGES');
+  }
+  const edits = new Map();
+  for (const change of changes) {
+    const key = filePath(change?.path);
+    if (edits.has(key)) throw new VxCloudError('DUPLICATE_BUNDLE_PATH');
+    const text = change.source;
+    if (text === null) {
+      if (change.path === 'index.js' || !members.includes(change.path)) throw new VxCloudError('INVALID_DELETE');
+    } else {
+      if (typeof text !== 'string' || (change.path === 'index.js' && !text.trim())) throw new VxCloudError('INVALID_SOURCE');
+      try {
+        if (key.endsWith('.json')) JSON.parse(text);
+        else new Function('require', 'module', 'exports', '__filename', '__dirname', 'process', text.replace(/^#![^\n]*\n/, ''));
+      } catch (error) {
+        throw new VxCloudError('INVALID_SOURCE', 400, change.path + ' · ' + error.message);
+      }
+    }
+    edits.set(key, text);
+  }
+  const next = new Set(paths);
+  for (const [key, text] of edits) {
+    if (text === null) next.delete(key);
+    else next.add(key);
+  }
+  if (!next.has(prefix + 'index.js')) throw new VxCloudError('ENTRY_REQUIRED');
+  for (const key of next) {
+    const parts = key.split('/');
+    parts.pop();
+    while (parts.length) {
+      if (next.has(parts.join('/'))) throw new VxCloudError('FILE_DIRECTORY_CONFLICT');
+      parts.pop();
+    }
+  }
+  const bundle = Array.from(next, key => ({
+    path:key, data_base64:(edits.has(key) ? Buffer.from(edits.get(key)) : read(key)).toString('base64'),
+  }));
+  const preview = await prepareDeployment(db, userId, {env_id: envId, files: bundle}, config);
+  return commitDeployment(db, userId, {
+    env_id: envId, deployment_id: preview.deployment_id, note: 'Console · ' + name,
+  }, config, releaseId);
 }

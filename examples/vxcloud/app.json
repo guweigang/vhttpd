@@ -3,10 +3,11 @@
   "id": "6c9a5f1e-8d42-4a73-9e21-3f8b1c4e9021",
   "name": "vxcloud",
   "display_name": "WeChat Cloud · 微信云",
-  "version": "0.4.1",
-  "description": "基于 vhttpd 通用多会话鉴权 Relay 与 PostgreSQL 的多租户微信小程序云托管插件，支持邀测注册、Workbench 零停机部署与真机 Takeover 联调。",
+  "version": "0.8.0-rc.2",
+  "description": "基于 vhttpd 通用多会话鉴权 Relay 与 PollyDB 的多租户微信小程序云托管插件，支持云数据库和云存储管理、邀测注册、Workbench 零停机部署、微信开发者工具真机接入与 Takeover 联调。",
   "author": "vhttpd",
   "license": "MIT",
-  "keywords": ["wechat", "cloud-functions", "multi-tenant", "relay", "pgsql"],
+  "keywords": ["wechat", "cloud-functions", "multi-tenant", "relay", "pollydb", "pgsql"],
+  "variables": {"vjsx_job_entry": {"default": "app.mts"}},
   "entry": "component.toml"
 }

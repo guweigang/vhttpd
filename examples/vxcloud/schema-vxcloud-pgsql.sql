@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS wcp_function_logs (
   status INT NOT NULL,
   duration_ms INT NOT NULL,
   error_code VARCHAR(64) NOT NULL DEFAULT '',
+  trace_json TEXT,
   message TEXT NOT NULL DEFAULT '',
   created_ms BIGINT NOT NULL
 );
@@ -159,4 +160,98 @@ CREATE TABLE IF NOT EXISTS wcf_files (
   size_bytes BIGINT NOT NULL,
   sha256 VARCHAR(64) NOT NULL,
   PRIMARY KEY (app_id, env_id, file_id)
+);
+
+-- Additive 0.5 operations schema. Apply before switching the application.
+CREATE TABLE IF NOT EXISTS wcp_backup_policies (
+  env_id VARCHAR(64) PRIMARY KEY REFERENCES wcp_envs(env_id) ON DELETE CASCADE,
+  interval_hours INT NOT NULL,
+  keep_count INT NOT NULL,
+  keep_days INT NOT NULL,
+  next_ms BIGINT NOT NULL,
+  lease_id VARCHAR(64) NOT NULL DEFAULT '',
+  lease_until BIGINT NOT NULL DEFAULT 0,
+  last_success_ms BIGINT NOT NULL DEFAULT 0,
+  last_error VARCHAR(64) NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS wcp_backup_due_idx ON wcp_backup_policies (next_ms);
+
+CREATE TABLE IF NOT EXISTS wcp_operation_audit (
+  event_id VARCHAR(64) PRIMARY KEY,
+  env_id VARCHAR(64) NOT NULL,
+  project_id VARCHAR(64) NOT NULL,
+  actor_id VARCHAR(64) NOT NULL,
+  channel VARCHAR(16) NOT NULL,
+  action VARCHAR(64) NOT NULL,
+  target VARCHAR(256) NOT NULL,
+  request_id VARCHAR(128) NOT NULL,
+  outcome VARCHAR(16) NOT NULL,
+  error_code VARCHAR(64) NOT NULL DEFAULT '',
+  created_ms BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS wcp_operation_audit_idx ON wcp_operation_audit (env_id, created_ms DESC);
+
+CREATE TABLE IF NOT EXISTS wcp_collection_access (
+  project_id VARCHAR(128) NOT NULL,
+  env_id VARCHAR(128) NOT NULL,
+  collection_name VARCHAR(128) NOT NULL,
+  access_mode VARCHAR(16) NOT NULL CHECK (access_mode IN ('write','read','deny')),
+  revision VARCHAR(64) NOT NULL,
+  PRIMARY KEY (project_id,env_id,collection_name)
+);
+CREATE INDEX IF NOT EXISTS wcp_logs_function_time_idx ON wcp_function_logs (env_id,function_name,created_ms DESC);
+-- Additive 0.8 task queue. Apply before enabling the scheduler.
+CREATE TABLE IF NOT EXISTS wcp_tasks (
+  project_id VARCHAR(128) NOT NULL,
+  env_id VARCHAR(128) NOT NULL,
+  task_id VARCHAR(64) NOT NULL,
+  function_name VARCHAR(64) NOT NULL,
+  release_id VARCHAR(64) NOT NULL,
+  payload_enc TEXT NOT NULL,
+  spec_hash VARCHAR(64) NOT NULL,
+  task_state VARCHAR(16) NOT NULL,
+  cron_expr VARCHAR(128) NOT NULL DEFAULT '',
+  utc_offset INT NOT NULL DEFAULT 0,
+  max_retries INT NOT NULL DEFAULT 0,
+  retry_count INT NOT NULL DEFAULT 0,
+  scheduled_ms BIGINT NOT NULL DEFAULT 0,
+  started_ms BIGINT NOT NULL DEFAULT 0,
+  wait_ms BIGINT NOT NULL DEFAULT 0,
+  duration_ms BIGINT NOT NULL DEFAULT 0,
+  interval_sec INT NOT NULL,
+  due_ms BIGINT NOT NULL,
+  created_ms BIGINT NOT NULL,
+  updated_ms BIGINT NOT NULL,
+  revision VARCHAR(64) NOT NULL,
+  lease_until BIGINT NOT NULL DEFAULT 0,
+  attempts INT NOT NULL DEFAULT 0,
+  last_request VARCHAR(64) NOT NULL DEFAULT '',
+  last_error VARCHAR(64) NOT NULL DEFAULT '',
+  PRIMARY KEY (project_id,env_id,task_id)
+);
+CREATE INDEX IF NOT EXISTS wcp_tasks_due ON wcp_tasks (task_state,due_ms,task_id);
+CREATE INDEX IF NOT EXISTS wcp_tasks_lease ON wcp_tasks (task_state,lease_until);
+CREATE INDEX IF NOT EXISTS wcp_tasks_page ON wcp_tasks (project_id,env_id,created_ms DESC,task_id);
+
+CREATE TABLE IF NOT EXISTS wcp_task_turns (
+  owner_id VARCHAR(128) PRIMARY KEY,
+  served_ms BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wcp_function_budget (
+  project_id VARCHAR(64) NOT NULL,
+  env_id VARCHAR(64) NOT NULL,
+  minute_ms BIGINT NOT NULL,
+  calls BIGINT NOT NULL,
+  event_bytes BIGINT NOT NULL,
+  revision VARCHAR(64) NOT NULL,
+  PRIMARY KEY (project_id,env_id)
+);
+CREATE INDEX IF NOT EXISTS wcp_logs_request_idx ON wcp_function_logs (env_id,request_id);
+-- Serialize capacity-changing transactions within a single environment.
+CREATE TABLE IF NOT EXISTS wcp_capacity_guard (
+  project_id VARCHAR(64) NOT NULL,
+  env_id VARCHAR(64) NOT NULL,
+  kind VARCHAR(16) NOT NULL,
+  revision VARCHAR(64) NOT NULL,
+  PRIMARY KEY(project_id,env_id,kind)
 );

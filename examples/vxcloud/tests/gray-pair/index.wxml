@@ -1,0 +1,8 @@
+<view class="pair">
+  <view class="label">BODYTEST · 微信云开发环境</view>
+  <view class="title">连接测试设备</view>
+  <view>请连接电脑所在的 Wi-Fi，输入本次预览的配对码。</view>
+  <input type="number" maxlength="8" placeholder="8 位配对码" value="{{code}}" disabled="{{busy}}" bindinput="input" confirm-type="done" bindconfirm="submit" />
+  <button type="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="submit">{{busy ? '正在连接' : '验证并进入'}}</button>
+  <view class="error">{{error}}</view>
+</view>

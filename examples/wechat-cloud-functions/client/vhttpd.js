@@ -2,9 +2,9 @@
 // wx.request connects directly to your remote vhttpd + vjsx HTTPS service.
 // No wx.cloud SDK or Tencent cloud function forwarding is involved.
 // callFunction supports {name, data, success, fail, complete}, not the full SDK.
-exports.createClient = function({baseURL, wxApi = globalThis.wx, maxUploadBytes = 10485760}) {
+exports.createClient = function({baseURL, wxApi = globalThis.wx, autoLogin = false, maxUploadBytes = 10485760}) {
   const base = String(baseURL).replace(/\/$/, "");
-  if (!/^https:\/\//.test(base) && !/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) {
+  if (!/^https:\/\//.test(base) && !/^http:\/\/127\.0\.0\.1:\d+(?:\/v1\/env_[A-Za-z0-9_-]+)?$/.test(base)) {
     throw Error("Use HTTPS; localhost HTTP is only for developer-tool testing");
   }
   if (!Number.isSafeInteger(maxUploadBytes) || maxUploadBytes < 1 || maxUploadBytes > 67108864) throw Error('Invalid upload limit');
@@ -15,16 +15,22 @@ exports.createClient = function({baseURL, wxApi = globalThis.wx, maxUploadBytes 
     header: {"content-type": "application/json", ...(token ? {authorization: "Bearer " + token} : {})},
     success(response) {
       if (response.statusCode === 200) return resolve(response.data);
-      if (response.statusCode === 401) wxApi.removeStorageSync(key);
+      if (response.statusCode === 401 && token && wxApi.getStorageSync(key)?.token === token) wxApi.removeStorageSync(key);
       const error = Error(response.data?.error?.code || "REQUEST_FAILED");
       error.status = response.statusCode;
+      if (response.data?.requestId) error.requestId = response.data.requestId;
       reject(error);
     },
     fail: reject,
   }));
-  const authenticated = (path, data) => {
+  const cachedSession = () => {
     const session = wxApi.getStorageSync(key);
-    if (!session || session.expiresAt <= Date.now()) throw Error('LOGIN_REQUIRED');
+    if (session?.token && session.expiresAt > Date.now()) return session;
+    if (autoLogin) return null;
+    throw Error('LOGIN_REQUIRED');
+  };
+  const authenticated = async (path, data) => {
+    const session = cachedSession() || await client.login();
     return send(path, data, session.token);
   };
   const storageCall = (method, options, work) => {
@@ -43,18 +49,17 @@ exports.createClient = function({baseURL, wxApi = globalThis.wx, maxUploadBytes 
     if ([options?.success, options?.fail, options?.complete].some(value => typeof value === 'function')) promise.catch(() => {});
     return promise;
   };
-  return {
+  const client = {
     uploadFile(options = {}) {
       return storageCall('uploadFile', options, async () => {
         if (!options.filePath || !options.cloudPath) throw Error('INVALID_PARAM');
-        const session = wxApi.getStorageSync(key);
-        if (!session || session.expiresAt <= Date.now()) throw Error('LOGIN_REQUIRED');
+        const session = cachedSession() || await client.login();
         const manager = wxApi.getFileSystemManager();
         const stat = await new Promise((resolve, reject) => manager.stat({path: options.filePath, success: resolve, fail: reject}));
         if (!Number.isSafeInteger(stat.stats?.size) || stat.stats.size > maxUploadBytes) throw Error('FILE_TOO_LARGE');
         const file = await new Promise((resolve, reject) => manager.readFile({filePath: options.filePath, encoding: 'base64', success: resolve, fail: reject}));
         if (typeof file.data !== 'string' || file.data.length > Math.ceil(maxUploadBytes / 3) * 4) throw Error('FILE_TOO_LARGE');
-        return authenticated('/storage/upload', {cloudPath: options.cloudPath, base64: file.data});
+        return send('/storage/upload', {cloudPath: options.cloudPath, base64: file.data}, session.token);
       });
     },
     getTempFileURL(options = {}) {
@@ -99,9 +104,8 @@ exports.createClient = function({baseURL, wxApi = globalThis.wx, maxUploadBytes 
       };
       const operation = (async () => {
         const {name, data = {}} = options;
-        if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name)) throw Error("INVALID_FUNCTION_NAME");
-        const session = wxApi.getStorageSync(key);
-        if (!session || session.expiresAt <= Date.now()) throw Error("LOGIN_REQUIRED");
+        if (typeof name !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name)) throw Error("INVALID_FUNCTION_NAME");
+        const session = cachedSession() || await client.login();
         // Never automatically retry a business call: it might already have written.
         return send("/functions/" + name, data, session.token);
       })();
@@ -126,4 +130,5 @@ exports.createClient = function({baseURL, wxApi = globalThis.wx, maxUploadBytes 
     },
     clearSession() { wxApi.removeStorageSync(key); }, // local only; does not revoke the server token
   };
+  return client;
 };

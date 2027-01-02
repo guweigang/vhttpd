@@ -1,8 +1,11 @@
+import {capacityStatus} from './capacity.mjs';
+import {insertWithRetry, serializationAbort, retryDatabase} from './serialization.mjs';
+import {openApiSurface} from './openapi.mjs';
 import {randomUUID} from 'node:crypto';
 import {loadFunctions} from './loader.mjs';
 import {createDatabase} from './database.mjs';
 import {createStorageService} from './storage.mjs';
-import {CloudError, invalid, unsupported, name, record, encode} from './errors.mjs';
+import {CloudError, invalid, unsupported, name, record, encode, encodeResult} from './errors.mjs';
 
 export class ApplicationError extends Error {
   constructor(code, status = 500) {
@@ -15,6 +18,8 @@ export class ApplicationError extends Error {
 
 const DYNAMIC_CURRENT_ENV = Symbol('DYNAMIC_CURRENT_ENV');
 const publicCodes = new Set(['INVALID_PARAM', 'NOT_SUPPORTED', 'DOCUMENT_NOT_FOUND', 'FUNCTION_NOT_FOUND',
+  'TRANSACTION_COMMIT_UNKNOWN', 'TRANSACTION_FAILED', 'TRANSACTION_EXPIRED', 'TRANSACTION_CLOSED',
+  'FILE_CHANGED', 'PART_MISSING', 'PART_CORRUPTED', 'FILE_CORRUPTED', 'TRANSFER_LIMIT',
   'INVOCATION_CLOSED', 'CALL_DEPTH_EXCEEDED', 'ENV_NOT_FOUND', 'FILE_NOT_FOUND', 'FILE_TOO_LARGE', 'FILE_CONTENT_INVALID']);
 
 function selectEnv(options, env) {
@@ -37,7 +42,7 @@ export function createCloud(scope, call) {
     database(options = {}) {
       check(); selectEnv(options, scope.env);
       if (options.throwOnNotFound !== undefined && typeof options.throwOnNotFound !== 'boolean') invalid('throwOnNotFound must be boolean');
-      return createDatabase(scope, {throwOnNotFound: options.throwOnNotFound ?? throwOnNotFound});
+      return (scope.database || createDatabase)(scope, {throwOnNotFound: options.throwOnNotFound ?? throwOnNotFound});
     },
     callFunction(options = {}) {
       check();
@@ -47,20 +52,24 @@ export function createCloud(scope, call) {
       name(options.name, 'function name');
       if (options.data !== undefined && !record(options.data)) invalid('callFunction data must be object');
       if (scope.transactions > 0) unsupported('callFunction while a transaction is active');
-      return scope.track(() => call(options.name, JSON.parse(encode(options.data || {}, scope.bodyLimitBytes))));
+      return scope.track(() => call(options.name, JSON.parse(encode(options.data || {}, scope.bodyLimitBytes,true))));
     },
-    ...Object.fromEntries(['uploadFile', 'downloadFile', 'deleteFile', 'getTempFileURL'].map(method => [method, options => {
+    ...Object.fromEntries(['uploadFile', 'downloadFile', 'deleteFile', 'getTempFileURL', 'getProfileAvatarURL'].map(method => [method, options => {
       if (!scope.storage) unsupported(method + '; configure storage first');
       check();
       return scope.track(() => scope.storage[method](scope, options), false);
     }])),
-    openapi: new Proxy({}, {get: (_, key) => { unsupported('openapi.' + String(key)); }}),
+    openapi: openApiSurface((method, input) => {
+      check();
+      if (!scope.openApi || scope.transactions) unsupported('WeChat OpenAPI unavailable in this context');
+      return scope.track(() => scope.openApi(scope, method, input), false);
+    }),
   });
 }
 
 // Each invocation has a separate module graph and SDK closure. No lane-global
 // current user and no process.env mutations, including for nested functions.
-export function createCloudInvoker(factories, env = 'local', {storage} = {}) {
+export function createCloudInvoker(factories, env = 'local', {storage, database, openApi, onError} = {}) {
   name(env, 'environment');
   const registry = Object.freeze({...factories});
   async function invoke(functionName, event, identity, runtime, config, parent) {
@@ -86,7 +95,8 @@ export function createCloudInvoker(factories, env = 'local', {storage} = {}) {
     const signal = new AbortController();
     const wxContext = Object.freeze({APPID: identity.APPID, OPENID: identity.OPENID, UNIONID: identity.UNIONID, ENV: env});
     const scope = {
-      signal: signal.signal, storage, driver: config.driver, appId: config.partitionAppId || identity.APPID, env, identity: wxContext, depth, deadlineAt, check, transactions: 0,
+      collectionAccess:config.collectionAccess, signal: signal.signal, storage, database, openApi: openApi || config.openApi, driver: config.driver, appId: config.partitionAppId || identity.APPID, env, identity: wxContext, depth, deadlineAt, check, transactions: 0,
+      databaseBytes:config.databaseBytes,
       documentLimitBytes: config.documentLimitBytes, bodyLimitBytes: config.bodyLimitBytes,
       track(work, fatal = true) {
         let result;
@@ -95,10 +105,14 @@ export function createCloudInvoker(factories, env = 'local', {storage} = {}) {
         result.then(() => pending.delete(result), error => { pending.delete(result); if (fatal) failure = failure || error; });
         return result;
       },
-      query(sql, params) {
+      query(sql, params, standaloneInsert = false) {
         return scope.track(() => {
-          if (scope.transactions > 0) unsupported('use transaction.collection while a transaction is active');
-          return runtime.db.query(sql, params, {timeoutMs: config.databaseTimeoutMs});
+          const issue = () => {
+            check();
+            if (scope.transactions > 0) unsupported('use transaction.collection while a transaction is active');
+            return runtime.db.query(sql, params, {timeoutMs: config.databaseTimeoutMs});
+          };
+          return standaloneInsert ? insertWithRetry(issue) : issue();
         });
       },
       execute(sql, params) {
@@ -107,7 +121,8 @@ export function createCloudInvoker(factories, env = 'local', {storage} = {}) {
           return runtime.db.execute(sql, params, {timeoutMs: config.databaseTimeoutMs});
         });
       },
-      transaction(callback) {
+      metadataTransaction(callback) { return scope.transaction(callback, true); },
+      transaction(callback, metadataOnly=false) {
         return scope.track(async () => {
           scope.transactions++;
           let entered = false;
@@ -117,7 +132,7 @@ export function createCloudInvoker(factories, env = 'local', {storage} = {}) {
           // transaction take the awaited rollback path on a regular error.
           deadline.catch(abortAdmission);
           try {
-            return await runtime.db.transaction(async tx => {
+            const attempt = () => runtime.db.transaction(async tx => {
               entered = true;
               let txActive = true, tail = Promise.resolve(), txFailure;
               const txCheck = () => { check(); if (!txActive) throw new CloudError('INVOCATION_CLOSED'); };
@@ -156,6 +171,23 @@ export function createCloudInvoker(factories, env = 'local', {storage} = {}) {
                 throw wrapped;
               } finally { txActive = false; }
             }, {signal: admission.signal, timeoutMs: config.functionTimeoutMs + config.databaseTimeoutMs + 5000});
+            if(metadataOnly)return await retryDatabase(async ()=>{
+              check();
+              try { return await attempt(); }
+              catch(error){ throw error.cause || error; }
+            });
+            for (let tries = 0; ; tries++) {
+              check();
+              try { return await attempt(); }
+              catch (error) {
+                // Retry only confirmed serialization aborts of explicitly opted-in
+                // transaction callbacks. Never replay a whole request or a timeout.
+                const cause = error.cause || error;
+                const conflict = serializationAbort(cause);
+                if (!conflict || tries >= 2 || depth !== 0 || !config.retryableTransaction?.(functionName, event?.action)) throw error;
+                await new Promise(resolve => setTimeout(resolve, (tries + 1) * 15));
+              }
+            }
           } catch (error) { throw error.cause || error; }
           finally { scope.transactions--; }
         });
@@ -163,14 +195,25 @@ export function createCloudInvoker(factories, env = 'local', {storage} = {}) {
     };
     const cloud = createCloud(scope, async (child, data) => {
       const requestId = runtime.requestId + ':' + randomUUID();
-      const result = await invoke(child, data, identity, {...runtime, requestId}, config, scope);
-      return {result, requestID: requestId, requestId, errMsg: 'callFunction:ok'};
+      const trace = config.trace;
+      let span;
+      if (trace && trace.children.length < 16) {
+        span = {name:child,id:requestId,parent:runtime.requestId,started_ms:Date.now(),ok:false};
+        trace.children.push(span);
+      } else if (trace) trace.omitted++;
+      try {
+        const result = await invoke(child, data, identity, {...runtime, requestId}, config, scope);
+        if (span) span.ok=true;
+        return {result, requestID: requestId, requestId, errMsg: 'callFunction:ok'};
+      } finally {
+        if (span) span.duration_ms=Date.now()-span.started_ms;
+      }
     });
-    const context = Object.freeze({requestId: runtime.requestId, laneId: runtime.laneId,
+    const context = Object.freeze({isInternalCall: depth > 0, ...(runtime.task?{task:runtime.task}:{}), requestId: runtime.requestId, laneId: runtime.laneId,
       ...wxContext, getWXContext: () => { check(); return wxContext; }, signal: signal.signal});
     try {
       check();
-      const cleanEvent = JSON.parse(encode(event, config.bodyLimitBytes));
+      const cleanEvent = JSON.parse(encode(event, config.bodyLimitBytes,true));
       for (const key of ['context', 'wxContext', 'session_key', 'userId']) delete cleanEvent[key];
       for (const key of ['APPID', 'OPENID', 'UNIONID']) { cleanEvent[key] = identity[key]; cleanEvent[key.toLowerCase()] = identity[key]; }
       const main = registry[functionName](cloud);
@@ -181,7 +224,7 @@ export function createCloudInvoker(factories, env = 'local', {storage} = {}) {
       await Promise.all(Array.from(pending));
       if (failure) throw failure;
       if (Date.now() >= deadlineAt || expired) throw timeoutError;
-      const serialized = encode(result === undefined ? null : result, config.resultLimitBytes);
+      const serialized = encodeResult(result, config.resultLimitBytes);
       return JSON.parse(serialized);
     } finally {
       active = false;
@@ -196,7 +239,13 @@ export function createCloudInvoker(factories, env = 'local', {storage} = {}) {
   return async (functionName, ...args) => {
     try { return await invoke(functionName, ...args); }
     catch (error) {
+      onError?.(error);
+      if (error instanceof CloudError && capacityStatus(error.code)) throw new ApplicationError(error.code,capacityStatus(error.code));
+      if (error instanceof CloudError && error.code==='COLLECTION_FORBIDDEN') throw new ApplicationError(error.code,403);
       if (error instanceof ApplicationError) throw error;
+      if (error instanceof CloudError && error.code.startsWith('WECHAT_')) {
+        throw new ApplicationError(error.code, error.code === 'WECHAT_FORBIDDEN' ? 403 : 502);
+      }
       if (error instanceof CloudError && publicCodes.has(error.errCode)) {
         throw new ApplicationError(error.errCode, ['FUNCTION_NOT_FOUND', 'FILE_NOT_FOUND'].includes(error.errCode) ? 404 : error.errCode === 'FILE_TOO_LARGE' ? 413 : 400);
       }

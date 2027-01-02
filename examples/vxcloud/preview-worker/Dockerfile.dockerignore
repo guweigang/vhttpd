@@ -1,0 +1,7 @@
+**
+!preview-worker/package.json
+!preview-worker/package-lock.json
+!preview-worker/build.mjs
+!preview-worker/source.mjs
+!cli/preview-build.mjs
+!cli/preview-session.mjs

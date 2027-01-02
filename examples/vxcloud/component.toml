@@ -10,15 +10,35 @@ port = 19890
 kind = "vjsx"
 entry = "app.mts"
 module_root = "."
+signature_exclude = [".runtime/**", "preview-worker/**", "cli/**", "sdk/**"]
 runtime_profile = "node"
-thread_count = 2
+thread_count = 4
 execution_timeout_ms = 5000
-promise_timeout_ms = 10000
+promise_timeout_ms = 30000
 memory_limit_mb = 128
 max_requests = 5000
 enable_fs = true
 enable_network = true
 resources = ["resource:db/vxcloud"]
+
+[engines.vxcloud_debug]
+kind = "vjsx"
+entry = "debug-entry.mts"
+module_root = "."
+signature_exclude = [".runtime/**", "preview-worker/**", "cli/**", "sdk/**"]
+runtime_profile = "node"
+thread_count = 1
+execution_timeout_ms = 5000
+promise_timeout_ms = 10000
+memory_limit_mb = 128
+max_requests = 5000
+enable_fs = true
+enable_network = false
+resources = ["resource:db/vxcloud"]
+
+[adapters.vxcloud_debug]
+kind = "http-handler"
+engine = "engine:vxcloud_debug"
 
 [adapters.vxcloud_http]
 kind = "http-handler"
@@ -35,6 +55,14 @@ engine = "engine:vxcloud"
 [adapters.vxcloud_takeover_control]
 kind = "debug-control"
 options.route = "debug/http"
+
+# The HTTP route gives the isolated resource engine a listener owner for Relay dispatch.
+[[pipelines]]
+id = "vxcloud.debug.health"
+group = "vxcloud"
+ingress = "listener:vxcloud"
+match.paths = ["/healthz/debug"]
+egress = "adapter:vxcloud_debug"
 
 [[pipelines]]
 id = "vxcloud.http"
@@ -74,6 +102,18 @@ ingress = "relay:workbench"
 egress = "adapter:vxcloud_relay_rpc"
 
 [[pipelines]]
+id = "workbench/remote/deploy.rollback.preview"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
+id = "workbench/remote/tasks"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
 id = "workbench/remote/deploy.rollback"
 group = "vxcloud"
 ingress = "relay:workbench"
@@ -90,6 +130,12 @@ id = "workbench/remote/vars.upsert"
 group = "vxcloud"
 ingress = "relay:workbench"
 egress = "adapter:vxcloud_relay_rpc"
+
+[[pipelines]]
+id = "workbench/remote/debug.resource"
+group = "vxcloud"
+ingress = "relay:workbench"
+egress = "adapter:vxcloud_debug"
 
 [[pipelines]]
 id = "workbench/remote/logs.query"

@@ -105,11 +105,16 @@ async function consoleSession(db,row,config) {
 
 // Browser credentials stay on the console API path, away from tenant apps and Relay.
 // The tag ties each open tab to the session that rendered it, without exposing the bearer.
+function consoleOrigin(config) {
+  // Only the isolated projects fixture opts into its exact loopback origin.
+  if(config.localFixtureConsole===true && config.publicBaseURL==='http://127.0.0.1:21341')return config.publicBaseURL;
+  return process.env.VMAN_CLOUD ? 'https://cloud.vman.pub' : config.publicBaseURL;
+}
 export function consoleBrowser(ctx, config) {
   const header = name => ctx.headers?.[name] ?? ctx.header(name) ?? '';
   const tag = header('x-vxcloud-session');
   if (!tag) return null;
-  const expected = process.env.VMAN_CLOUD ? 'https://cloud.vman.pub' : config.publicBaseURL;
+  const expected = consoleOrigin(config);
   const origin = header('origin');
   const secure = expected.startsWith('https://');
   const loopback = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/;
@@ -328,7 +333,7 @@ async function rotateBinding(db,user,browser,data,config){
 }
 
 export async function vmanSession(ctx,db,config,data,browser=null){
-  if(ctx.header('origin')!=='https://cloud.vman.pub'||!process.env.VMAN_CLOUD)throw new VxCloudError('FORBIDDEN',403)
+  if(ctx.header('origin')!==(browser?consoleOrigin(config):'https://cloud.vman.pub')||!process.env.VMAN_CLOUD)throw new VxCloudError('FORBIDDEN',403)
   const {mode}=data
   if(!['info','rotate','identify','activate','login'].includes(mode))throw new VxCloudError('INVALID_LOGIN',401)
   const owner=['info','rotate','identify'].includes(mode)?await authenticateConsole(ctx,db,config,browser):null

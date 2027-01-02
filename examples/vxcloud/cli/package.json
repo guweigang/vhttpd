@@ -1,0 +1,27 @@
+{
+  "name": "@vman/vxcloud-cli",
+  "version": "0.8.0-rc.2",
+  "type": "module",
+  "bin": {
+    "vxcloud": "./vxcloud.mjs"
+  },
+  "files": [
+    "*.mjs",
+    "!pack-runtime.mjs",
+    "!preview*.mjs",
+    "!vault.mjs",
+    "!enrollment.mjs",
+    "bundled/*.mjs"
+  ],
+  "scripts": {
+    "prepack": "node pack-runtime.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "acorn": "^8.19.2",
+    "ws": "8.23.0"
+  },
+  "license": "MIT"
+}

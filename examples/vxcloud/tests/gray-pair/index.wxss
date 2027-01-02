@@ -1,0 +1,6 @@
+.pair{padding:120rpx 54rpx;color:#48596b;font-size:30rpx;line-height:1.65;background:white;min-height:85vh}
+.label{color:#087956;font-weight:600;font-size:25rpx}
+.title{font-size:50rpx;color:#152338;font-weight:700;margin:20rpx 0}
+.pair input{margin:48rpx 0 30rpx;padding:22rpx 28rpx;background:#eff4f6;border-radius:18rpx;height:70rpx;font-size:40rpx;letter-spacing:5rpx}
+.pair button{width:100%;border-radius:18rpx}
+.error{color:#b33125;margin-top:24rpx}

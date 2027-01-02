@@ -1,3 +1,9 @@
+import {health} from './monitoring.mjs';
+import {manageTasks} from './tasks.mjs';
+import {cloudControl} from './cloud-preview.mjs';
+import {previewGrant} from './preview.mjs';
+import {debugResource} from './debug-resources.mjs';
+import {auditEnvironment} from './operations.mjs';
 import {verifyAccessToken} from './auth.mjs';
 import {
   commitDeployment,
@@ -73,6 +79,23 @@ export function createRelayHandler(config, tenantRuntime) {
     const principal = requireRelayPrincipal(ctx);
     const db = ctx.runtime.db;
 
+    if(ctx.path==='/workbench/remote/tasks'){
+      if(!principal.scopes.has('tasks'))throw new VxCloudError('INSUFFICIENT_SCOPE',403);
+      return ctx.json(await manageTasks(ctx,config,principal.userId,'relay',parseJsonBody(ctx,32768)),200);
+    }
+    if (config.legacyPreview && ctx.path === '/workbench/remote/preview.source') {
+      requireScope(principal,'deploy');
+      return await cloudControl(ctx,config,principal.userId,parseJsonBody(ctx,560000),'relay');
+    }
+    if (config.legacyPreview && ctx.path === '/workbench/remote/preview.verify') {
+      for(const scope of ['envs','logs','takeover'])requireScope(principal,scope);
+      return ctx.json(await previewGrant(db,config,principal.userId,parseJsonBody(ctx,2048),true),200);
+    }
+    if (ctx.path === '/workbench/remote/debug.resource') {
+      requireScope(principal,'takeover');
+      return debugResource(ctx,config,tenantRuntime,principal.userId,parseJsonBody(ctx,1048576));
+    }
+
     if (ctx.path === '/workbench/remote/capabilities') {
       const userRes = await db.query(
         'SELECT user_id, email, display_name FROM wcp_users WHERE user_id = $1',
@@ -90,7 +113,7 @@ export function createRelayHandler(config, tenantRuntime) {
           email: u.email,
           name: u.display_name,
         },
-        capabilities: ['envs', 'deploy', 'rollback', 'vars', 'logs', 'takeover'],
+        capabilities: [...(principal.scopes.has('tasks')?['tasks']:[]),'envs', 'deploy', 'rollback', 'rollback.preview', 'vars', 'logs', 'takeover', 'debug.resource', 'debug.transaction', 'debug.transfer', ...(config.legacyPreview?['preview.verify']:[]),...(config.previewToken?['preview.source']:[])],
         limits: {
           max_bundle_bytes: config.maxBundleBytes,
           max_bundle_files: config.maxBundleFiles,
@@ -114,7 +137,8 @@ export function createRelayHandler(config, tenantRuntime) {
     if (ctx.path === '/workbench/remote/deploy.commit') {
       requireScope(principal, 'deploy');
       const body = parseJsonBody(ctx, 65536);
-      const status = await commitDeployment(db, principal.userId, body, config);
+      const status = await auditEnvironment(ctx,config,principal.userId,'relay','deploy',body,
+        () => commitDeployment(db, principal.userId, body, config));
       tenantRuntime.invalidateEnv(status.env_id);
       return ctx.json(status, 200);
     }
@@ -126,10 +150,15 @@ export function createRelayHandler(config, tenantRuntime) {
       return ctx.json({releases}, 200);
     }
 
+    if (ctx.path === '/workbench/remote/deploy.rollback.preview') {
+      requireScope(principal,'rollback');
+      return ctx.json(await rollbackRelease(db,principal.userId,parseJsonBody(ctx,16384),config,true),200);
+    }
     if (ctx.path === '/workbench/remote/deploy.rollback') {
       requireScope(principal, 'rollback');
       const body = parseJsonBody(ctx, 16384);
-      const status = await rollbackRelease(db, principal.userId, body, config);
+      const status = await auditEnvironment(ctx,config,principal.userId,'relay','rollback',body,
+        () => rollbackRelease(db, principal.userId, body, config));
       tenantRuntime.invalidateEnv(status.env_id);
       return ctx.json(status, 200);
     }
@@ -144,7 +173,8 @@ export function createRelayHandler(config, tenantRuntime) {
     if (ctx.path === '/workbench/remote/vars.upsert') {
       requireScope(principal, 'vars');
       const body = parseJsonBody(ctx, 262144);
-      const result = await upsertEnvVars(db, principal.userId, body.env_id, body, config);
+      const result = await auditEnvironment(ctx,config,principal.userId,'relay','variables',body,
+        () => upsertEnvVars(db, principal.userId, body.env_id, body, config));
       tenantRuntime.invalidateEnv(body.env_id);
       return ctx.json(result, 200);
     }
@@ -152,6 +182,10 @@ export function createRelayHandler(config, tenantRuntime) {
     if (ctx.path === '/workbench/remote/logs.query') {
       requireScope(principal, 'logs');
       const body = parseJsonBody(ctx, 16384);
+      if(body.health===true) {
+        const env=await requireOwnedEnv(db,principal.userId,body.env_id,config);
+        return ctx.json({health:await health(db,env,config)},200);
+      }
       const logs = await queryFunctionLogs(db, principal.userId, body, config);
       return ctx.json({logs}, 200);
     }

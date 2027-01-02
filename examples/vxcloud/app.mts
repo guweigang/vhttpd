@@ -1,3 +1,8 @@
+import {manageTasks,runTaskTick} from './lib/tasks.mjs';
+import {cloudControl,cloudPhone} from './lib/cloud-preview.mjs';
+import {previewGrant} from './lib/preview.mjs';
+import {auditEnvironment,runBackupTick} from './lib/operations.mjs';
+import {manageResource} from './lib/resources.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -10,6 +15,7 @@ import {
   revokeAccessToken,
 } from './lib/auth.mjs';
 import {
+  consoleFunction,
   createEnv,
   createProject,
   listEnvVars,
@@ -62,7 +68,7 @@ export function createVxCloudApp(config, options = {}) {
     const requestId = ctx.runtime?.requestId || 'req';
     try {
       if (ctx.method === 'GET' && ctx.path === '/healthz') {
-        return ctx.json({ok: true, service: 'vxcloud', version: '0.1.0'}, 200);
+        return ctx.json({ok: true, service: 'vxcloud', version: '0.8.0-rc.2'}, 200);
       }
 
       // 1. Relay dynamic auth + Workbench Remote Relay Protocol v1
@@ -72,6 +78,8 @@ export function createVxCloudApp(config, options = {}) {
       }
 
       // 2. Multi-tenant Mini Program Data Plane: /v1/<env_id>/*
+      const phone=/^\/preview\/([a-f0-9]{64})(\/.*)$/.exec(ctx.path);
+      if(config.legacyPreview&&phone)return await cloudPhone(ctx,config,tenantRuntime,phone[1],phone[2]);
       const dpMatch = DATA_PLANE_RE.exec(ctx.path);
       if (dpMatch) {
         return await tenantRuntime.handleRequest(ctx, dpMatch[1], dpMatch[2]);
@@ -82,6 +90,10 @@ export function createVxCloudApp(config, options = {}) {
         ctx.setHeader?.('cache-control','no-store');
         ctx.header('content-type', 'text/html; charset=utf-8');
         return ctx.text(loadConsoleHtml(ctx.runtime?.moduleRoot), 200);
+      }
+      if (ctx.method === 'GET' && ['/alerts.mjs','/tasks.js','/studio-document.js', '/functions.js', '/resources.js', '/studio-grid.js'].includes(ctx.path)) {
+        const asset = loadConsoleAsset(ctx.runtime?.moduleRoot, ctx.path.slice(1), 'text/javascript; charset=utf-8');
+        if (asset) return asset;
       }
       if (ctx.method === 'GET' && ctx.path === '/logo.png') {
         const asset = loadConsoleAsset(ctx.runtime?.moduleRoot, 'logo.png', 'image/png');
@@ -136,6 +148,43 @@ export function createVxCloudApp(config, options = {}) {
         if(ctx.method==='POST'&&['/api/console/tokens','/api/console/tokens/revoke','/api/console/envs','/api/console/envs/credentials'].includes(ctx.path)){
           await verifyConsoleWrite(ctx,db,user)
         }
+        if(config.legacyPreview && ctx.method==='POST' && ctx.path==='/api/console/preview/cloud'){
+          const body=parseJsonBody(ctx,2048);
+          if(['generate','discard'].includes(body.action))await verifyConsoleWrite(ctx,db,user);
+          return await cloudControl(ctx,config,user.userId,body);
+        }
+        if(config.legacyPreview && ctx.method==='POST' && ctx.path==='/api/console/preview/grant'){
+          return ctx.json(await previewGrant(db,config,user.userId,parseJsonBody(ctx,2048)),200);
+        }
+        if(ctx.method==='POST' && ctx.path==='/api/console/tasks'){
+          const body=parseJsonBody(ctx,32768);
+          if(body.action!=='list') await verifyConsoleWrite(ctx,db,user);
+          return ctx.json(await manageTasks(ctx,config,user.userId,'console',body),200);
+        }
+        const resource = /^\/api\/console\/resources\/(access|access-set|collections|documents|read|create|update|remove|files|upload|download|delete|import|export|fileImport|fileExport|backup|backups|preview|restore|discard|usage|health|audit|policy|policy-set)$/.exec(ctx.path);
+        if (ctx.method === 'POST' && resource) {
+          const action = resource[1];
+          if (['create','update','remove','upload','delete','import','fileImport','backup','restore','discard','access-set','policy-set'].includes(action)) await verifyConsoleWrite(ctx,db,user);
+          const limit = ['import','fileImport'].includes(action) ? 4 * 1024 * 1024
+            : action === 'upload' ? Math.ceil(config.storageMaxFileBytes / 3) * 4 + 8192
+            : ['create','update'].includes(action) ? config.documentLimitBytes + 8192 : 16384;
+          const result = await manageResource(db, user.userId, action, parseJsonBody(ctx,limit), config, tenantRuntime, requestId);
+          return ctx.json(result, 200);
+        }
+        const fnRoute = /^\/api\/console\/functions\/(list|read|publish|invoke)$/.exec(ctx.path);
+        if (ctx.method === 'POST' && fnRoute) {
+          const action = fnRoute[1];
+          if (action === 'publish' || action === 'invoke') await verifyConsoleWrite(ctx, db, user);
+          const body = parseJsonBody(ctx, config.bodyLimitBytes);
+          const execute = () => consoleFunction(db, user.userId, action, body, config);
+          const result = action === 'publish'
+            ? await auditEnvironment(ctx,config,user.userId,'console',action,body,execute)
+            : await execute();
+          if (action === 'invoke') return await auditEnvironment(ctx,config,user.userId,'console',action,body,
+            () => tenantRuntime.testFunction(ctx,body));
+          if (action === 'publish') tenantRuntime.invalidateEnv(body.env_id);
+          return ctx.json(result, 200);
+        }
         if (ctx.method === 'GET' && ctx.path === '/api/console/me') {
           return ctx.json({user, relayURL: config.relayURL, publicBaseURL: config.publicBaseURL}, 200);
         }
@@ -155,7 +204,8 @@ export function createVxCloudApp(config, options = {}) {
         }
         if (ctx.method === 'POST' && ctx.path === '/api/console/envs/credentials') {
           const body = parseJsonBody(ctx, 16384);
-          const updated = await updateEnvWechatCredentials(db, user.userId, body.envId || body.env_id, body, config);
+          const updated = await auditEnvironment(ctx,config,user.userId,'console','credentials',{env_id:body.envId || body.env_id},
+            () => updateEnvWechatCredentials(db, user.userId, body.envId || body.env_id, body, config));
           tenantRuntime.invalidateEnv(updated.env_id);
           return ctx.json({environment: updated}, 200);
         }
@@ -176,7 +226,8 @@ export function createVxCloudApp(config, options = {}) {
         }
         if (ctx.method === 'POST' && ctx.path === '/api/console/vars/upsert') {
           const body = parseJsonBody(ctx, 65536);
-          const result = await upsertEnvVars(db, user.userId, body.env_id, body, config);
+          const result = await auditEnvironment(ctx,config,user.userId,'console','variables',body,
+            () => upsertEnvVars(db, user.userId, body.env_id, body, config));
           tenantRuntime.invalidateEnv(body.env_id);
           return ctx.json(result, 200);
         }
@@ -184,9 +235,14 @@ export function createVxCloudApp(config, options = {}) {
           const body = parseJsonBody(ctx, 16384);
           return ctx.json({releases: await listReleases(db, user.userId, body.env_id, body.limit, config)}, 200);
         }
+        if (ctx.method === 'POST' && ctx.path === '/api/console/rollback/preview') {
+          return ctx.json(await rollbackRelease(db,user.userId,parseJsonBody(ctx,16384),config,true),200);
+        }
         if (ctx.method === 'POST' && ctx.path === '/api/console/rollback') {
+          await verifyConsoleWrite(ctx,db,user);
           const body = parseJsonBody(ctx, 16384);
-          const result = await rollbackRelease(db, user.userId, body, config);
+          const result = await auditEnvironment(ctx,config,user.userId,'console','rollback',body,
+            () => rollbackRelease(db, user.userId, body, config));
           tenantRuntime.invalidateEnv(body.env_id);
           return ctx.json(result, 200);
         }
@@ -217,3 +273,20 @@ export default async function main(ctx) {
   }
   return await defaultHandler(ctx);
 }
+
+
+export function app_startup(runtime) {
+  runtime.schedule('vxcloud-tasks',1,'taskTick');
+  runtime.schedule('vxcloud-backups',30,'backupTick');
+}
+
+export const jobs = {
+  async taskTick(runtime) {
+    const config=readPlatformConfig(process.env);
+    await runTaskTick(runtime,config,createTenantRuntime(config));
+  },
+  async backupTick(runtime) {
+    const config = readPlatformConfig(process.env);
+    await runBackupTick(runtime.db,config,createTenantRuntime(config));
+  },
+};

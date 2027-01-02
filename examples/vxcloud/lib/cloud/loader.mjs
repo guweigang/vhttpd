@@ -10,7 +10,7 @@ const builtins = Object.freeze({fs, path, crypto,
 // identity binding, not a sandbox. No process/global environment is rewritten.
 export function loadFunctions(directory, {environment = {}, include} = {}) {
   const root = path.resolve(directory);
-  const scopedProcess = Object.freeze({...process, env: Object.freeze({...process.env, ...environment})});
+  const scopedProcess = Object.freeze({...process, env: Object.freeze({...environment})});
   const entries = {};
   for (const folder of fs.readdirSync(root).sort()) {
     if (include && !include.includes(folder)) continue;

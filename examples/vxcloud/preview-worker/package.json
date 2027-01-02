@@ -1,0 +1,8 @@
+{
+  "name": "@vman/vxcloud-preview-worker",
+  "private": true,
+  "version": "0.7.0-alpha.1",
+  "type": "module",
+  "engines": {"node": ">=22"},
+  "dependencies": {"miniprogram-ci": "2.1.31"}
+}
